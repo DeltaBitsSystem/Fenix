@@ -18,14 +18,21 @@
 
 ## ADR-0002 — SDL3 as the desktop platform backend
 
-- Status: accepted (2026-09-13, `roadmap/architecture.md`).
-- Context: Silk.NET coupled windowing, rendering and the event model.
-- Decision: desktop lifecycle, windows and input use SDL3 through a maintained
-  .NET binding or a minimal interop layer selected from package metadata; the
-  binding choice is finalized by P1.T1. Silk is deleted, with no compatibility
-  layer.
-- Consequences: one platform dependency for three desktop OSes; native assets
-  must be packaged per RID.
+- Status: accepted (2026-09-13, `roadmap/architecture.md`); binding decision
+  finalized 2026-10-17 by P1.T1.
+- Context: Silk.NET coupled windowing, rendering and the event model. The
+  `SDL3-CS` binding package ships managed assemblies only (no native binaries);
+  the backend needs a bounded subset of the SDL3 API.
+- Decision: desktop lifecycle, windows and input use SDL3 through a minimal
+  hand-written P/Invoke layer (`SdlNative.fs`), owned by `Fenix.Platform.Sdl`.
+  The `SDL3-CS` package is removed from the project and
+  `Directory.Packages.props`. Event parsing is testable against raw buffers
+  (P1.T8), which makes the direct layer verifiable. Silk is deleted, with no
+  compatibility layer.
+- Consequences: SDL3 natives come from the system on Linux development
+  machines (`libSDL3.so`); a clear missing-library error and per-RID native
+  packaging are required before shipping (P7); the direct layer must be kept
+  aligned with the pinned SDL3 version.
 
 ## ADR-0003 — Presentation is the only window-to-canvas bridge
 

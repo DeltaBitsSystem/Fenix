@@ -34,7 +34,7 @@ headless contract tests that pin all of it.
 
 | ID | Task | Deliverable and acceptance | Size |
 |---|---|---|---|
-| P1.T1 | SDL3 binding decision | Inspect maintained .NET SDL3 bindings and current `SDL3-CS` metadata; choose direct P/Invoke or the binding; record in ADR-0002. Acceptance: ADR merged; `Directory.Packages.props` matches the decision | S |
+| [x] P1.T1 | SDL3 binding decision | Done 2026-10-17: direct minimal P/Invoke chosen; `SdlNative.fs` is the only native surface; `SDL3-CS` removed from the fsproj and `Directory.Packages.props`; rationale and consequences recorded in ADR-0002. | S |
 | P1.T2 | Presentation spike and ADR | Prove one technique that puts Skia pixels into an SDL3 window on Linux (candidates: OpenGL context + Skia GL context; `SDL_GetWindowSurface` + software raster fallback; SDL_GPU). Record in ADR-0004 with fallback plan. Acceptance: a throwaway sample changes color over time; screenshot documented | M |
 | P1.T3 | `SdlApplicationHost` lifecycle | Real `SDL_Init` (video + events) with correct SDL3 result semantics; run loop using wait-with-timeout, not busy loop; application events (started/shutdown, focus); multi-window ownership; dispatcher with queue and UI-thread affinity; `Shutdown` disposes deterministically | M |
 | P1.T4 | `SdlWindow` completeness | Metrics with scale factor and safe area; `MetricsChanged` on resize/DPI; cancellable `CloseRequested`; focus/visibility/expose/surface events; title setter; show/hide; coalescing `IFrameScheduler` whose `FrameRequested` actually fires on `RequestFrame` | M |
