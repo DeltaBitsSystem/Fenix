@@ -7,14 +7,38 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-           dotnet-version: '10.0.x'
+          dotnet-version: '10.0.x'
+      - name: Cache NuGet packages and dotnet tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.dotnet/tools
+          key: ${{ runner.os }}-nuget-${{ hashFiles('Directory.Packages.props', '**/*.fsproj', '.config/dotnet-tools.json') }}
+          restore-keys: ${{ runner.os }}-nuget-
       - run: dotnet tool restore
       - run: dotnet restore Fenix.slnx
-      - run: dotnet build Fenix.slnx -c Release --no-restore -warnaserror
-      - run: dotnet fantomas src/ tests/ samples/
-      - run: dotnet run --project tests/Fenix.Core.Tests -c Release --no-build
-      - run: dotnet run --project tests/Fenix.Layout.Tests -c Release --no-build
-      - run: dotnet run --project tests/Fenix.Dsl.Tests -c Release --no-build
-      - run: dotnet run --project tests/Fenix.Elmish.Tests -c Release --no-build
-      - run: dotnet run --project tests/Fenix.Controls.Tests -c Release --no-build
-      - run: dotnet run --project tests/Fenix.Designer.Tests -c Release --no-build
+      - name: Format check
+        run: dotnet fantomas --check src/ tests/ samples/
+      - name: Build
+        run: dotnet build Fenix.slnx -c Release --no-restore -warnaserror
+      - name: Silk grep gate
+        run: |
+          if grep -ri "silk" src/ tests/ samples/ --exclude-dir=bin --exclude-dir=obj; then
+            echo "Legacy Silk references found in the tree"
+            exit 1
+          fi
+      - name: Tests Fenix.Core
+        run: dotnet run --project tests/Fenix.Core.Tests -c Release --no-build
+      - name: Tests Fenix.Layout
+        run: dotnet run --project tests/Fenix.Layout.Tests -c Release --no-build
+      - name: Tests Fenix.Dsl
+        run: dotnet run --project tests/Fenix.Dsl.Tests -c Release --no-build
+      - name: Tests Fenix.Elmish
+        run: dotnet run --project tests/Fenix.Elmish.Tests -c Release --no-build
+      - name: Tests Fenix.Controls
+        run: dotnet run --project tests/Fenix.Controls.Tests -c Release --no-build
+      - name: Tests Fenix.Designer
+        run: dotnet run --project tests/Fenix.Designer.Tests -c Release --no-build
+      - name: Tests Fenix.IDE
+        run: dotnet run --project tests/Fenix.IDE.Tests -c Release --no-build
