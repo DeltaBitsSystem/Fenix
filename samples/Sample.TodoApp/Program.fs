@@ -3,10 +3,10 @@ module Sample.TodoApp.Program
 open Fenix.Core
 open Fenix.Render
 open Fenix.Platform
-open Fenix.Platform.Silk
+open Fenix.Platform.Sdl
+open Fenix.Presentation.Skia.Sdl
 open Fenix.Layout
 open Fenix.Elmish
-open Fenix.Controls
 open Fenix.Dsl
 open Fenix.Dsl.Leaves
 open Fenix.Dsl.Props
@@ -251,15 +251,15 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
 // -- Input --
 let mapInputToMsg (evt: InputEvent) : Msg option =
     match evt with
-    | Fenix.Platform.TextInput c ->
-        match c with
+    | TextCommitted text ->
+        match text with
         | "\b" -> Some BackspaceInput
         | "\r"
         | "\n" -> Some AddTodo
         | s when s.Length > 0 && s.[0] >= ' ' -> Some(AppendInput s.[0])
         | _ -> None
-    | KeyDown(key, _) ->
-        match key with
+    | Key keyEvent ->
+        match keyEvent.Key with
         | Key.Backspace -> Some BackspaceInput
         | Key.Enter -> Some AddTodo
         | _ -> None
@@ -268,7 +268,15 @@ let mapInputToMsg (evt: InputEvent) : Msg option =
 // -- Entry point --
 [<EntryPoint>]
 let main _ =
+    Logger.setSink (StdErrSink(LogLevel.Debug, []) :> ILogSink)
+    Logger.info LogArea.Platform (obj ()) "Todo sample starting"
     let program = Program.mkProgram init update view
-    let host = WindowFactory.createWindow "Fenix Todo App" 600 600
-    Render.run host surfaceColor ExtendedTheme.Default mapInputToMsg view program
+    use application = new SdlApplicationHost()
+
+    let host =
+        (application :> IApplicationHost)
+            .CreateWindow("Fenix Todo App", { Width = 600f; Height = 600f })
+
+    use presenter = new SkiaSdlPresenter(host)
+    Render.run host presenter surfaceColor ExtendedTheme.Default mapInputToMsg view program
     0

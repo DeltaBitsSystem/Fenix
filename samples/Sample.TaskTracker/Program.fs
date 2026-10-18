@@ -3,14 +3,14 @@ module Sample.TaskTracker.Program
 open Fenix.Core
 open Fenix.Render
 open Fenix.Platform
-open Fenix.Platform.Silk
+open Fenix.Platform.Sdl
+open Fenix.Presentation.Skia.Sdl
 open Fenix.Layout
 open Fenix.Elmish
 open Fenix.Controls
 open Fenix.Dsl
 open Fenix.Dsl.Leaves
 open Fenix.Dsl.Props
-open Fenix.Controls
 
 
 
@@ -177,7 +177,15 @@ let mapInputToMsg (_evt: InputEvent) : Msg option = None
 
 [<EntryPoint>]
 let main _ =
-    let host = WindowFactory.createWindow "Fenix Task Tracker" 520 600
+    Logger.setSink (StdErrSink(LogLevel.Debug, []) :> ILogSink)
+    Logger.info LogArea.Platform (obj ()) "TaskTracker sample starting"
     let program = Program.mkProgram init update view
-    Render.run host (Color.rgb 15uy 23uy 42uy) theme mapInputToMsg view program
+    use application = new SdlApplicationHost()
+
+    let host =
+        (application :> IApplicationHost)
+            .CreateWindow("Fenix Task Tracker", { Width = 520f; Height = 600f })
+
+    use presenter = new SkiaSdlPresenter(host)
+    Render.run host presenter (Color.rgb 15uy 23uy 42uy) theme mapInputToMsg view program
     0

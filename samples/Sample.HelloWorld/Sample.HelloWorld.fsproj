@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.fs" />
@@ -11,7 +10,11 @@
     <ProjectReference Include="..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
     <ProjectReference Include="..\..\src\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
     <ProjectReference Include="..\..\src\Rendering\Fenix.Render.Skia\Fenix.Render.Skia.fsproj" />
-    <ProjectReference Include="..\..\src\Platform\Fenix.Platform.Silk\Fenix.Platform.Silk.fsproj" />
+    <ProjectReference Include="..\..\src\Platform\Fenix.Platform.Sdl\Fenix.Platform.Sdl.fsproj" />
+    <ProjectReference Include="..\..\src\Presentation\Fenix.Presentation\Fenix.Presentation.fsproj" />
+    <ProjectReference Include="..\..\src\Presentation\Fenix.Presentation.Skia.Sdl\Fenix.Presentation.Skia.Sdl.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Elmish\Fenix.Elmish.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
   </ItemGroup>
 </Project>
