@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Fenix. This guide covers everythi
 
 ### Prerequisites
 
-- .NET 10 SDK
+- .NET SDK 10.0.300 or a later 10.0.x (pinned by `global.json`)
 - Git
 
 ### Setup
@@ -14,8 +14,9 @@ Thank you for your interest in contributing to Fenix. This guide covers everythi
 ```bash
 git clone https://github.com/anomalyco/fenix.git
 cd fenix
+dotnet tool restore
 dotnet restore
-dotnet build
+dotnet build Fenix.slnx
 ```
 
 ### Running Tests
@@ -24,14 +25,15 @@ dotnet build
 
 ```bash
 # Run tests for a specific project
-dotnet run --project tests/Fenix.Layout.Tests
-dotnet run --project tests/Fenix.Controls.Tests
 dotnet run --project tests/Fenix.Core.Tests
+dotnet run --project tests/Fenix.Layout.Tests
 dotnet run --project tests/Fenix.Dsl.Tests
+dotnet run --project tests/Fenix.Controls.Tests
 dotnet run --project tests/Fenix.Elmish.Tests
 dotnet run --project tests/Fenix.Designer.Tests
+dotnet run --project tests/Fenix.IDE.Tests
 
-# Filter tests
+# Filter tests (Expecto arguments)
 dotnet run --project tests/Fenix.Layout.Tests -- --filter "test name"
 ```
 
@@ -45,15 +47,23 @@ Use descriptive prefixes:
 
 - `feature/description` — new features
 - `fix/description` — bug fixes
+- `refactor/description` — refactoring
 - `docs/description` — documentation changes
 
 ### Making Changes
 
 1. **Understand before editing** — Read the relevant files first. Understand the layer and patterns.
 2. **Follow code conventions** — See the conventions section below.
-3. **Build before committing** — Always run `dotnet build` to check for type errors.
+3. **Build before committing** — Run `dotnet build Fenix.slnx` to check for type errors.
 4. **Test before committing** — Run `dotnet run --project <test-project>` for the affected test project(s).
 5. **Format with fantomas** — Run `dotnet fantomas src/ tests/ samples/` on changed files.
+6. **Run the gates** — `scripts/gates.sh` runs the format check, build, all seven test suites, and the smoke runs in order, failing on the first error.
+
+### Commit Messages
+
+- Use the imperative mood: "Add feature", not "Added feature".
+- Keep the subject line under 72 characters.
+- Reference the task or issue when applicable: `Fix layout overflow #42`.
 
 ### Code Conventions
 
@@ -75,12 +85,11 @@ Use descriptive prefixes:
 
 Strict dependency direction — a lower layer must never reference a higher layer:
 
-```
-Core ← Render ← Platform ← Layout ← Dsl ← Controls ← Designer ← IDE
-```
-
-- Backend implementations (Skia, Silk) must only implement interfaces from their abstraction layer.
-- Use interfaces (`ICanvas`, `ISurface`, `IWindowHost`, `IRenderBackend`) for all backend abstractions.
+- `Fenix.Core` is the base; `Fenix.Render` and `Fenix.Platform` are independent siblings that must not reference each other.
+- `Fenix.Presentation` is the only abstraction allowed to compose a platform window with a render canvas.
+- `Fenix.Dsl`, `Fenix.Controls`, and `Fenix.Elmish` build above the core layers; `Fenix.Designer` and `Fenix.IDE` sit on top.
+- Backend implementations (Skia, SDL) must only implement interfaces from their abstraction layer, and only `Fenix.Presentation.Skia.Sdl` may reference both a platform backend and a renderer backend.
+- Use interfaces (`ICanvas`, `IWindow`, `IApplicationHost`, `IFrameScheduler`, `IDispatcher`, `IPresenter`) for all backend abstractions.
 
 ### Elmish Patterns
 
@@ -93,9 +102,9 @@ Core ← Render ← Platform ← Layout ← Dsl ← Controls ← Designer ← ID
 
 ### DSL Patterns
 
-- UI is built with computation expression builders: `vstack { ... }`, `hstack { ... }`.
-- Leaf elements: `text "..."`, `button "..."`, `textInput { ... }`.
-- Props are functions `Prop = Element -> Element` chained in the builder.
+- UI is built with builder functions: `vstack [props] [children]`, `hstack [props] [children]`.
+- Leaf elements: `text "..." [props]`, `button "..." [props]`, `textInput "placeholder" [props]`.
+- Props are functions `Prop = Element -> Element` listed in the builder's first argument.
 - All visual properties go through props — no direct mutation of `Element` fields.
 - Custom controls follow `Control.create : ... -> Element` returning a fully configured `Element`.
 
@@ -112,7 +121,7 @@ Core ← Render ← Platform ← Layout ← Dsl ← Controls ← Designer ← ID
 ### Before Submitting
 
 - [ ] Code compiles without warnings (`TreatWarningsAsErrors=true` is on)
-- [ ] All tests pass
+- [ ] All tests pass (`scripts/gates.sh`)
 - [ ] Code is formatted with fantomas
 - [ ] New features have tests
 - [ ] Breaking changes are documented
@@ -148,11 +157,15 @@ src/
 ├── Fenix.Designer/                Visual designer
 ├── Fenix.IDE/                     Fenix Studio
 ├── Rendering/
-│   ├── Fenix.Render/              Rendering interfaces (ICanvas, ISurface)
+│   ├── Fenix.Render/              Rendering interfaces (ICanvas)
 │   └── Fenix.Render.Skia/         SkiaSharp implementation
-└── Platform/
-    ├── Fenix.Platform/            Windowing interfaces (IWindowHost)
-    └── Fenix.Platform.Silk/       Silk.NET implementation
+├── Platform/
+│   ├── Fenix.Platform/            Platform contracts (IWindow, IApplicationHost)
+│   ├── Fenix.Platform.Sdl/        SDL3 implementation
+│   └── Fenix.Platform.Headless/   Headless fakes for tests
+└── Presentation/
+    ├── Fenix.Presentation/        IPresenter, FrameInfo
+    └── Fenix.Presentation.Skia.Sdl/  Window-to-canvas bridge (Skia over SDL)
 ```
 
 **Key principle**: If you need to add a new file, first check whether it belongs in an existing project or requires a new one. New projects are expensive — exhaust existing projects first.
