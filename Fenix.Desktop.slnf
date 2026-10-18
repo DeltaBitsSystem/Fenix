@@ -12,7 +12,11 @@
       "src/Rendering/Fenix.Render/Fenix.Render.fsproj",
       "src/Rendering/Fenix.Render.Skia/Fenix.Render.Skia.fsproj",
       "src/Platform/Fenix.Platform/Fenix.Platform.fsproj",
+      "src/Platform/Fenix.Platform.Headless/Fenix.Platform.Headless.fsproj",
+      "src/Platform/Fenix.Platform.Sdl/Fenix.Platform.Sdl.fsproj",
       "src/Platform/Fenix.Platform.Silk/Fenix.Platform.Silk.fsproj",
+      "src/Presentation/Fenix.Presentation/Fenix.Presentation.fsproj",
+      "src/Presentation/Fenix.Presentation.Skia.Sdl/Fenix.Presentation.Skia.Sdl.fsproj",
       "samples/Sample.HelloWorld/Sample.HelloWorld.fsproj",
       "samples/Sample.Counter/Sample.Counter.fsproj",
       "samples/Sample.TodoApp/Sample.TodoApp.fsproj",
@@ -24,6 +28,7 @@
       "tests/Fenix.Elmish.Tests/Fenix.Elmish.Tests.fsproj",
       "tests/Fenix.Controls.Tests/Fenix.Controls.Tests.fsproj",
       "tests/Fenix.Designer.Tests/Fenix.Designer.Tests.fsproj",
+      "tests/Fenix.IDE.Tests/Fenix.IDE.Tests.fsproj",
       "benchmarks/Fenix.Benchmarks/Fenix.Benchmarks.fsproj"
     ]
   }
