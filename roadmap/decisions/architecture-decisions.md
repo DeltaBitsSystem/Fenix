@@ -47,14 +47,49 @@
 
 ## ADR-0004 — Skia presentation technique on SDL
 
-- Status: proposed; owned by P1.T2.
+- Status: accepted (2026-10-17, P1.T2).
 - Context: Skia pixels must reach the SDL window with correct resize, flush and
   disposal; options are OpenGL-backed Skia contexts, software raster over the
-  window surface, or SDL_GPU/Vulkan.
-- Decision: TBD by P1.T2. Requirements: presents to the window, survives resize
-  without recreating resources per frame, has a documented fallback that works
-  without GPU assumptions.
-- Consequences: the chosen technique shapes P7 performance budgets.
+  window surface, or SDL_GPU/Vulkan. The P1.T2 spike (throwaway project outside
+  the repo, direct SDL3 P/Invoke, SkiaSharp 4.148.0, system SDL 3.4.16, Wayland
+  and XWayland) proved the software raster path end to end at 800x600: 225
+  distinct frames per 4.0 s (55.9 fps), byte-exact R/G/B channel order,
+  working alpha and gradients (`screenshots/spike-skia-sdl.png`). An OpenGL +
+  Skia GL path also ran (59.1 fps) but only when Skia builds its own loader;
+  assembling the GL interface from `SDL_GL_GetProcAddress` delegates crashed in
+  native Skia, and GL adds context and driver failure modes P1 does not need.
+- Decision: the presenter presents with software raster:
+  - one persistent native pixel buffer of `width * height * 4` bytes wrapped
+    once by `SKSurface.Create(SKImageInfo(w, h, Bgra8888, Premul), buffer,
+    w * 4)`; the Skia surface is created on first use and on resize, never per
+    frame;
+  - per frame: draw, flush, wrap the buffer with `SDL_CreateSurfaceFrom(w, h,
+    SDL_PIXELFORMAT_BGRA32, buffer, w * 4)`, `SDL_BlitSurfaceScaled` it into
+    the window surface with NULL rectangles, destroy the wrapper, then
+    `SDL_UpdateWindowSurface` — exactly one present per frame;
+  - on little-endian, `SDL_PIXELFORMAT_BGRA32` is SDL's alias of
+    `SDL_PIXELFORMAT_ARGB8888` (memory order B,G,R,A), which matches Skia N32
+    `Bgra8888` premultiplied; the legacy `SDL_PIXELFORMAT_BGRA8888` value must
+    not be used;
+  - resize recreates the buffer and the Skia surface from `SDL_GetWindowSize`;
+    the window surface is re-fetched per frame because SDL invalidates it on
+    resize/expose; frames are scheduled by invalidation (ADR-0005), not a busy
+    loop.
+- Fallback plan: if software presentation misses P7 budgets (large windows,
+  high DPI), switch the presenter to OpenGL behind the same `IPresenter` seam:
+  `SDL_WINDOW_OPENGL` window, `SDL_GL_CreateContext`, Skia's built-in
+  `GRGlInterface.Create()`, `SKSurface.Create(GRContext,
+  GRBackendRenderTarget, BottomLeft, Rgba8888)` over the default framebuffer,
+  `Flush` and `SDL_GL_SwapWindow` per frame. Measured 59.1 fps on the dev
+  machine; recorded as the P7 GPU candidate. SDL_GPU/Vulkan stays out of scope
+  (manual Vulkan interop).
+- Consequences: P1.T3–T6 implement the SDL presenter on this path with the
+  buffer/resize ownership above; P1.T8 pins the presentation contracts
+  headless; P7 benchmarks per-frame CPU cost and large-window throughput, where
+  the GL path competes with software raster on numbers. Screen evidence was
+  captured under XWayland because the desktop keeps unfocused Wayland windows
+  behind maximized ones; the same binary presented without errors under the
+  Wayland driver (55.8 fps).
 
 ## ADR-0005 — Invalidation-driven frame scheduling
 
