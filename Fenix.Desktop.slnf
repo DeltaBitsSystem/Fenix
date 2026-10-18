@@ -14,7 +14,6 @@
       "src/Platform/Fenix.Platform/Fenix.Platform.fsproj",
       "src/Platform/Fenix.Platform.Headless/Fenix.Platform.Headless.fsproj",
       "src/Platform/Fenix.Platform.Sdl/Fenix.Platform.Sdl.fsproj",
-      "src/Platform/Fenix.Platform.Silk/Fenix.Platform.Silk.fsproj",
       "src/Presentation/Fenix.Presentation/Fenix.Presentation.fsproj",
       "src/Presentation/Fenix.Presentation.Skia.Sdl/Fenix.Presentation.Skia.Sdl.fsproj",
       "samples/Sample.HelloWorld/Sample.HelloWorld.fsproj",

@@ -17,7 +17,6 @@
     <Project Path="src/Platform/Fenix.Platform/Fenix.Platform.fsproj" />
     <Project Path="src/Platform/Fenix.Platform.Headless/Fenix.Platform.Headless.fsproj" />
     <Project Path="src/Platform/Fenix.Platform.Sdl/Fenix.Platform.Sdl.fsproj" />
-    <Project Path="src/Platform/Fenix.Platform.Silk/Fenix.Platform.Silk.fsproj" />
     <Project Path="src/Presentation/Fenix.Presentation/Fenix.Presentation.fsproj" />
     <Project Path="src/Presentation/Fenix.Presentation.Skia.Sdl/Fenix.Presentation.Skia.Sdl.fsproj" />
     <Project Path="src/Rendering/Fenix.Render.Skia/Fenix.Render.Skia.fsproj" />
