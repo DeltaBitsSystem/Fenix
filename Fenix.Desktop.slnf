@@ -9,6 +9,7 @@
       "src/Fenix.Controls/Fenix.Controls.fsproj",
       "src/Fenix.Designer/Fenix.Designer.fsproj",
       "src/Fenix.IDE/Fenix.IDE.fsproj",
+      "src/Fenix.Ai/Fenix.Ai.fsproj",
       "src/Rendering/Fenix.Render/Fenix.Render.fsproj",
       "src/Rendering/Fenix.Render.Skia/Fenix.Render.Skia.fsproj",
       "src/Platform/Fenix.Platform/Fenix.Platform.fsproj",
@@ -28,6 +29,7 @@
       "tests/Fenix.Controls.Tests/Fenix.Controls.Tests.fsproj",
       "tests/Fenix.Designer.Tests/Fenix.Designer.Tests.fsproj",
       "tests/Fenix.IDE.Tests/Fenix.IDE.Tests.fsproj",
+      "tests/Fenix.Ai.Tests/Fenix.Ai.Tests.fsproj",
       "benchmarks/Fenix.Benchmarks/Fenix.Benchmarks.fsproj"
     ]
   }

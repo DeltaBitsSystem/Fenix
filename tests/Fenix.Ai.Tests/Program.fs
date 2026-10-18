@@ -1,0 +1,7 @@
+module Fenix.Ai.Tests.Program
+
+open Expecto
+
+[<EntryPoint>]
+let main argv =
+    runTestsWithCLIArgs [] argv (Tests.testList "Fenix.Ai" [ ContractsTests.tests ])

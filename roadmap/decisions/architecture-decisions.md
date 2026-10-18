@@ -136,15 +136,26 @@
 
 ## ADR-0009 — BYOK provider abstraction for the AI layer
 
-- Status: proposed; owned by P5.T1.
+- Status: accepted (2026-10-17, P5.T1).
 - Context: the vision requires any model, user-owned keys, local-first use and
-  no resale of subscriptions.
-- Decision: TBD. Constraints: provider-neutral contracts; OpenAI-compatible
-  endpoints and Anthropic as first providers; local servers first class; keys
-  in the OS keyring; no telemetry; subscription usage enters only through
-  official provider flows (see ADR-0013).
-- Consequences: the agent layer stays provider-independent; evaluation harness
-  compares providers.
+  no resale of subscriptions. Consumers pay per token with their own API keys,
+  run local models, or use a subscription only through an official provider
+  flow; consumer subscriptions are not API credentials.
+- Decision: BYOK only. The AI layer authenticates with user-supplied API keys
+  or local endpoints; Fenix never resells, proxies or bundles provider access
+  and assumes no subscription entitlement. `Fenix.Ai` defines the only contract
+  above providers: provider-neutral system/user/assistant/tool messages,
+  streaming events, tool definitions and results, usage, provider info and
+  errors, with zero provider-specific types. OpenAI-compatible endpoints and
+  Anthropic are the first providers; local servers (Ollama, llama.cpp, vLLM,
+  LM Studio) are first-class through the same contract. Keys live in the OS
+  keyring and never in project files or logs (P5.T4). No telemetry: data
+  leaves the machine only in provider calls the user configured (ADR-0011).
+  Subscription usage enters only through official provider flows (ADR-0013).
+- Consequences: the agent layer stays provider-independent and providers can
+  be added or swapped without contract changes; the evaluation harness
+  compares providers on equal terms; plan-funded access remains an alternative
+  to keys and local models, never a requirement.
 
 ## ADR-0010 — Ecosystem integration and package naming
 

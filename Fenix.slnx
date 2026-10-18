@@ -24,6 +24,7 @@
     <Project Path="src/Fenix.Designer/Fenix.Designer.fsproj" />
     <Project Path="src/Fenix.Controls/Fenix.Controls.fsproj" />
     <Project Path="src/Fenix.IDE/Fenix.IDE.fsproj" />
+    <Project Path="src/Fenix.Ai/Fenix.Ai.fsproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fenix.Core.Tests/Fenix.Core.Tests.fsproj" />
@@ -33,5 +34,6 @@
     <Project Path="tests/Fenix.Controls.Tests/Fenix.Controls.Tests.fsproj" />
     <Project Path="tests/Fenix.Designer.Tests/Fenix.Designer.Tests.fsproj" />
     <Project Path="tests/Fenix.IDE.Tests/Fenix.IDE.Tests.fsproj" />
+    <Project Path="tests/Fenix.Ai.Tests/Fenix.Ai.Tests.fsproj" />
   </Folder>
 </Solution>
