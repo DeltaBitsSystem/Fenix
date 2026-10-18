@@ -65,6 +65,9 @@ dotnet run --project tests/Fenix.IDE.Tests
 # DO NOT use `dotnet test` with Expecto — it produces no output and exits silently.
 # Expecto tests are console apps with [<EntryPoint>]. Use `dotnet run` instead.
 
+# Run every gate in order (format check, build, all 7 suites, smoke runs)
+scripts/gates.sh
+
 # Run a sample
 dotnet run --project samples/Sample.Counter
 
