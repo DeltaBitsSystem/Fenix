@@ -266,6 +266,7 @@ let rec private positionLine
             arrange childRect c r)
 
 and arrange (rect: Rect) (node: LayoutNode) (measureResult: MeasureResult) : ArrangeResult =
+    node.IsArrangeValid <- true
     let p = node.Layout
     let isRow = p.Direction = Direction.Row
 

@@ -20,6 +20,7 @@
     <Compile Include="FrUnitTests.fs" />
     <Compile Include="MeasureArrangeTests.fs" />
     <Compile Include="IdeShellRegressionTests.fs" />
+    <Compile Include="InvalidationTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

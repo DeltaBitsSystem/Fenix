@@ -2,45 +2,20 @@ namespace Fenix.Layout
 
 open Fenix.Core
 
-type LayoutQueue<'T when 'T: not struct>() =
-    let items = System.Collections.Generic.Queue<'T>()
-    let active = System.Collections.Generic.HashSet<'T>(HashIdentity.Reference)
-
-    member this.Enqueue(item: 'T) =
-        if active.Add(item) then
-            items.Enqueue(item)
-
-    member this.TryDequeue() : 'T option =
-        if items.Count > 0 then
-            let item = items.Dequeue()
-            active.Remove(item) |> ignore
-            Some item
-        else
-            None
-
-    member this.Count = items.Count
-
-    member this.Clear() =
-        items.Clear()
-        active.Clear()
-
+// Validity flags are the source of truth. InvalidateMeasure/InvalidateArrange
+// clear flags up to the root; one ExecutePass re-measures and re-arranges
+// exactly the dirty subtrees (Measure.measure skips clean nodes whose cached
+// constraint still matches).
 type LayoutManager() =
-    let measureQueue = LayoutQueue<LayoutNode>()
-    let arrangeQueue = LayoutQueue<LayoutNode>()
     let mutable passCount = 0
-    let maxPasses = 10
 
     member this.InvalidateMeasure(node: LayoutNode) =
         let mutable current = Some node
 
         while current.IsSome do
             let n = current.Value
-
-            if n.IsMeasureValid then
-                n.IsMeasureValid <- false
-                n.IsArrangeValid <- false
-                measureQueue.Enqueue(n)
-
+            n.IsMeasureValid <- false
+            n.IsArrangeValid <- false
             current <- n.Parent
 
     member this.InvalidateArrange(node: LayoutNode) =
@@ -48,72 +23,50 @@ type LayoutManager() =
 
         while current.IsSome do
             let n = current.Value
-
-            if n.IsArrangeValid then
-                n.IsArrangeValid <- false
-                arrangeQueue.Enqueue(n)
-
+            n.IsArrangeValid <- false
             current <- n.Parent
 
     member this.ChildDesiredSizeChanged(parent: LayoutNode) = this.InvalidateMeasure(parent)
 
     member this.ExecutePass(root: LayoutNode, ct: LayoutConstraint) : ArrangeResult =
-        let mutable pass = 0
+        let measureIsFresh = root.IsMeasureValid && root.CachedConstraint = Some ct
 
-        while pass < maxPasses do
-            pass <- pass + 1
-            passCount <- pass
+        Measure.measure ct root |> ignore
 
-            let mutable hadMeasureWork = false
+        if not measureIsFresh then
+            root.IsArrangeValid <- false
 
-            while measureQueue.Count > 0 do
-                match measureQueue.TryDequeue() with
-                | Some _ -> hadMeasureWork <- true
-                | None -> ()
+        let measureResult = root.CachedMeasure.Value
 
-            if hadMeasureWork then
-                Measure.measure ct root |> ignore
+        let arrangeResult =
+            match root.CachedArrange with
+            | Some cached when root.IsArrangeValid -> cached
+            | _ ->
+                let arrangeW =
+                    match root.Layout.Width with
+                    | Some(Dim.Px w) -> min w ct.MaxWidth
+                    | Some Dim.Fill -> ct.MaxWidth
+                    | _ -> ct.MaxWidth
 
-            let mutable hadArrangeWork = false
+                let arrangeH =
+                    match root.Layout.Height with
+                    | Some(Dim.Px h) -> min h ct.MaxHeight
+                    | Some Dim.Fill -> ct.MaxHeight
+                    | _ -> ct.MaxHeight
 
-            while arrangeQueue.Count > 0 do
-                match arrangeQueue.TryDequeue() with
-                | Some _ -> hadArrangeWork <- true
-                | None -> ()
+                let arrangeRect =
+                    { X = 0f
+                      Y = 0f
+                      Width = arrangeW
+                      Height = arrangeH }
 
-            if not hadMeasureWork && not hadArrangeWork then
-                pass <- maxPasses
+                let result = Arrange.arrange arrangeRect root measureResult
+                root.CachedArrange <- Some result
+                result
 
-        let arrangeW =
-            match root.Layout.Width with
-            | Some(Dim.Px w) -> min w ct.MaxWidth
-            | Some Dim.Fill -> ct.MaxWidth
-            | _ -> ct.MaxWidth
+        passCount <- passCount + 1
+        arrangeResult
 
-        let arrangeH =
-            match root.Layout.Height with
-            | Some(Dim.Px h) -> min h ct.MaxHeight
-            | Some Dim.Fill -> ct.MaxHeight
-            | _ -> ct.MaxHeight
-
-        let arrangeRect =
-            { X = 0f
-              Y = 0f
-              Width = arrangeW
-              Height = arrangeH }
-
-        match root.CachedMeasure with
-        | Some measureResult -> Arrange.arrange arrangeRect root measureResult
-        | None ->
-            let measureResult = Measure.measure ct root
-            let arrangeResult = Arrange.arrange arrangeRect root measureResult
-            root.CachedMeasure <- Some measureResult
-            root.CachedArrange <- Some arrangeResult
-            arrangeResult
-
-    member this.Reset() =
-        measureQueue.Clear()
-        arrangeQueue.Clear()
-        passCount <- 0
+    member this.Reset() = passCount <- 0
 
     member this.PassCount = passCount
