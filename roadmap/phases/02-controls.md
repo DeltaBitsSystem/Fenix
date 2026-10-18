@@ -1,5 +1,7 @@
 # Phase 2: Controls & Input
 
+> Historical: superseded by [ROADMAP.md](../../ROADMAP.md) and [roadmap/plan/](../plan/). Kept for traceability.
+
 **Duration**: 1-2 weeks (1 developer) | **AI-automatable**: 70% | **Risk**: Low
 
 Build missing essential controls and input handling for the IDE.

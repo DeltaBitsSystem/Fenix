@@ -1,5 +1,7 @@
 # Phase 3: Visual Designer
 
+> Historical: superseded by [ROADMAP.md](../../ROADMAP.md) and [roadmap/plan/](../plan/). Kept for traceability.
+
 **Duration**: 2 weeks (1 developer) | **AI-automatable**: 55% | **Risk**: Medium
 
 Transform the visual designer from a static canvas into a fully interactive design tool with drag-and-drop, resize, multi-select, copy/paste, undo/redo, and alignment guides.

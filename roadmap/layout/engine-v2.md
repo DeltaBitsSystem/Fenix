@@ -1,9 +1,11 @@
 # Layout Engine v2 — Technical Deep-Dive
 
+> Historical: superseded by [ROADMAP.md](../../ROADMAP.md) and [roadmap/plan/](../plan/). Kept for traceability.
+
 > Last updated: 2026-09-08
 > Status: historical design reference
 
-This document records the original v2 design. The current implementation already has separate measure/arrange passes and the `LayoutManager`; remaining hardening work is tracked in [phases/01-layout-engine.md](../phases/01-layout-engine.md).
+This document records the original v2 design. The current implementation already has separate measure/arrange passes and the `LayoutManager`; remaining hardening work is tracked as P1.T7 in [roadmap/plan/01-platform-runtime.md](../plan/01-platform-runtime.md).
 
 ---
 

@@ -1,5 +1,7 @@
 # Phase 5: Project System & File Management
 
+> Historical: superseded by [ROADMAP.md](../../ROADMAP.md) and [roadmap/plan/](../plan/). Kept for traceability.
+
 > Last updated: 2026-08-10
 > Status: planned
 

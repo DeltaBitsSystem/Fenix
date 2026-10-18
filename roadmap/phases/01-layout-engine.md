@@ -1,5 +1,7 @@
 # Phase 1: Layout Engine v2
 
+> Historical: superseded by [ROADMAP.md](../../ROADMAP.md) and [roadmap/plan/](../plan/). Kept for traceability.
+
 > Last updated: 2026-09-08
 > Status: hardening follow-up
 

@@ -1,5 +1,7 @@
 # Phase 8: Production Hardening & CI/CD
 
+> Historical: superseded by [ROADMAP.md](../../ROADMAP.md) and [roadmap/plan/](../plan/). Kept for traceability.
+
 > Last updated: 2026-09-08
 > Status: partially complete
 
