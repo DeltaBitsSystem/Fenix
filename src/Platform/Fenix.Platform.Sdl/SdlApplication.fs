@@ -1,24 +1,41 @@
 namespace Fenix.Platform.Sdl
 
-open System
 open Fenix.Core
 open Fenix.Platform
 
 type SdlApplicationHost() =
-    let dispatcher =
-        { new IDispatcher with
-            member _.CheckAccess() = true
-            member _.Post f = f() }
+    let loop = SdlEventLoop()
+    let dispatcher = SdlDispatcher(loop.Wake)
     let mutable windows: IWindow list = []
     let mutable stopped = false
-    do if SdlNative.SDL_Init 0u <> 0 then failwith "SDL3 initialization failed"
+    let mutable disposed = false
+
+    do
+        if not (SdlNative.SDL_Init(SdlNative.InitVideo ||| SdlNative.InitEvents)) then
+            failwithf "SDL3 initialization failed: %s" (SdlNative.SDL_GetError())
+
     interface IApplicationHost with
-        member _.Dispatcher = dispatcher
+        member _.Dispatcher = dispatcher :> IDispatcher
         member _.Windows = windows
+
         member _.CreateWindow(title, size) =
-            let window = new SdlWindow(Guid.NewGuid().ToString("N"), title, size) :> IWindow
+            let window = new SdlWindow(title, size, loop) :> IWindow
             windows <- window :: windows
             window
-        member _.Run() = while not stopped do SdlNative.SDL_PumpEvents(); System.Threading.Thread.Sleep 16
-        member _.Shutdown() = stopped <- true
-        member _.Dispose() = windows |> List.iter (fun w -> w.Dispose()); windows <- []; SdlNative.SDL_Quit()
+
+        member _.Run() =
+            if not stopped then
+                loop.Run()
+
+        member _.Shutdown() =
+            stopped <- true
+            loop.Stop()
+
+        member _.Dispose() =
+            if not disposed then
+                disposed <- true
+                windows |> List.iter (fun window -> window.Dispose())
+                windows <- []
+                loop.Stop()
+                loop.Dispose()
+                SdlNative.SDL_Quit()
