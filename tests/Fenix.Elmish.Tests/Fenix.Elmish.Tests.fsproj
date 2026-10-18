@@ -8,11 +8,10 @@
     <Compile Include="Tests.fs" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="System.Reactive" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
     <ProjectReference Include="..\..\src\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+    <ProjectReference Include="..\..\src\Platform\Fenix.Platform.Headless\Fenix.Platform.Headless.fsproj" />
+    <ProjectReference Include="..\..\src\Presentation\Fenix.Presentation\Fenix.Presentation.fsproj" />
     <ProjectReference Include="..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Elmish\Fenix.Elmish.fsproj" />
   </ItemGroup>

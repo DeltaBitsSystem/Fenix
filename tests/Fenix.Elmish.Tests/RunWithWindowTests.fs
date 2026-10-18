@@ -1,176 +1,158 @@
 module Fenix.Elmish.Tests.RunWithWindowTests
 
-open System
-open System.Reactive.Subjects
 open Expecto
 open Fenix.Core
+open Fenix.Dsl
 open Fenix.Platform
+open Fenix.Platform.Headless
+open Fenix.Presentation
 open Fenix.Render
 open Fenix.Elmish
 
 type FakeCanvas() =
     interface ICanvas with
         member _.Clear _ = ()
-        member _.DrawRect(_: Rect, _: FillStyle option, _: StrokeStyle option) = ()
-        member _.DrawRoundedRect(_: Rect, _: float32, _: FillStyle option, _: StrokeStyle option) = ()
-        member _.DrawLine(_: Point, _: Point, _: StrokeStyle) = ()
-        member _.DrawText(_: string, _: Point, _: TextStyle) = ()
+        member _.DrawRect(_, _, _) = ()
+        member _.DrawRoundedRect(_, _, _, _) = ()
+        member _.DrawLine(_, _, _) = ()
+        member _.DrawText(_, _, _) = ()
 
-        member _.MeasureText(_: string, _: TextStyle) =
+        member _.MeasureText(_, _) =
             { Width = 100f
               Height = 20f
               Baseline = 16f }
 
-        member _.DrawImage(_: ImageHandle, _: Rect) = ()
-        member _.PushClip(_: Rect) = ()
+        member _.DrawImage(_, _) = ()
+        member _.PushClip _ = ()
         member _.PopClip() = ()
-        member _.PushTransform(_: Matrix3x2) = ()
+        member _.PushTransform _ = ()
         member _.PopTransform() = ()
         member _.Save() = 0
-        member _.RestoreTo(_: int) = ()
-        member _.DrawRectGradient(_: Rect, _: LinearGradient, _: StrokeStyle option) = ()
-        member _.DrawRoundedRectGradient(_: Rect, _: float32, _: LinearGradient, _: StrokeStyle option) = ()
-        member _.DrawRectShadow(_: Rect, _: Shadow, _: FillStyle option, _: StrokeStyle option) = ()
-        member _.DrawRoundedRectShadow(_: Rect, _: float32, _: Shadow, _: FillStyle option, _: StrokeStyle option) = ()
+        member _.RestoreTo _ = ()
+        member _.DrawRectGradient(_, _, _) = ()
+        member _.DrawRoundedRectGradient(_, _, _, _) = ()
+        member _.DrawRectShadow(_, _, _, _) = ()
+        member _.DrawRoundedRectShadow(_, _, _, _, _) = ()
 
-type FakeClipboard() =
-    let mutable store: string option = None
+type FakePresenter(?onBeginFrame: unit -> unit, ?onEndFrame: unit -> unit) =
+    let mutable beginFrameCount = 0
+    let mutable endFrameCount = 0
+    let canvas = FakeCanvas() :> ICanvas
 
-    interface IClipboard with
-        member _.GetText() = store
-        member _.SetText(text) = store <- Some text
-        member _.ContainsText() = store.IsSome
+    member _.BeginFrameCount = beginFrameCount
+    member _.EndFrameCount = endFrameCount
 
-type FakeWindowHost() =
-    let eventSubject = new Subject<InputEvent>()
-    let mutable onFrameFn: (ICanvas -> unit) option = None
-    let mutable renderCount = 0
-    let clipboard = FakeClipboard() :> IClipboard
+    interface IPresenter with
+        member _.BeginFrame(_: FrameInfo) =
+            beginFrameCount <- beginFrameCount + 1
+            onBeginFrame |> Option.iter (fun callback -> callback ())
+            Some canvas
 
-    member _.EventSubject = eventSubject
-    member _.RenderCount = renderCount
+        member _.EndFrame() =
+            endFrameCount <- endFrameCount + 1
+            onEndFrame |> Option.iter (fun callback -> callback ())
 
-    member _.TriggerRender() =
-        match onFrameFn with
-        | Some f ->
-            renderCount <- renderCount + 1
-            f (FakeCanvas() :> ICanvas)
-        | None -> ()
+        member _.Dispose() = ()
 
-    interface IWindowHost with
-        member _.Size = { Width = 800f; Height = 600f }
+let noModifiers =
+    { Ctrl = false
+      Shift = false
+      Alt = false
+      Meta = false }
 
-        member _.Title
-            with get () = "Fake"
-            and set _ = ()
+let keyEvent key modifiers =
+    Key
+        { Key = key
+          NativeCode = 0
+          IsRepeat = false
+          Modifiers = modifiers
+          Timestamp = 0L }
 
-        member _.Events = eventSubject :> IObservable<InputEvent>
-        member _.Clipboard = clipboard
-        member _.RequestFrame _ = ()
-        member _.OnRender(fn) = onFrameFn <- Some fn
-        member _.Invalidate() = ()
-        member _.Run() = ()
-        member _.Close() = ()
+let createWindow (app: HeadlessApplicationHost) =
+    (app :> IApplicationHost).CreateWindow("test", { Width = 800f; Height = 600f }) :?> HeadlessWindow
 
 let tests =
     testList
         "Program.runWithWindow"
         [ test "render is called with initial view" {
-              let host = FakeWindowHost()
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              use presenter = new FakePresenter()
               let mutable viewCalls = 0
 
-              let view model _dispatch =
+              let view model _ =
                   viewCalls <- viewCalls + 1
-                  model
+                  text "content" []
 
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun msg model -> model + msg, Cmd.none) view
 
-              Program.runWithWindow (host :> IWindowHost) (fun _ -> None) (fun v _ _ -> ignore v) program
-              host.TriggerRender()
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
               Expect.equal viewCalls 1 "View should be called once initially"
+              Expect.equal presenter.BeginFrameCount 1 "Presenter should begin one frame"
+              Expect.equal presenter.EndFrameCount 1 "Presenter should end one frame"
           }
+
           test "mapped event triggers update and re-render" {
-              let host = FakeWindowHost()
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+
+              use presenter =
+                  new FakePresenter(onBeginFrame = fun () -> window.PublishInput(keyEvent KeyA noModifiers))
+
               let mutable lastModel = 0
 
-              let view model _dispatch =
+              let view model _ =
                   lastModel <- model
-                  model
+                  text "content" []
 
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun msg model -> model + msg, Cmd.none) view
 
-              Program.runWithWindow (host :> IWindowHost) (fun _ -> Some 5) (fun v _ _ -> ignore v) program
-              host.TriggerRender()
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> Some 5) view program
 
-              host.EventSubject.OnNext(
-                  KeyDown(
-                      KeyA,
-                      { Ctrl = false
-                        Shift = false
-                        Alt = false
-                        Meta = false }
-                  )
-              )
-
-              host.TriggerRender()
               Expect.equal lastModel 5 "Model should be updated"
           }
+
           test "unmapped event does not trigger update" {
-              let host = FakeWindowHost()
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+
+              use presenter =
+                  new FakePresenter(onBeginFrame = fun () -> window.PublishInput(keyEvent KeyA noModifiers))
+
               let mutable viewCalls = 0
 
-              let view model _dispatch =
+              let view model _ =
                   viewCalls <- viewCalls + 1
-                  model
+                  text "content" []
 
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun _ model -> model, Cmd.none) view
 
-              Program.runWithWindow (host :> IWindowHost) (fun _ -> None) (fun v _ _ -> ignore v) program
-              let afterInit = viewCalls
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
 
-              host.EventSubject.OnNext(
-                  KeyDown(
-                      KeyA,
-                      { Ctrl = false
-                        Shift = false
-                        Alt = false
-                        Meta = false }
-                  )
-              )
-
-              host.TriggerRender()
-              Expect.equal viewCalls afterInit "Unmapped event should not trigger view recomputation"
+              Expect.equal viewCalls 1 "Unmapped event should not trigger view recomputation"
           }
+
           test "dirty-flag skips view recomputation when model unchanged" {
-              let host = FakeWindowHost()
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+
+              use presenter =
+                  new FakePresenter(onBeginFrame = fun () -> window.PublishInput(keyEvent KeyA noModifiers))
+
               let mutable viewCalls = 0
 
-              let view model _dispatch =
+              let view model _ =
                   viewCalls <- viewCalls + 1
-                  model
+                  text "content" []
 
               let program =
-                  Program.mkProgram
-                      (fun () -> 0, Cmd.none)
-                      (fun _ model -> model, Cmd.none) // never changes model
-                      view
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun _ model -> model, Cmd.none) view
 
-              Program.runWithWindow (host :> IWindowHost) (fun _ -> Some 1) (fun v _ _ -> ignore v) program
-              let afterInit = viewCalls
-              // Event mapped to Some msg, but update never changes model
-              host.EventSubject.OnNext(
-                  KeyDown(
-                      KeyA,
-                      { Ctrl = false
-                        Shift = false
-                        Alt = false
-                        Meta = false }
-                  )
-              )
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> Some 1) view program
 
-              host.TriggerRender()
-              Expect.equal viewCalls afterInit "Model unchanged, dirty-flag should skip view recomputation"
+              Expect.equal viewCalls 1 "Model unchanged, dirty-flag should skip view recomputation"
           } ]

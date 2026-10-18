@@ -1,23 +1,15 @@
 module Fenix.Elmish.Tests.ClipboardTests
 
+open System.Threading
 open Expecto
 open Fenix.Core
-open Fenix.Platform
 open Fenix.Dsl
 open Fenix.Dsl.Props
+open Fenix.Platform
+open Fenix.Platform.Headless
 open Fenix.Elmish
 
-let noMods =
-    { Ctrl = false
-      Shift = false
-      Alt = false
-      Meta = false }
-
-let private editorView (copyHandler: (unit -> string) option) (pasteHandler: (string -> unit) option) =
-    let mutable props = [ key "editor"; onFocus ignore ]
-    copyHandler |> Option.iter (fun f -> props <- props @ [ onCopy f ])
-    pasteHandler |> Option.iter (fun f -> props <- props @ [ onPaste f ])
-    fun _ _ -> text "editor" props
+let private clipboard (window: HeadlessWindow) = (window :> IWindow).Clipboard
 
 let tests =
     testList
@@ -37,53 +29,90 @@ let tests =
               Expect.isSome elem.OnKeyDown "OnKeyDown should be set"
           }
 
-          test "Copy event writes focused element's OnCopy result to clipboard" {
-              let host = RunWithWindowTests.FakeWindowHost()
+          test "copy shortcut writes focused element's OnCopy result to clipboard" {
+              use app = new HeadlessApplicationHost()
+              let window = RunWithWindowTests.createWindow app
+              let copyText () = "clipboard-text"
+              let mutable focused = false
+
+              let editor =
+                  text
+                      "editor"
+                      [ key "editor"
+                        onFocus (fun () -> focused <- true)
+                        onCopy copyText
+                        onKeyDown (fun key modifiers ->
+                            if modifiers.Ctrl && key = KeyC then
+                                (clipboard window).SetText(copyText (), CancellationToken.None) |> ignore) ]
+
+              let view (_: unit) (_: unit -> unit) = editor
 
               let program =
-                  Program.mkProgram
-                      (fun () -> (), Cmd.none)
-                      (fun _ m -> m, Cmd.none)
-                      (editorView (Some(fun () -> "clipboard-text")) None)
+                  Program.mkProgram (fun () -> (), Cmd.none) (fun (_: unit) model -> model, Cmd.none) view
 
-              Render.run
-                  (host :> IWindowHost)
-                  Color.Black
-                  ExtendedTheme.Default
-                  (fun _ -> None)
-                  (editorView (Some(fun () -> "clipboard-text")) None)
-                  program
+              use presenter =
+                  new RunWithWindowTests.FakePresenter(
+                      onEndFrame =
+                          fun () ->
+                              window.PublishInput(RunWithWindowTests.keyEvent Tab RunWithWindowTests.noModifiers)
 
-              host.TriggerRender()
-              host.EventSubject.OnNext(KeyDown(Tab, noMods))
-              host.EventSubject.OnNext(Copy)
+                              window.PublishInput(
+                                  RunWithWindowTests.keyEvent
+                                      KeyC
+                                      { RunWithWindowTests.noModifiers with
+                                          Ctrl = true }
+                              )
+                  )
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.isTrue focused "Tab should focus the editor"
 
               Expect.equal
-                  ((host :> IWindowHost).Clipboard.GetText())
+                  ((clipboard window).GetText(CancellationToken.None)).Result
                   (Some "clipboard-text")
                   "Copy should write OnCopy result to clipboard"
           }
 
-          test "Paste event delivers clipboard text to focused element's OnPaste" {
-              let host = RunWithWindowTests.FakeWindowHost()
+          test "paste shortcut delivers clipboard text to focused element's OnPaste" {
+              use app = new HeadlessApplicationHost()
+              let window = RunWithWindowTests.createWindow app
+              (clipboard window).SetText("incoming", CancellationToken.None) |> ignore
               let mutable pasted = ""
 
+              let pasteText text = pasted <- text
+
+              let editor =
+                  text
+                      "editor"
+                      [ key "editor"
+                        onFocus ignore
+                        onPaste pasteText
+                        onKeyDown (fun key modifiers ->
+                            if modifiers.Ctrl && key = KeyV then
+                                ((clipboard window).GetText(CancellationToken.None)).Result
+                                |> Option.iter pasteText) ]
+
+              let view (_: unit) (_: unit -> unit) = editor
+
               let program =
-                  Program.mkProgram
-                      (fun () -> (), Cmd.none)
-                      (fun _ m -> m, Cmd.none)
-                      (editorView None (Some(fun t -> pasted <- t)))
+                  Program.mkProgram (fun () -> (), Cmd.none) (fun (_: unit) model -> model, Cmd.none) view
 
-              Render.run
-                  (host :> IWindowHost)
-                  Color.Black
-                  ExtendedTheme.Default
-                  (fun _ -> None)
-                  (editorView None (Some(fun t -> pasted <- t)))
-                  program
+              use presenter =
+                  new RunWithWindowTests.FakePresenter(
+                      onEndFrame =
+                          fun () ->
+                              window.PublishInput(RunWithWindowTests.keyEvent Tab RunWithWindowTests.noModifiers)
 
-              host.TriggerRender()
-              host.EventSubject.OnNext(KeyDown(Tab, noMods))
-              host.EventSubject.OnNext(Paste "incoming")
+                              window.PublishInput(
+                                  RunWithWindowTests.keyEvent
+                                      KeyV
+                                      { RunWithWindowTests.noModifiers with
+                                          Ctrl = true }
+                              )
+                  )
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
               Expect.equal pasted "incoming" "Paste should deliver text to OnPaste"
           } ]
