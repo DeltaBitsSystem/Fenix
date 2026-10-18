@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <FenixVersion>0.1.0</FenixVersion>
+    <Authors>Fenix Contributors</Authors>
+    <Description>Fenix: The F# Cross-Platform Native Desktop Application Toolkit</Description>
+    <Copyright>Copyright (c) 2026 Fenix Contributors</Copyright>
+    <PackageProjectUrl>https://github.com/your-org/fenix</PackageProjectUrl>
+    <PackageLicenseUrl>https://github.com/your-org/fenix/blob/main/LICENSE</PackageLicenseUrl>
+    <RepositoryType>git</RepositoryType>
+    <RepositoryUrl>https://github.com/your-org/fenix</RepositoryUrl>
+
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="DesignerTests.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Designer\Fenix.Designer.fsproj" />
+  </ItemGroup>
+</Project>

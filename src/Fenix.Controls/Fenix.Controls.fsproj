@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Types.fs" />
+    <Compile Include="Splitter.fs" />
+    <Compile Include="DocumentTabs.fs" />
+    <Compile Include="TextInput.fs" />
+    <Compile Include="ScrollContainer.fs" />
+    <Compile Include="Checkbox.fs" />
+    <Compile Include="RadioButton.fs" />
+    <Compile Include="Slider.fs" />
+    <Compile Include="ComboBox.fs" />
+    <Compile Include="TabControl.fs" />
+    <Compile Include="Menu.fs" />
+    <Compile Include="TreeView.fs" />
+    <Compile Include="ListView.fs" />
+    <Compile Include="DataGrid.fs" />
+    <Compile Include="Dialog.fs" />
+    <Compile Include="OutputPanel.fs" />
+    <Compile Include="Editor\Position.fs" />
+    <Compile Include="Editor\TextBuffer.fs" />
+    <Compile Include="Editor\Cursor.fs" />
+    <Compile Include="SearchPanel.fs" />
+    <Compile Include="ToolBar.fs" />
+    <Compile Include="CodeEditor.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\Fenix.Layout\Fenix.Layout.fsproj" />
+    <ProjectReference Include="..\Fenix.Dsl\Fenix.Dsl.fsproj" />
+    <ProjectReference Include="..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+  </ItemGroup>
+</Project>

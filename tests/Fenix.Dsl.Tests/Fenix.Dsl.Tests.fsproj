@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="ElementTests.fs" />
+    <Compile Include="BuilderTests.fs" />
+    <Compile Include="PropsTests.fs" />
+    <Compile Include="ToLayoutTests.fs" />
+    <Compile Include="HitTestTests.fs" />
+    <Compile Include="PaintTests.fs" />
+    <Compile Include="Tests.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,368 @@
+# Fenix — AI-Assisted Development Guide
+
+This file captures the project conventions, patterns, and workflows used by AI coding assistants (opencode, Claude Code, etc.) when contributing to Fenix.
+
+Current state and plan: read `ROADMAP.md` and `roadmap/audit-2026-10-17.md` before starting work. `AGENTS.md` describes conventions; the roadmap describes what to build next.
+
+---
+
+## CRITICAL: How to Run Tests
+
+**ALL test projects use Expecto. They are console apps, NOT `dotnet test` projects.**
+
+```bash
+# CORRECT — use `dotnet run`
+dotnet run --project tests/Fenix.Layout.Tests
+dotnet run --project tests/Fenix.Controls.Tests
+dotnet run --project tests/Fenix.Core.Tests
+dotnet run --project tests/Fenix.Dsl.Tests
+dotnet run --project tests/Fenix.Elmish.Tests
+dotnet run --project tests/Fenix.Designer.Tests
+dotnet run --project tests/Fenix.IDE.Tests
+
+# WRONG — this produces NO output and exits silently
+dotnet test tests/Fenix.Layout.Tests   # DO NOT DO THIS
+dotnet test                             # DO NOT DO THIS
+```
+
+**Why?** Expecto tests have `[<EntryPoint>]` and are compiled as console executables.
+`dotnet test` uses VSTest/MTP which does not discover Expecto tests. It silently passes with 0 tests.
+To filter tests, use Expecto's own CLI args: `dotnet run --project tests/Fenix.Layout.Tests -- --filter "test name"`
+
+---
+
+## Project Identity
+
+- **Fenix** is a native desktop application toolkit and IDE for F#.
+- It is **100% F#** — no C#, no JavaScript, no CSS.
+- The **visual GUI designer** (drag-and-drop, property inspector, code generation) is the flagship feature.
+- Inspired by Visual Studio WPF Designer, Lazarus, and Qt Creator.
+- Target: F# developers building native desktop applications.
+
+---
+
+## Build & Test Commands
+
+```bash
+# Build everything
+dotnet build
+
+# Build specific project
+dotnet build src/Fenix.Dsl
+
+# Run all tests (IMPORTANT: Expecto projects are console apps, use `dotnet run`)
+dotnet run --project tests/Fenix.Layout.Tests
+
+# Run specific test project
+dotnet run --project tests/Fenix.Layout.Tests
+dotnet run --project tests/Fenix.Controls.Tests
+dotnet run --project tests/Fenix.Core.Tests
+dotnet run --project tests/Fenix.Dsl.Tests
+dotnet run --project tests/Fenix.Elmish.Tests
+dotnet run --project tests/Fenix.Designer.Tests
+dotnet run --project tests/Fenix.IDE.Tests
+
+# DO NOT use `dotnet test` with Expecto — it produces no output and exits silently.
+# Expecto tests are console apps with [<EntryPoint>]. Use `dotnet run` instead.
+
+# Run a sample
+dotnet run --project samples/Sample.Counter
+
+# Run the IDE
+dotnet run --project src/Fenix.IDE
+
+# Format code
+dotnet fantomas src/ tests/ samples/
+
+# Benchmarks
+dotnet run --project benchmarks/Fenix.Benchmarks -c Release
+```
+
+---
+
+## Code Conventions
+
+### General
+- **No comments** in code unless the logic is genuinely non-obvious. Let types and function names be documentation.
+- **No emojis** in code.
+- **PascalCase** for types, modules, DUs, records, static members.
+- **camelCase** for functions, parameters, let-bindings, private members.
+- **No underscores** in identifiers except for module-level constants or interop.
+
+### Architecture & layering
+- `Fenix.Core` is the base. `Fenix.Render` and `Fenix.Platform` are independent siblings that must not reference each other.
+- `Fenix.Presentation` is the only abstraction allowed to compose a platform window with a render canvas.
+- Higher layers: `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Elmish`, `Fenix.Designer`, `Fenix.IDE`.
+- A lower layer must never reference a higher layer.
+- Backend implementations (Skia, SDL) must only implement interfaces from their abstraction layer.
+- Use interfaces (`ICanvas`, `IWindow`, `IApplicationHost`, `IFrameScheduler`, `IDispatcher`, `IPresenter`) for all backend abstractions.
+- The normative architecture is `roadmap/architecture.md`; current work is planned in `ROADMAP.md`.
+
+### F# style
+- Use **records** over classes. Use **DUs** over enums. Use **modules** over static classes.
+- Use `open` at the top of files — avoid fully qualified names.
+- Prefer `let f x = ...` over `let f (x: Type) = ...` — type annotations only where inference is ambiguous or at public API boundaries.
+- Use `'T` for generic type parameters.
+- Prefer `{| ... |}` anonymous records only for ad-hoc local data.
+- Use `{ ... with ... }` copy-and-update expressions for immutable mutations.
+- Prefer `match` expressions with exhaustive patterns over `if/then/else`.
+- Use `Result` and `Option` for fallible operations — avoid exceptions for control flow.
+
+### Elmish patterns
+- `Model` is an immutable record with all application state.
+- `Msg` is a DU of all possible events/messages.
+- `update : Msg -> Model -> Model` is a pure function.
+- `view : Model -> Element` is a pure function returning the DSL tree.
+- `Cmd<'msg>` is a list of imperative commands wrapped as `('msg -> unit) -> unit`.
+- Side effects go in `Cmd` — not in `update` or `view`.
+
+### DSL patterns
+- UI is built with builder functions: `vstack [props] [children]`, `hstack [props] [children]`.
+- Leaf elements: `text "..." [props]`, `button "..." [props]`, `textInput "placeholder" [props]`.
+- Props are functions `Prop = Element -> Element` listed in the builder's first argument.
+- All visual properties go through props — no direct mutation of `Element` fields.
+- Custom controls follow `Control.create : ... -> Element` returning a fully configured `Element`.
+
+### Testing conventions
+- Use **Expecto** for unit testing.
+- Use **FsCheck** for property-based testing where appropriate.
+- Test files mirror source files: `src/Fenix.Layout/LayoutCompute.fs` -> `tests/Fenix.Layout.Tests/LayoutCompute.Tests.fs`.
+- Prefer `test "description" { ... }` with descriptive names.
+- Use `Expect.equal`, `Expect.isTrue`, `Expect.hasLength` for assertions.
+
+### Layout architecture
+- **LayoutNode** has a `Parent: LayoutNode option` field — always set by `ToLayout.toLayoutNode` or `Combinators`.
+- **LayoutManager** owns incremental layout: `InvalidateMeasure(node)` propagates up to the root; `ExecutePass` re-measures. Note: the invalidation queues are currently drained without processing — P1.T7 fixes this before relying on incremental behavior.
+- **Measure.measure** checks `IsMeasureValid` + constraint equality before recursing — skip clean subtrees.
+- **Engine.compute** uses a shared `LayoutManager` instance — calls `Reset()`, `InvalidateMeasure(root)`, then `ExecutePass()`.
+- **Render.fs** caches `LayoutNode` separately from layout computation — only rebuilds LayoutNode when the Element tree changes, not on resize.
+
+---
+
+## Project Structure
+
+```
+src/
+├── Fenix.Core/                    Primitive types — zero dependencies
+├── Fenix.Layout/                  Flexbox layout engine
+├── Fenix.Dsl/                     UI DSL (Element, Prop, builders, paint, hittest)
+├── Fenix.Elmish/                  MVU runtime (Cmd, Program, Render)
+├── Fenix.Controls/                Widget library
+├── Fenix.Designer/                Visual designer
+├── Fenix.IDE/                     Fenix Studio
+├── Rendering/
+│   ├── Fenix.Render/              Rendering interfaces (ICanvas)
+│   └── Fenix.Render.Skia/         SkiaSharp implementation
+├── Platform/
+│   ├── Fenix.Platform/            Lifecycle, windows, input, services (contracts)
+│   ├── Fenix.Platform.Sdl/        SDL3 implementation
+│   └── Fenix.Platform.Headless/   Test fakes implementing the same contracts
+└── Presentation/
+    ├── Fenix.Presentation/        IPresenter, FrameInfo
+    └── Fenix.Presentation.Skia.Sdl/  Window-to-canvas bridge (Skia over SDL)
+```
+
+**Key principle**: If you need to add a new file, first check whether it belongs in an existing project or requires a new one. New projects are expensive — exhaust existing projects first.
+
+---
+
+## File Navigation
+
+### Core types
+- `src/Fenix.Core/Types.fs` — Point, Size, Rect, Color, Dim, Edges
+- `src/Fenix.Dsl/Types.fs:122` — `Element` record definition, `ElementKind` DU
+
+### Layout engine
+- `src/Fenix.Layout/Measure.fs` — flexbox measure pass (recursive, cache-aware)
+- `src/Fenix.Layout/Arrange.fs` — flexbox arrange pass (position + size)
+- `src/Fenix.Layout/Combinators.fs` — `elem`, `row`, `col`, `overlay`, `shrink` builders
+- `src/Fenix.Layout/Engine.fs` — top-level `compute` (Reset, InvalidateMeasure, ExecutePass)
+- `src/Fenix.Layout/LayoutManager.fs` — incremental invalidation + cache logic
+
+### DSL and rendering
+- `src/Fenix.Dsl/Props.fs` — 50+ composable prop functions
+- `src/Fenix.Dsl/Paint.fs` — recursive visual rendering (gradients, shadows, borders, text)
+- `src/Fenix.Dsl/ToLayout.fs` — Element -> LayoutNode conversion
+- `src/Fenix.Dsl/HitTest.fs` — recursive point-in-rect click dispatch
+
+### Elmish runtime
+- `src/Fenix.Elmish/Cmd.fs` — `Cmd<'msg>` type
+- `src/Fenix.Elmish/Program.fs` — `Program.run` bootstrap
+- `src/Fenix.Elmish/Render.fs` — Elmish -> Render bridge
+
+### Controls
+- `src/Fenix.Controls/TextInput.fs` — text input (caret, selection and clipboard land in P2)
+- `src/Fenix.Controls/Slider.fs` — horizontal slider with track/fill/thumb (drag lands in P2)
+- `src/Fenix.Controls/TabControl.fs` — tab headers + active tab painting
+- `src/Fenix.Controls/DataGrid.fs` — headers, rows, columns, cell rendering
+- `src/Fenix.Controls/CodeEditor.fs` — F# tokenizer, syntax highlighting, line numbers
+
+### Designer
+- `src/Fenix.Designer/DesignerTypes.fs` — DesignerNode, SelectionState, ControlKind
+- `src/Fenix.Designer/DesignerDocument.fs` — validation, transactions, undo history
+- `src/Fenix.Designer/DesignerCommands.fs` — JSON deserialization of operations
+- `src/Fenix.Designer/DesignerCanvas.fs` — visual preview, selection/hover borders
+- `src/Fenix.Designer/ToolboxPalette.fs` — categorized palette
+- `src/Fenix.Designer/PropertyInspector.fs` — property editing
+- `src/Fenix.Designer/CodeGenerator.fs` — JSON serialization + F# code generation
+
+### IDE
+- `src/Fenix.IDE/Program.fs` — IDE entry point, workspace modes, message handling (split into modules in P4)
+- `src/Fenix.IDE/DesignCli.fs` — headless design commands (validate, inspect, apply, export)
+- `src/Fenix.IDE/FSharpCompiler.fs` — compilation wrapper (rewired in P4)
+
+### Rendering backends and platform
+- `src/Rendering/Fenix.Render/ICanvas.fs` — ICanvas interface
+- `src/Rendering/Fenix.Render.Skia/SkiaCanvas.fs` — SkiaSharp implementation
+- `src/Platform/Fenix.Platform/Contracts.fs` — IWindow, IApplicationHost, IFrameScheduler, IDispatcher, services
+- `src/Platform/Fenix.Platform.Sdl/SdlWindow.fs` — SDL3 IWindow (under completion in P1)
+- `src/Presentation/Fenix.Presentation/IPresenter.fs` — window-to-canvas bridge contract
+- `src/Presentation/Fenix.Presentation.Skia.Sdl/SkiaSdlPresenter.fs` — Skia-over-SDL presenter
+
+---
+
+## Common Pitfalls
+
+### `dotnet test` does nothing
+Expecto tests are console apps with `[<EntryPoint>]`. `dotnet test` uses VSTest which cannot discover them — it silently passes with 0 tests. Always use `dotnet run --project tests/<Project>`.
+
+### Type annotations where not needed
+Do not add type annotations to every parameter. The project style is `let f x = ...` not `let f (x: Type) = ...`. Only annotate at public API boundaries or where inference is ambiguous.
+
+### Comments in code
+The project follows a no-comments convention. Do not add comments unless the logic is genuinely non-obvious. Let types and function names be documentation.
+
+### Missing `Parent` on LayoutNode
+When creating or modifying LayoutNode trees, always ensure `Parent` is set. `ToLayout.toLayoutNode` and `Combinators` handle this. If you construct nodes manually, you will break layout traversal.
+
+### Violating layer dependencies
+A lower layer must never reference a higher layer. For example, `Fenix.Controls` must never import `SkiaSharp`, SDL types or other backend libraries. Backend implementations (`Render.Skia`, `Platform.Sdl`) only implement interfaces from their abstraction layer (`Render`, `Platform`); only `Presentation.*` projects may compose a platform backend with a renderer backend.
+
+### Not running fantomas after changes
+`TreatWarningsAsErrors=true` is on. Fantomas formatting issues can cause warnings which become errors. Run `dotnet fantomas src/ tests/` on changed files before committing.
+
+### Using `Shrink` without understanding flexbox semantics
+`Shrink` (in `LayoutProps`) controls how much a child shrinks relative to siblings when the container overflows. A `Shrink` of 0 means the element will not shrink. Default is typically 1.0. See `src/Fenix.Layout/Measure.fs:184` for the shrink algorithm.
+
+---
+
+## Performance Notes
+
+### Hot paths
+- **Measure.measure** — recursive, called on every layout pass. Cache-aware: checks `IsMeasureValid` + constraint equality before recursing.
+- **Arrange.arrange** — second pass of layout, positions and sizes every node.
+- **Paint.render** — recursive visual tree traversal. SkiaSharp calls happen here.
+- **HitTest.hitTest** — recursive point-in-rect on mouse events.
+
+### Allocation budgets
+- Layout passes should avoid allocating new records — use `{ node with ... }` copy-and-update.
+- Paint rendering should reuse `Paint` objects from `PaintPool` (in `Render.Skia`) — never create new `SKPaint` per draw call.
+- Font lookups should go through `FontCache` — never parse font files per text draw.
+
+### What to avoid
+- Do not rebuild the full Element tree on every frame. The Elmish model update produces a new tree, but `Render.fs` diffs and only updates changed nodes.
+- Do not allocate `LayoutNode` trees on resize — they are cached and only rebuilt when the Element tree changes.
+- Do not use `Array.append` or `List.append` in tight loops — use `ResizeArray` or pre-allocated arrays.
+- Do not use exceptions for control flow in hot paths — use `Result` or `Option`.
+
+---
+
+## Common Patterns
+
+### Adding a new control
+1. Create file `src/Fenix.Controls/<NewControl>.fs`
+2. Open it in `Fenix.Controls.fsproj`
+3. Define an internal state record (if stateful) in `Types.fs` using a unique key
+4. Implement `create` that returns `Element` with internal handlers
+5. Add tests in `tests/Fenix.Controls.Tests/`
+6. Add the control to the designer toolbox palette (`ToolboxPalette.fs`)
+
+### Adding a new prop
+1. Add the field to the `Element` record in `Fenix.Dsl/Types.fs`
+2. Add a prop function in `Fenix.Dsl/Props.fs`
+3. Handle it in `Fenix.Dsl/ToLayout.fs` (if layout-related)
+4. Handle it in `Fenix.Dsl/Paint.fs` (if rendering-related)
+
+### Adding a new designer feature
+1. Add designer types in `Fenix.Designer/DesignerTypes.fs`
+2. Implement visual rendering in `Fenix.Designer/DesignerCanvas.fs`
+3. Wire up interactions in `DesignerCanvas.fs` mouse handlers
+4. Add to `Fenix.IDE/Program.fs` message handling
+
+---
+
+## AI Workflow
+
+When making changes:
+
+1. **Understand before editing** — Read the relevant files first. Understand the layer and patterns.
+2. **Build before committing** — Always run `dotnet build` to check for type errors.
+3. **Test before committing** — Run `dotnet run --project <test-project>` for the affected test project(s). NEVER use `dotnet test`.
+4. **Format** — Run `dotnet fantomas` on changed files.
+5. **Check warnings** — `TreatWarningsAsErrors=true` is on. Fix all warnings.
+
+### New feature checklist
+- [ ] Does it follow the layered architecture?
+- [ ] Does it maintain 100% F# purity?
+- [ ] Are the types immutable?
+- [ ] Are functions pure (no side effects unless explicitly needed)?
+- [ ] Are there tests?
+- [ ] Does the designer need to know about it?
+- [ ] Does it need a sample update?
+
+---
+
+## Documentation References
+
+Detailed plans and design documents live in `roadmap/` and top-level markdown files:
+
+| Document | Description |
+|---|---|
+| `ROADMAP.md` | Master plan: milestones, gates, phase index |
+| `roadmap/vision.md` | Product vision, pillars, non-goals |
+| `roadmap/audit-2026-10-17.md` | Audited baseline: build/test results, findings |
+| `roadmap/plan/*.md` | Task-level phase plans (the implementation surface) |
+| `roadmap/architecture.md` | Normative platform architecture v2 |
+| `roadmap/decisions/architecture-decisions.md` | ADR log |
+| `roadmap/integration/platform-v2-migration.md` | Migration checklist for P0/P1 |
+| `roadmap/testing.md` | Test strategy and current counts |
+| `roadmap/phases/*.md` | Historical alpha plans (superseded by `roadmap/plan/`) |
+| `roadmap/layout/engine-v2.md` | Historical layout design reference |
+| `roadmap/integration/wayland-native.md` | Future research input for P8 |
+
+---
+
+## Git Conventions
+
+This section captures project git conventions. Since this is a new project, conventions are establishing as the team grows.
+
+### Commit messages
+- Use imperative mood: "Add feature" not "Added feature"
+- Keep subject line under 72 characters
+- Reference issue numbers when applicable: `Fix layout overflow #42`
+
+### Branch naming
+- `feature/<name>` for new features
+- `fix/<name>` for bug fixes
+- `refactor/<name>` for refactoring
+- `docs/<name>` for documentation changes
+
+### What to commit
+- Only commit source files, tests, samples, and project files
+- Never commit `bin/`, `obj/`, `.vs/`, or other build artifacts
+- Never commit secrets, keys, or connection strings
+
+---
+
+## Package Dependencies
+
+| Package | Version | Used By |
+|---|---|---|
+| SkiaSharp | 4.148.x | Fenix.Render.Skia, Fenix.Presentation.Skia.Sdl |
+| SDL3-CS | 3.4.x | Fenix.Platform.Sdl (declared; final binding decided by P1.T1) |
+| FSharp.Compiler.Service | 43.9.x | Fenix.IDE (planned, P4.T5) |
+| Expecto | 11.1.x | All test projects |
+| FsCheck | 2.16.x | Test projects |
+| BenchmarkDotNet | 0.14.x | Fenix.Benchmarks |
+
+All versions are centrally managed in `Directory.Packages.props`.

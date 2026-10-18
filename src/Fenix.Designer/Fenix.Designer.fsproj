@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="DesignerTypes.fs" />
+    <Compile Include="DesignerDocument.fs" />
+    <Compile Include="DesignerCommands.fs" />
+    <Compile Include="ResizeHandles.fs" />
+    <Compile Include="DragDrop.fs" />
+    <Compile Include="CodeGenerator.fs" />
+    <Compile Include="DesignerCanvas.fs" />
+    <Compile Include="PropertyInspector.fs" />
+    <Compile Include="ToolboxPalette.fs" />
+    <Compile Include="ComponentTree.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\Fenix.Layout\Fenix.Layout.fsproj" />
+    <ProjectReference Include="..\Fenix.Dsl\Fenix.Dsl.fsproj" />
+    <ProjectReference Include="..\Fenix.Controls\Fenix.Controls.fsproj" />
+  </ItemGroup>
+</Project>

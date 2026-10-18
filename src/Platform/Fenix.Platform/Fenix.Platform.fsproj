@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="Types.fs" />
+    <Compile Include="IClipboard.fs" />
+    <Compile Include="Contracts.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />
+  </ItemGroup>
+</Project>

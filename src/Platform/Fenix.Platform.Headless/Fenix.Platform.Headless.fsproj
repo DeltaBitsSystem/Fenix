@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup><Compile Include="Headless.fs" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="..\Fenix.Platform\Fenix.Platform.fsproj" /></ItemGroup>
+</Project>

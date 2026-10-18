@@ -1,0 +1,30 @@
+{
+  "solution": {
+    "path": "Fenix.slnx",
+    "projects": [
+      "src/Fenix.Core/Fenix.Core.fsproj",
+      "src/Fenix.Layout/Fenix.Layout.fsproj",
+      "src/Fenix.Dsl/Fenix.Dsl.fsproj",
+      "src/Fenix.Elmish/Fenix.Elmish.fsproj",
+      "src/Fenix.Controls/Fenix.Controls.fsproj",
+      "src/Fenix.Designer/Fenix.Designer.fsproj",
+      "src/Fenix.IDE/Fenix.IDE.fsproj",
+      "src/Rendering/Fenix.Render/Fenix.Render.fsproj",
+      "src/Rendering/Fenix.Render.Skia/Fenix.Render.Skia.fsproj",
+      "src/Platform/Fenix.Platform/Fenix.Platform.fsproj",
+      "src/Platform/Fenix.Platform.Silk/Fenix.Platform.Silk.fsproj",
+      "samples/Sample.HelloWorld/Sample.HelloWorld.fsproj",
+      "samples/Sample.Counter/Sample.Counter.fsproj",
+      "samples/Sample.TodoApp/Sample.TodoApp.fsproj",
+      "samples/Sample.TaskTracker/Sample.TaskTracker.fsproj",
+      "samples/Sample.Dashboard/Sample.Dashboard.fsproj",
+      "tests/Fenix.Core.Tests/Fenix.Core.Tests.fsproj",
+      "tests/Fenix.Layout.Tests/Fenix.Layout.Tests.fsproj",
+      "tests/Fenix.Dsl.Tests/Fenix.Dsl.Tests.fsproj",
+      "tests/Fenix.Elmish.Tests/Fenix.Elmish.Tests.fsproj",
+      "tests/Fenix.Controls.Tests/Fenix.Controls.Tests.fsproj",
+      "tests/Fenix.Designer.Tests/Fenix.Designer.Tests.fsproj",
+      "benchmarks/Fenix.Benchmarks/Fenix.Benchmarks.fsproj"
+    ]
+  }
+}

@@ -1,0 +1,70 @@
+# P1 — Platform Runtime
+
+> Status: planned. Depends on: P0. Normative checklist:
+> [platform-v2-migration.md](../integration/platform-v2-migration.md).
+> Architecture: [architecture.md](../architecture.md).
+
+## Goal
+
+Make the v2 platform path real: an SDL3 desktop backend that pumps events,
+publishes them, schedules frames on invalidation, and presents Skia content on
+screen; an invalidation-driven Elmish runtime with deterministic ownership; and
+headless contract tests that pin all of it.
+
+## Exit criteria
+
+- [ ] `Sample.Counter` renders and responds to clicks and theme toggle on a
+      real window (screenshot committed to `screenshots/`).
+- [ ] `Sample.TaskTracker` renders its controls; `Sample.TodoApp` accepts typed
+      text.
+- [ ] Idle applications produce no frames; repeated invalidations coalesce into
+      one frame; invalidation during a frame schedules exactly one follow-up.
+- [ ] Window metrics track DPI changes; logical and pixel coordinates stay
+      distinct.
+- [ ] Clipboard, cursor and text-input/IME services are implemented for SDL and
+      faked for headless.
+- [ ] `LayoutManager.ExecutePass` processes queued invalidations and dedicated
+      tests prove it.
+- [ ] Runtime contract test list from the migration spec (lines 125–142) is
+      green.
+- [ ] No `Silk`, `IWindowHost`, `ISurface`, `IRenderBackend`, `SkiaBridge` or
+      continuous render callback anywhere in source or project files.
+
+## Tasks
+
+| ID | Task | Deliverable and acceptance | Size |
+|---|---|---|---|
+| P1.T1 | SDL3 binding decision | Inspect maintained .NET SDL3 bindings and current `SDL3-CS` metadata; choose direct P/Invoke or the binding; record in ADR-0002. Acceptance: ADR merged; `Directory.Packages.props` matches the decision | S |
+| P1.T2 | Presentation spike and ADR | Prove one technique that puts Skia pixels into an SDL3 window on Linux (candidates: OpenGL context + Skia GL context; `SDL_GetWindowSurface` + software raster fallback; SDL_GPU). Record in ADR-0004 with fallback plan. Acceptance: a throwaway sample changes color over time; screenshot documented | M |
+| P1.T3 | `SdlApplicationHost` lifecycle | Real `SDL_Init` (video + events) with correct SDL3 result semantics; run loop using wait-with-timeout, not busy loop; application events (started/shutdown, focus); multi-window ownership; dispatcher with queue and UI-thread affinity; `Shutdown` disposes deterministically | M |
+| P1.T4 | `SdlWindow` completeness | Metrics with scale factor and safe area; `MetricsChanged` on resize/DPI; cancellable `CloseRequested`; focus/visibility/expose/surface events; title setter; show/hide; coalescing `IFrameScheduler` whose `FrameRequested` actually fires on `RequestFrame` | M |
+| P1.T5 | Input mapping | Keyboard (physical key, native code preserved, repeat, modifiers), committed text, IME composition start/update/end, mouse/touch/pen pointers with stable IDs and all buttons preserved (never map unknown to primary), wheel deltas, logical-coordinate conversion. Unmapped values expected by tests | M |
+| P1.T6 | Platform services | Real clipboard text (async, cancellation-aware), cursor service (all `Cursor` cases), `ITextInputService` backed by SDL IME start/stop; headless fakes for all three. Acceptance: service-behavior tests | M |
+| P1.T7 | Layout invalidation | `LayoutManager.ExecutePass` processes queued nodes (or the queue design is replaced by a correct mechanism, documented); wire or delete `InvalidateArrange`/`ChildDesiredSizeChanged`; resolve `CachedArrange`; keep `Measure` cache semantics. Acceptance: new tests for dirty-subtree recompute and skipped clean subtrees | M |
+| P1.T8 | Headless runtime tests | New tests covering the migration spec's runtime list: coalescing, idle no-frame, initial frame, model-change invalidation, equal model no rebuild, logical vs pixel, scale invalidation, pointer fidelity, text vs key vs composition, clipboard routing above platform, close cancellation, zero-size skip, `EndFrame` on paint failure, single disposal, multi-window isolation. Place per closest project ownership. Acceptance: all green | L |
+| P1.T9 | Elmish runtime rewrite | `Render.run` subscribes once, requests the initial frame, rebuilds view only on model change, rebuilds layout only on element change, recomputes layout on size/scale/theme changes, pairs every `BeginFrame` with exactly one `EndFrame`, propagates errors after cleanup, disposes subscriptions/presenter deterministically. Delete dead state and the parallel `runWithWindow` runtime (or reimplement it as a thin alias with the same semantics, tested). Acceptance: P1.T8 green | L |
+| P1.T10 | On-screen validation | Run Counter/TaskTracker/TodoApp and the IDE on the dev machine; fix issues found; commit screenshots; document the exact commands | M |
+| P1.T11 | Migration closure | Delete any remaining v1 artifacts; update README/architecture wording to "SDL3 implemented"; mark migration checklist complete. Acceptance: grep gate from P0 still passes | S |
+
+## Notes
+
+- Size `L` tasks (P1.T8/T9) interact: write the tests first against the target
+  runtime semantics, then implement.
+- Keep SDL types out of `Fenix.Platform` and Skia types out of `Fenix.Platform.Sdl`.
+  Presentation is the only composition point.
+- Frame scheduling is invalidation-driven: an idle app must not spin. Verify
+  with CPU usage documented in P1.T10.
+- If the GL path fails on the dev machine, ship the software raster fallback and
+  record the GPU path as a P7 optimization with benchmarks — do not block the
+  phase.
+
+## Verification
+
+```bash
+dotnet build Fenix.slnx -c Debug
+for p in Core Layout Dsl Controls Elmish Designer IDE; do dotnet run --project tests/Fenix.$p.Tests; done
+timeout 20s dotnet run --project samples/Sample.Counter
+timeout 20s dotnet run --project samples/Sample.TaskTracker
+timeout 20s dotnet run --project src/Fenix.IDE
+grep -ri "silk" src/ tests/ samples/ || true
+```

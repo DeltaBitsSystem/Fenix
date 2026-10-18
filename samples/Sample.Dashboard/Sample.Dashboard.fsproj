@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="CmdTests.fs" />
+    <Compile Include="KeyboardNavigationTests.fs" />
+    <Compile Include="ProgramTests.fs" />
+    <Compile Include="RunWithWindowTests.fs" />
+    <Compile Include="ClipboardTests.fs" />
+    <Compile Include="Tests.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Reactive" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+    <ProjectReference Include="..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Elmish\Fenix.Elmish.fsproj" />
+  </ItemGroup>
+</Project>

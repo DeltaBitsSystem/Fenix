@@ -1,0 +1,130 @@
+namespace Fenix.Platform
+
+open System
+open System.Threading
+open Fenix.Core
+
+type PixelSize =
+    { Width: int
+      Height: int }
+
+type WindowMetrics =
+    { LogicalSize: Size
+      PixelSize: PixelSize
+      ScaleFactor: float32
+      SafeArea: Edges }
+
+type ApplicationEvent =
+    | Started
+    | Activated
+    | Deactivated
+    | Suspended
+    | Resumed
+    | LowMemory
+    | ShuttingDown
+    | Shutdown
+
+type SurfaceState =
+    | SurfaceAvailable
+    | SurfaceUnavailable
+
+type WindowEvent =
+    | MetricsChanged of WindowMetrics
+    | FocusChanged of bool
+    | VisibilityChanged of bool
+    | CloseRequested of cancellation: CancellationToken
+    | SurfaceChanged of SurfaceState
+
+type PointerKind =
+    | Mouse
+    | Touch
+    | Pen
+    | UnknownPointer of int
+
+type PointerButton =
+    | Primary
+    | Secondary
+    | Auxiliary
+    | UnknownButton of int
+
+type PointerEvent =
+    { Id: int64
+      Kind: PointerKind
+      Position: Point
+      ChangedButton: PointerButton option
+      Buttons: Set<PointerButton>
+      Pressure: float32 option
+      WheelDelta: Point
+      Modifiers: KeyModifiers
+      Timestamp: int64 }
+
+type KeyEvent =
+    { Key: Key
+      NativeCode: int
+      IsRepeat: bool
+      Modifiers: KeyModifiers
+      Timestamp: int64 }
+
+type TextComposition =
+    { Text: string
+      SelectionStart: int
+      SelectionLength: int
+      ReplacementStart: int
+      ReplacementLength: int }
+
+type InputEvent =
+    | Pointer of PointerEvent
+    | Key of KeyEvent
+    | TextCommitted of string
+    | CompositionChanged of TextComposition
+    | CompositionEnded
+
+type IDispatcher =
+    abstract member CheckAccess: unit -> bool
+    abstract member Post: (unit -> unit) -> unit
+
+type IFrameScheduler =
+    abstract member FrameRequested: IObservable<int64 * TimeSpan>
+    abstract member RequestFrame: unit -> unit
+    abstract member Run: unit -> unit
+    abstract member Stop: unit -> unit
+
+and IWindow =
+    inherit IDisposable
+    abstract member Id: string
+    abstract member Title: string with get, set
+    abstract member Metrics: WindowMetrics
+    abstract member ApplicationEvents: IObservable<ApplicationEvent>
+    abstract member WindowEvents: IObservable<WindowEvent>
+    abstract member InputEvents: IObservable<InputEvent>
+    abstract member Clipboard: IClipboard
+    abstract member Dispatcher: IDispatcher
+    abstract member Scheduler: IFrameScheduler
+    abstract member Show: unit -> unit
+    abstract member Hide: unit -> unit
+    abstract member RequestFrame: unit -> unit
+    abstract member Close: unit -> unit
+
+and IApplicationHost =
+    inherit IDisposable
+    abstract member Dispatcher: IDispatcher
+    abstract member Windows: IWindow list
+    abstract member CreateWindow: string * Size -> IWindow
+    abstract member Run: unit -> unit
+    abstract member Shutdown: unit -> unit
+
+type ITextInputService =
+    abstract member Start: string -> unit
+    abstract member Update: TextComposition -> unit
+    abstract member Stop: unit -> unit
+
+type Cursor =
+    | Default
+    | Text
+    | Hand
+    | ResizeHorizontal
+    | ResizeVertical
+    | Hidden
+
+type ICursorService =
+    abstract member SetCursor: Cursor -> unit

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="LoggingTests.fs" />
+    <Compile Include="UndoRedoTests.fs" />
+    <Compile Include="TypesTests.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+  </ItemGroup>
+</Project>

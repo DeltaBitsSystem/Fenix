@@ -1,0 +1,87 @@
+# P2 — Interaction and Controls
+
+> Status: planned. Depends on: P1.
+
+## Goal
+
+Make the framework feel like a real UI toolkit: complete input routing, a focus
+model, text editing with caret/selection/clipboard, text wrapping, and every
+control in the catalog actually interactive.
+
+## Exit criteria
+
+- [ ] Wheel scrolls scrollable content under the pointer; hover, copy/cut/paste,
+      value/checked changes and IME composition reach the focused element.
+- [ ] Tab/Shift+Tab and click focus move through focusable elements; focus ring
+      is visible; focus survives typing and model updates.
+- [ ] `TextInput` supports caret positioning, selection, clipboard, Home/End,
+      word navigation and horizontal scroll; `CodeEditor` paints caret and
+      selection and scrolls.
+- [ ] Long text wraps inside its container; truncation with ellipsis is
+      available; multi-line text measures and paints correctly.
+- [ ] Slider drags, ComboBox opens/selects/dismisses, Splitter drags with
+      minimum sizes, TabControl switches pages, TreeView expands/collapses,
+      ListView selects, DocumentTabs close and add, Dialog does not close on
+      inner clicks, OutputPanel clears only via its button.
+- [ ] All interaction behavior is covered by tests that drive synthetic input
+      through the headless runtime.
+
+## Input and focus
+
+| ID | Task | Deliverable and acceptance | Size |
+|---|---|---|---|
+| P2.T1 | Input routing completeness | Dispatch `OnScroll` (wheel, hit-tested under pointer), `OnMouseEnter`/`OnMouseLeave` (enter/leave diff on move), primary vs secondary button semantics, `OnCopy`/`OnCut`/`OnPaste` (Ctrl/Cmd shortcuts routed above Platform), `OnValueChanged`/`OnCheckedChanged`, `CompositionChanged`/`CompositionEnded` to the focused element. Acceptance: runtime tests per event | M |
+| P2.T2 | Focus model | A focus manager owns the focused key: tab order from visual order, Shift+Tab, click-to-focus on focusable elements, focus ring rendering, `OnFocus`/`OnBlur` exact-once, focus preserved across frames and model updates. Acceptance: focus traversal and click tests | M |
+| P2.T3 | State key stability | Fix the `TextInput` state key that includes typed text (breaks focus per keystroke); define how control state keys derive from user `Key` or stable node path. Record decision in ADR-0006 together with state ownership. Acceptance: focus survives typing test | S |
+| P2.T4 | Keyboard navigation hardening | Replace the O(n²) list append in `KeyboardNavigation`; cover skip-disabled and wrap behavior. Acceptance: unit tests | S |
+
+## Text
+
+| ID | Task | Deliverable and acceptance | Size |
+|---|---|---|---|
+| P2.T5 | Editing core | Shared text editing model in `Fenix.Controls/Editor`: caret, selection anchor, insert/delete ranges, word/line movement, Home/End, select-all, clipboard payloads, coalesced undo groups per typing burst. Both `TextInput` and `CodeEditor` consume it. Acceptance: unit tests of the model only | M |
+| P2.T6 | TextInput completion | Caret painting with blink, selection painting, click-to-caret using measured offsets, horizontal scroll for overflow, placeholder color from theme, clipboard shortcuts. Acceptance: interaction tests plus screenshot | M |
+| P2.T7 | CodeEditor completion | Paint caret and selection; use `ScrollTopLine`; vertical scrollbar; click positioning; double-click word selection; keep the current one-line tokenizer behavior until P2.T8. Acceptance: tests plus screenshot of the IDE editor | M |
+| P2.T8 | Multi-line F# tokenizer | Block comments `(* *)`, nested where F# allows, triple-quoted strings, backtick identifiers, attributes `[<...>]`, char literals; keep it linear-time. Acceptance: tokenizer tests over a fixture file | M |
+| P2.T9 | Text layout | Wrapping against the measure constraint, line breaking, ellipsis/truncation modes, multi-line paint with alignment and line height. Touches `Fenix.Core TextMetrics`, `Fenix.Layout Measure`, `Fenix.Dsl ToLayout/Paint`. Acceptance: measure/paint golden tests; `text` without explicit style still measures with the theme style | L |
+
+## Controls
+
+| ID | Task | Deliverable and acceptance | Size |
+|---|---|---|---|
+| P2.T10 | Slider | Drag with pointer capture (updates travel only to the grabbed control), `onChanged` on drag, keyboard arrows/Home/End, focus ring. Acceptance: synthetic drag test | M |
+| P2.T11 | ComboBox | Open/close on click, item hover and selection, `onChanged`, click-outside dismissal, keyboard navigation and typing selection. Acceptance: tests | M |
+| P2.T12 | Splitter | Real drag with minimum pane sizes, ratio reported through a callback prop, resize cursor via `ICursorService`, double-click reset optional. Acceptance: drag test | M |
+| P2.T13 | TabControl and DocumentTabs | TabControl: per-tab hit test, `onTabChanged`, only the active page laid out and painted. DocumentTabs: per-tab hit test (remove cyclic click), close-button hit area, `onCloseTab`/`onNewTab`. Acceptance: tests | M |
+| P2.T14 | TreeView and ListView | TreeView: expand/collapse with `onToggle`, selection, indentation guides. ListView: selection with `onSelected`, scroll support, virtualization above a threshold with tests. Acceptance: tests | M |
+| P2.T15 | DataGrid | Row/column selection, column resize, header click sort hook; virtualization for large row counts. Editing stays out of scope. Acceptance: tests | M |
+| P2.T16 | Dialog | Modal semantics: only explicit buttons close, Enter/Escape mapping, focus trapped inside while open, no fixed 400x300; overlay sized from window metrics. Acceptance: tests | M |
+| P2.T17 | ScrollContainer and OutputPanel | Scroll wheel drives a persistent offset (state no longer discarded); scrollbar visuals; clip respected. OutputPanel: clear only via button hit area; tail-follow behavior; scroll preserved. Acceptance: tests | M |
+| P2.T18 | Interaction states | Hover/pressed/disabled visuals and cursor changes for Button, TextInput, Checkbox, RadioButton, Slider, ComboBox; theme tokens for those states in `ExtendedTheme`. Acceptance: screenshots plus prop tests | M |
+
+## Hardening
+
+| ID | Task | Deliverable and acceptance | Size |
+|---|---|---|---|
+| P2.T19 | Hot-path cleanup | Skip measure logging formatting when disabled; replace `Array.IndexOf` structural comparison in `Measure.fs:228` with reference-based lookup; remove remaining dead runtime state. Acceptance: benchmarks unchanged or better; tests green | S |
+| P2.T20 | Interaction test suite | Synthetic-input tests through the headless runtime for every control above plus cross-cutting cases (focus while typing, clipboard routing, wheel-to-scroll). Acceptance: suite green; counts recorded in `roadmap/testing.md` | L |
+| P2.T21 | Sample refresh | Update `Sample.TaskTracker` into the interactive controls showcase (slider, combo, tabs, list); update `Sample.TodoApp` for caret/selection; document commands. Acceptance: samples build and smoke-run | S |
+
+## Notes
+
+- ADR-0006 (state ownership) must land before P2.T3 and shape T10–T18:
+  ephemeral UI state (caret, scroll offset, dropdown open) lives in control
+  state keyed stably; application data lives in the Elmish model.
+- Pointer capture is required by drag interactions (slider, splitter, resize in
+  P3): add it to the runtime as part of P2.T10's infrastructure if missing.
+- Keep `Element` layout-free; new interaction state must not become fields on
+  `Element` unless the state model says so.
+
+## Verification
+
+```bash
+dotnet build Fenix.slnx -c Debug
+for p in Core Layout Dsl Controls Elmish Designer IDE; do dotnet run --project tests/Fenix.$p.Tests; done
+timeout 20s dotnet run --project samples/Sample.TaskTracker
+timeout 20s dotnet run --project src/Fenix.IDE
+```

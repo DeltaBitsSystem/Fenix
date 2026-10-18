@@ -1,0 +1,62 @@
+# P4 — Studio
+
+> Status: planned. Depends on: P2. Studio is the IDE surface: projects, editor,
+> build/run, diagnostics, and the command interface that makes P5 possible.
+
+## Goal
+
+Make Fenix Studio the daily driver for F# desktop development: real projects
+(not a fixed demo), an editor that behaves like an editor, in-process
+diagnostics with navigation, working Build/Run, and a command interface that
+exposes every IDE operation to scripts and agents.
+
+## Exit criteria
+
+- [ ] Create, open and reopen projects from disk; recent projects; file tree
+      operations; tabs with dirty state; settings persisted per project.
+- [ ] Editor: selection, clipboard, scrollbars, multi-file tabs, search/replace
+      with regex and case options, bracket matching, auto-indent.
+- [ ] Completion, go-to-definition and inline diagnostics powered by
+      FSharp.Compiler.Service, background and cancellable.
+- [ ] Build and Run execute `dotnet` against the real project; output streams
+      into the panel; Run can be stopped; exit codes reflected.
+- [ ] Error list navigates to file/line/column; counts in the status bar.
+- [ ] Every operation above is a command callable headlessly with JSON output,
+      and the headless tests exercise the same command layer as the UI.
+- [ ] `Program.fs` is split into document state, update, views and commands.
+
+## Tasks
+
+| ID | Task | Deliverable and acceptance | Size |
+|---|---|---|---|
+| P4.T1 | Command interface | A command registry: each command has an id, typed parameters, validation, execution and JSON result. UI buttons/menus trigger commands; the CLI entry exposes the same registry (`dotnet run --project src/Fenix.IDE -- <command> [json]`). Record in ADR-0007. Start with: open/save/export/design ops/search. Acceptance: CLI tests calling the same handlers as UI tests | L |
+| P4.T2 | Module split and dead code | Split `src/Fenix.IDE/Program.fs` into model, update, view and command modules within the existing project; delete dead views/messages (`fileExplorer` duplicate, `rightSidebar`, unused `IdeMsg` cases) or wire them; connect or remove File/Edit/View menus; make the export reachable from the UI. Acceptance: behavior unchanged, tests green, no dead public code | L |
+| P4.T3 | Project system | Create/open/recent project; workspace state persisted (`.fenix/workspace.json`) independent of editor buffers; file explorer tree with new/rename/delete (path-safety validated); tabs with dirty markers and close prompts; open project file listing from `.fsproj` rather than hardcoding. Acceptance: IO tests plus manual flow | L |
+| P4.T4 | Build and run | Real Build/Run/Stop commands running `dotnet build`/`dotnet run` on the workspace project; stream stdout/stderr into the output panel; cancellation; exit status; disable during run; run in the workspace directory. Rework `FSharpCompiler` into a process runner used by the command layer. Acceptance: integration test building and running an exported project headlessly | L |
+| P4.T5 | FCS diagnostics spike | One-day spike: load the workspace project with `FSharp.Compiler.Service`, produce structured diagnostics (file, range, severity, message, code). Record ADR-0008 with the chosen path and the fallback (`dotnet build` + MSBuild diagnostic parsing). Acceptance: spike note plus ADR | M |
+| P4.T6 | Background diagnostics | Implement the chosen diagnosis path: debounced compilation on edit, cancellation, structured `Diagnostic list` in the IDE model, error list with click-to-navigate, counts in the status bar, stale-result protection. Acceptance: tests with a broken and a fixed file | L |
+| P4.T7 | Editor completion and navigation | Completion list from FCS at cursor, go-to-definition within the project, hover tooltips; keyboard-driven interactions (arrows, Enter, Escape); no blocking of the UI thread. Acceptance: tests using a small fixture project | L |
+| P4.T8 | Search and replace upgrade | Regex, case sensitivity, whole word, scope (document/selection), results navigation; wire the existing `SearchState` flags that are currently unused. Acceptance: tests | M |
+| P4.T9 | Editor chrome | Bracket matching highlight, auto-indent on Enter, current-line highlight correctness, scrollbars (from P2), per-tab undo state, external change detection with reload prompt. Acceptance: tests plus screenshots | M |
+| P4.T10 | Settings | Theme (dark/light/custom), editor font and size, tab size, keybinding basics; per-user and per-project scopes; persist through the workspace store. Acceptance: round-trip tests | M |
+| P4.T11 | Studio tests | Headless interaction tests: open project, edit file, see diagnostics, build, run a trivial app, navigate an error; CLI parity tests for every command. Acceptance: suite green; counts updated in `roadmap/testing.md` | L |
+| P4.T12 | IDE documentation | A `docs/studio.md` guide: create project, designer flow, build/run, commands, CLI JSON schema. Keep README focused. Acceptance: doc reviewed against commands | S |
+
+## Notes
+
+- The command registry is the backbone of P5: the AI layer calls commands, not
+  internal functions. Keep parameters JSON-serializable and results
+  deterministic.
+- Diagnostics must be resilient: a crashed compiler service must not take the
+  IDE down; log and surface the failure.
+- `FSharp.Compiler.Service` becomes a real package reference in this phase
+  (it is currently only a version entry).
+
+## Verification
+
+```bash
+dotnet build Fenix.slnx -c Debug
+dotnet run --project tests/Fenix.IDE.Tests
+dotnet run --project src/Fenix.IDE -- --help
+timeout 20s dotnet run --project src/Fenix.IDE
+```

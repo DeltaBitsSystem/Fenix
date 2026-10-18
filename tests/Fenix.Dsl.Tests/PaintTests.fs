@@ -1,0 +1,105 @@
+module Fenix.Dsl.Tests.PaintTests
+
+open Expecto
+open Fenix.Core
+open Fenix.Render
+open Fenix.Layout
+open Fenix.Dsl
+
+[<RequireQualifiedAccess>]
+type RecordedCall =
+    | DrawRect of Rect * FillStyle option * StrokeStyle option
+    | DrawRoundedRect of Rect * float32 * FillStyle option * StrokeStyle option
+    | DrawText of string * Point * TextStyle
+
+type RecordingCanvas(calls: RecordedCall list ref) =
+    interface ICanvas with
+        member _.Clear _ = ()
+
+        member _.DrawRect(rect, fill, stroke) =
+            calls := RecordedCall.DrawRect(rect, fill, stroke) :: !calls
+
+        member _.DrawRoundedRect(rect, r, fill, stroke) =
+            calls := RecordedCall.DrawRoundedRect(rect, r, fill, stroke) :: !calls
+
+        member _.DrawLine(_p1: Point, _p2: Point, _s: StrokeStyle) = ()
+
+        member _.DrawText(txt, pt, ts) =
+            calls := RecordedCall.DrawText(txt, pt, ts) :: !calls
+
+        member _.MeasureText(_txt: string, _ts: TextStyle) = { Width = 80f; Height = 16f; Baseline = 13f }
+        member _.DrawImage(_h: ImageHandle, _r: Rect) = ()
+        member _.PushClip _ = ()
+        member _.PopClip() = ()
+        member _.PushTransform _ = ()
+        member _.PopTransform() = ()
+        member _.Save() = 0
+        member _.RestoreTo _ = ()
+        member _.DrawRectGradient(_rect, _gradient, _stroke) = ()
+        member _.DrawRoundedRectGradient(_rect, _radius, _gradient, _stroke) = ()
+        member _.DrawRectShadow(_rect, _shadow, _fill, _stroke) = ()
+        member _.DrawRoundedRectShadow(_rect, _radius, _shadow, _fill, _stroke) = ()
+
+let private emptyNode =
+    { Layout = LayoutProps.Default
+      Children = [||]
+      MeasureContent = None
+      TextBlockData = None
+      Parent = None
+      CachedConstraint = None
+      CachedMeasure = None
+      CachedArrange = None
+      IsMeasureValid = true
+      IsArrangeValid = true }
+
+let private makeResult (x, y, w, h) =
+    { Node = emptyNode
+      Rect = { X = x; Y = y; Width = w; Height = h }
+      Children = [||] }
+
+let tests =
+    testList
+        "Paint"
+        [ test "paint draws background" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let elem =
+                  { Element.Default with
+                      Background = Some { Color = Color.rgb 255uy 0uy 0uy } }
+
+              let result = makeResult (10f, 10f, 100f, 50f)
+              Fenix.Dsl.Paint.paint (fun _ _ -> { Width = 80f; Height = 16f; Baseline = 13f }) canvas elem result
+              Expect.equal calls.Value.Length 1 "Should have 1 draw call"
+
+              match calls.Value.Head with
+              | RecordedCall.DrawRect _ -> ()
+              | _ -> failtest "Should be DrawRect"
+          }
+          test "paint draws text centered" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let ts: TextStyle =
+                  { FontFamily = "Arial"
+                    Size = 16f
+                    Color = Color.rgb 0uy 0uy 0uy
+                    Bold = false
+                    Italic = false }
+
+              let elem =
+                  { Element.Default with
+                      Text = Some "Hi"
+                      TextStyle = Some ts }
+
+              let result = makeResult (0f, 0f, 100f, 40f)
+              Fenix.Dsl.Paint.paint (fun _ _ -> { Width = 80f; Height = 16f; Baseline = 13f }) canvas elem result
+
+              let textCalls =
+                  calls.Value
+                  |> List.filter (function
+                      | RecordedCall.DrawText _ -> true
+                      | _ -> false)
+
+              Expect.equal textCalls.Length 1 "Should have 1 text draw call"
+          } ]

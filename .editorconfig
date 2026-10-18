@@ -1,0 +1,35 @@
+root = true
+
+[*]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+[*.fs]
+fsharp_newline_before_delimited_get_expressions = false
+fsharp_newline_before_double_comprehension = false
+fsharp_newline_before_enum_case = false
+fsharp_newline_before_record_type_definition = false
+fsharp_newline_before_type_definition = false
+fsharp_strict_mode = false
+
+[*.fsx]
+indent_size = 4
+
+[*.fsproj]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.json]
+indent_size = 2
+
+[*.props]
+indent_size = 2
+
+[*.toml]
+indent_size = 2

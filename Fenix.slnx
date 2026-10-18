@@ -1,0 +1,34 @@
+<Solution>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/Fenix.Benchmarks/Fenix.Benchmarks.fsproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Sample.HelloWorld/Sample.HelloWorld.fsproj" />
+    <Project Path="samples/Sample.Counter/Sample.Counter.fsproj" />
+    <Project Path="samples/Sample.Dashboard/Sample.Dashboard.fsproj" />
+    <Project Path="samples/Sample.TodoApp/Sample.TodoApp.fsproj" />
+    <Project Path="samples/Sample.TaskTracker/Sample.TaskTracker.fsproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Fenix.Core/Fenix.Core.fsproj" />
+    <Project Path="src/Fenix.Elmish/Fenix.Elmish.fsproj" />
+    <Project Path="src/Fenix.Dsl/Fenix.Dsl.fsproj" />
+    <Project Path="src/Fenix.Layout/Fenix.Layout.fsproj" />
+    <Project Path="src/Platform/Fenix.Platform.Silk/Fenix.Platform.Silk.fsproj" />
+    <Project Path="src/Platform/Fenix.Platform/Fenix.Platform.fsproj" />
+    <Project Path="src/Rendering/Fenix.Render.Skia/Fenix.Render.Skia.fsproj" />
+    <Project Path="src/Rendering/Fenix.Render/Fenix.Render.fsproj" />
+    <Project Path="src/Fenix.Designer/Fenix.Designer.fsproj" />
+    <Project Path="src/Fenix.Controls/Fenix.Controls.fsproj" />
+    <Project Path="src/Fenix.IDE/Fenix.IDE.fsproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Fenix.Core.Tests/Fenix.Core.Tests.fsproj" />
+    <Project Path="tests/Fenix.Dsl.Tests/Fenix.Dsl.Tests.fsproj" />
+    <Project Path="tests/Fenix.Elmish.Tests/Fenix.Elmish.Tests.fsproj" />
+    <Project Path="tests/Fenix.Layout.Tests/Fenix.Layout.Tests.fsproj" />
+    <Project Path="tests/Fenix.Controls.Tests/Fenix.Controls.Tests.fsproj" />
+    <Project Path="tests/Fenix.Designer.Tests/Fenix.Designer.Tests.fsproj" />
+    <Project Path="tests/Fenix.IDE.Tests/Fenix.IDE.Tests.fsproj" />
+  </Folder>
+</Solution>

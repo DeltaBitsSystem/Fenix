@@ -1,0 +1,221 @@
+namespace Fenix.Dsl
+
+open Fenix.Core
+open Fenix.Layout
+
+type TextAlign =
+    | Left
+    | Center
+    | Right
+
+module Props =
+    // Layout
+    let gap (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Gap = v } }
+
+    let padding (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Padding = Edges.Uniform v } }
+
+    let paddingHorizontal (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Padding =
+                            { e.Style.Padding with
+                                Left = v
+                                Right = v } } }
+
+    let paddingVertical (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Padding =
+                            { e.Style.Padding with
+                                Top = v
+                                Bottom = v } } }
+
+    let width (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Width = Some(Dim.Px v) } }
+
+    let height (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Height = Some(Dim.Px v) } }
+
+    let widthFill: Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Width = Some Dim.Fill } }
+
+    let heightFill: Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Height = Some Dim.Fill } }
+
+    let minWidth (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with MinWidth = Some v } }
+
+    let maxWidth (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with MaxWidth = Some v } }
+
+    let minHeight (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with MinHeight = Some v } }
+
+    let maxHeight (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with MaxHeight = Some v } }
+
+    let margin (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Margin = Edges.Uniform v } }
+
+    let justify (v: Justify) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Justify = v } }
+
+    let align (v: Align) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Align = v } }
+
+    let grow (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Grow = v } }
+
+    let shrink (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Shrink = v } }
+
+    let overflow (v: Overflow) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Overflow = v } }
+
+    let alignSelf (v: Align) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with AlignSelf = Some v } }
+
+    let wrap (v: Wrap) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Wrap = v } }
+
+    let basis (v: Dim) : Prop =
+        fun e ->
+            { e with
+                Style = { e.Style with Basis = Some v } }
+
+    // Style
+    let textStyle (v: TextStyle) : Prop = fun e -> { e with TextStyle = Some v }
+    let background (v: FillStyle) : Prop = fun e -> { e with Background = Some v }
+    let border (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
+    let borderTop (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
+    let borderBottom (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
+    let borderLeft (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
+    let borderRight (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
+
+    let cornerRadius (v: float32) : Prop =
+        fun e -> { e with CornerRadius = Some v }
+
+    let opacity (v: float32) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add("opacity", box v) }
+
+    // Identity
+    let key (v: string) : Prop = fun e -> { e with Key = Some v }
+
+    // Text
+    let textAlign (v: TextAlign) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add("textAlign", box v) }
+
+    // Events
+    let onClick (v: unit -> unit) : Prop = fun e -> { e with OnClick = Some v }
+
+    let onTextChanged (v: string -> unit) : Prop =
+        fun e -> { e with OnTextChanged = Some v }
+
+    let onValueChanged (v: float32 -> unit) : Prop =
+        fun e -> { e with OnValueChanged = Some v }
+
+    let onCheckedChanged (v: bool -> unit) : Prop =
+        fun e -> { e with OnCheckedChanged = Some v }
+
+    let onFocus (v: unit -> unit) : Prop = fun e -> { e with OnFocus = Some v }
+    let onBlur (v: unit -> unit) : Prop = fun e -> { e with OnBlur = Some v }
+
+    let onMouseEnter (v: unit -> unit) : Prop =
+        fun e -> { e with OnMouseEnter = Some v }
+
+    let onMouseLeave (v: unit -> unit) : Prop =
+        fun e -> { e with OnMouseLeave = Some v }
+
+    let onScroll (v: float32 -> unit) : Prop = fun e -> { e with OnScroll = Some v }
+
+    let onKeyDown (v: Fenix.Platform.Key -> Fenix.Platform.KeyModifiers -> unit) : Prop =
+        fun e -> { e with OnKeyDown = Some v }
+
+    let onCopy (v: unit -> string) : Prop = fun e -> { e with OnCopy = Some v }
+    let onCut (v: unit -> string) : Prop = fun e -> { e with OnCut = Some v }
+    let onPaste (v: string -> unit) : Prop = fun e -> { e with OnPaste = Some v }
+
+    let theme (t: ExtendedTheme) : Prop = fun e -> { e with Theme = Some t }
+    let gradient (g: LinearGradient) : Prop = fun e -> { e with Gradient = Some g }
+    let shadow (s: Shadow) : Prop = fun e -> { e with Shadow = Some s }
+
+    // TextBlock configuration
+    let withLineNumbers (color: Color) (width: float32) : Prop =
+        fun e ->
+            let data = e.TextBlockData |> Option.defaultValue TextBlockData.Default
+
+            { e with
+                TextBlockData =
+                    Some
+                        { data with
+                            ShowLineNumbers = true
+                            LineNumberColor = color
+                            LineNumberWidth = width } }
+
+    let currentLine (line: int) (highlight: Color) : Prop =
+        fun e ->
+            let data = e.TextBlockData |> Option.defaultValue TextBlockData.Default
+
+            { e with
+                TextBlockData =
+                    Some
+                        { data with
+                            CurrentLine = line
+                            CurrentLineHighlight = highlight } }
+
+    let lineHeight (v: float32) : Prop =
+        fun e ->
+            let data = e.TextBlockData |> Option.defaultValue TextBlockData.Default
+
+            { e with
+                TextBlockData = Some { data with LineHeight = v } }

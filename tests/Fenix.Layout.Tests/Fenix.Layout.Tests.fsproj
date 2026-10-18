@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="TypesTests.fs" />
+    <Compile Include="RowTests.fs" />
+    <Compile Include="ColumnTests.fs" />
+    <Compile Include="GrowTests.fs" />
+    <Compile Include="DebugTests.fs" />
+    <Compile Include="JustifyContentTests.fs" />
+    <Compile Include="AlignItemsTests.fs" />
+    <Compile Include="GapTests.fs" />
+    <Compile Include="MarginPaddingTests.fs" />
+    <Compile Include="OverflowTests.fs" />
+    <Compile Include="NestedTests.fs" />
+    <Compile Include="StressTests.fs" />
+    <Compile Include="PropertyTests.fs" />
+    <Compile Include="EdgeCaseTests.fs" />
+    <Compile Include="MinMaxConstraintTests.fs" />
+    <Compile Include="AutoSizeTests.fs" />
+    <Compile Include="MarginLayoutTests.fs" />
+    <Compile Include="FrUnitTests.fs" />
+    <Compile Include="MeasureArrangeTests.fs" />
+    <Compile Include="IdeShellRegressionTests.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FsCheck" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
+  </ItemGroup>
+</Project>

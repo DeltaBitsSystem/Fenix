@@ -1,0 +1,150 @@
+# Fenix Product Vision
+
+> Status: living document. Last updated: 2026-10-17.
+
+Fenix is a native desktop toolkit and integrated environment for F#, built so that
+human developers and AI agents are equal first-class users of the same project,
+the same operations and the same guarantees.
+
+This document defines what Fenix is, what it deliberately is not, and the
+principles that settle disagreements during implementation. The implementation
+plan is [ROADMAP.md](../ROADMAP.md); detailed phases live in [plan/](plan/).
+
+---
+
+## Why Fenix exists
+
+F# has a productive, safe language and a mature .NET ecosystem, but the desktop
+story is fragmented:
+
+- GUI options are C#-first (WPF, WinForms, Avalonia, Uno). F# works through
+  adapters, not through its idioms.
+- No current F# toolkit ships a visual designer whose primary workflow is F#
+  code you can read and own.
+- AI tooling lives outside the editor. Agents compensate for tools that were
+  never designed for them.
+- A working toolchain is assembled from unrelated applications with different
+  models of the same project.
+
+Fenix removes that fragmentation for the desktop-application scenario: one
+toolkit, one designer, one IDE, one agent layer, all F#-native, all operating on
+plain F# source and plain .NET projects.
+
+## Product pillars
+
+### 1. F#-native
+
+All first-party source is F#. The API surface speaks F#: records, discriminated
+unions, immutable updates, `Prop = Element -> Element` composition, Elmish MVU.
+No XAML, CSS, JavaScript or C# in first-party source.
+
+Third-party .NET dependencies are allowed, but only behind F#-facing
+abstractions, and only in backend projects that implement framework interfaces
+(SkiaSharp, SDL, FSharp.Compiler.Service, database drivers, HTTP libraries).
+
+### 2. Human and AI parity: the dual-interface principle
+
+Every capability is reachable in two ways:
+
+- a GUI interaction for humans;
+- a deterministic machine interface for agents: CLI commands, JSON in/out,
+  stable exit codes, no hidden state.
+
+Both paths call the same validated operations. Neither is a second-class path.
+Agent actions are inspectable, reviewable and reversible exactly like human
+actions. A feature that exists only in the GUI, or only in scripts, is
+unfinished by definition.
+
+### 3. Provider-neutral BYOK
+
+The AI layer never bundles or resells model billing. Users bring:
+
+- API keys for any provider, including any OpenAI-compatible endpoint;
+- local models (Ollama, llama.cpp server, vLLM, and similar);
+- subscription allowances where the provider officially supports third-party
+  apps, starting with OpenAI's Sign in with ChatGPT plan usage, available to
+  open-source, locally hosted apps (targeted by P5.T17).
+
+Keys and tokens are stored in the OS credential store, never in project files.
+Context, permissions, transcripts and cost visibility stay under the user's
+control. Local-only workflows must remain fully supported.
+
+Consumer subscriptions are not API credentials. They are supported only through
+the provider's own official integration path (for example, Sign in with
+ChatGPT plan usage, or a first-party CLI driven as an external agent in
+P5.T16). The roadmap must not depend on undocumented token reuse.
+
+### 4. No lock-in
+
+Applications built with Fenix are ordinary F#/.NET projects: `.fsproj`, NuGet,
+`dotnet` CLI. UI designs are versioned JSON documents plus generated F# that can
+be read, diffed, regenerated and edited. Generated code is never the only copy
+of user intent. Removing Fenix from a project must leave a buildable app.
+
+### 5. Curated ecosystem, not a reinvented one
+
+Fenix integrates the standard .NET ecosystem instead of replacing it:
+
+| Need | Use | Do not build |
+|---|---|---|
+| Packages | NuGet | a new package manager |
+| Build | MSBuild / `dotnet` | a new build system |
+| Compilation | FSharp.Compiler.Service | a new compiler |
+| Drawing | SkiaSharp | a new rasterizer |
+| Windows/input | SDL3 | a new window system |
+| Data | SQLite, PostgreSQL, SQL Server drivers | a new database |
+| Web | Giraffe, Falco, Saturn, ASP.NET Core | a new web server |
+| Testing | Expecto | a new test framework |
+| JSON | System.Text.Json (+ FSharp.SystemTextJson) | a new serializer |
+
+Fenix owns exactly five things: the GUI framework, the visual designer, the
+IDE, the AI layer, and the machine interface that unifies them.
+
+## Product surfaces
+
+| Surface | What it is | Primary users |
+|---|---|---|
+| Fenix Framework | Flexbox layout, Skia rendering, Elmish MVU runtime, DSL, controls | App developers |
+| Fenix Designer | Visual composition producing versioned JSON + F# code | Humans and agents |
+| Fenix Studio | F# IDE: editor, projects, build/run, diagnostics | Humans |
+| Fenix AI | BYOK agent layer operating the same project through the same commands | Humans and agents |
+| Fenix CLI | The machine interface: every IDE/designer operation as a command | Agents, scripts, CI |
+
+## Non-goals
+
+- A new general-purpose language. Fenix is an F# toolkit, not a language.
+- A new package manager, build system, web framework or database.
+- A general-purpose editor for every language; Fenix is F#-first, with plain
+  text handling for other files.
+- A cloud IDE or hosted service. Fenix is local-first.
+- Bundling, reselling or proxying AI subscriptions.
+- Telemetry by default. The IDE must work fully offline.
+
+## Long horizon
+
+| Stage | Meaning |
+|---|---|
+| Alpha (current) | Framework core works on Linux through SDL/Skia prototypes; designer and studio are prototypes |
+| Beta | Framework, designer, studio and agent layer usable end to end for real desktop apps; public packages |
+| 1.0 | Stable APIs, validated desktop platforms in CI, documented, packaged |
+| 2.0 | Additional platforms (macOS depth, mobile heads), ecosystem depth, accessibility |
+
+Success is measured by outcomes: time to first working window for a new
+developer, share of IDE operations available headlessly, agent task success
+rate on the evaluation suite, test coverage, layout/render performance budgets,
+and the number of F# desktop applications built with Fenix outside the repo.
+
+## Decision principles
+
+1. **Project portability wins.** Any feature that would make a Fenix app
+   unbuildable without Fenix must be reconsidered.
+2. **Determinism over convenience.** Same input, same output, same JSON. Agents
+   and tests depend on it.
+3. **Small validated operations over big gestures.** Designer and agent actions
+   are transactions; one gesture is one undo step.
+4. **The core stays small.** Capability enters through interfaces. No new
+   project unless no existing project can own the responsibility.
+5. **Tests are the contract.** A feature without an acceptance test does not
+   exist for agents.
+6. **Docs describe reality.** Update documentation in the same change that
+   changes behavior. A stale doc is a bug.

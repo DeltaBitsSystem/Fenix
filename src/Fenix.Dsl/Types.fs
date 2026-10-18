@@ -1,0 +1,191 @@
+namespace Fenix.Dsl
+
+open Fenix.Core
+open Fenix.Render
+open Fenix.Layout
+
+type ThemeTextStyle =
+    { FontFamily: string
+      Size: float32
+      Color: Color
+      Bold: bool
+      Italic: bool }
+
+type ThemeText =
+    { Primary: ThemeTextStyle
+      Secondary: ThemeTextStyle
+      OnAccent: ThemeTextStyle }
+
+type ThemeBorder = { Default: Color; Width: float32 }
+
+type ThemeAccent =
+    { Primary: Color
+      Hover: Color
+      Subtle: Color }
+
+type ThemeInput =
+    { Background: Color
+      Border: Color
+      Text: Color
+      Placeholder: Color
+      Caret: Color }
+
+type ThemeSlider =
+    { Track: Color
+      Fill: Color
+      Thumb: Color }
+
+type ExtendedTheme =
+    { Background: Color
+      Surface: Color
+      SurfaceRaised: Color
+      Accent: ThemeAccent
+      Text: ThemeText
+      Border: ThemeBorder
+      BorderWidth: float32
+      Danger: Color
+      Success: Color
+      Warning: Color
+      CornerRadius: float32
+      Gap: float32
+      Input: ThemeInput
+      Slider: ThemeSlider }
+
+    static member Default =
+        { Background = Color.rgb 15uy 23uy 42uy
+          Surface = Color.rgb 30uy 41uy 59uy
+          SurfaceRaised = Color.rgb 51uy 65uy 85uy
+          Accent =
+            { Primary = Color.rgb 59uy 130uy 246uy
+              Hover = Color.rgb 37uy 99uy 235uy
+              Subtle = Color.rgb 30uy 58uy 138uy }
+          Text =
+            { Primary =
+                { FontFamily = "Arial"
+                  Size = 16f
+                  Color = Color.rgb 230uy 230uy 230uy
+                  Bold = false
+                  Italic = false }
+              Secondary =
+                { FontFamily = "Arial"
+                  Size = 14f
+                  Color = Color.rgb 148uy 163uy 184uy
+                  Bold = false
+                  Italic = false }
+              OnAccent =
+                { FontFamily = "Arial"
+                  Size = 14f
+                  Color = Color.White
+                  Bold = false
+                  Italic = false } }
+          Border =
+            { Default = Color.rgb 71uy 85uy 105uy
+              Width = 1f }
+          BorderWidth = 1f
+          Danger = Color.rgb 239uy 68uy 68uy
+          Success = Color.rgb 34uy 197uy 94uy
+          Warning = Color.rgb 234uy 179uy 8uy
+          CornerRadius = 6f
+          Gap = 8f
+          Input =
+            { Background = Color.rgb 30uy 41uy 59uy
+              Border = Color.rgb 71uy 85uy 105uy
+              Text = Color.rgb 230uy 230uy 230uy
+              Placeholder = Color.rgb 148uy 163uy 184uy
+              Caret = Color.rgb 230uy 230uy 230uy }
+          Slider =
+            { Track = Color.rgb 51uy 65uy 85uy
+              Fill = Color.rgb 59uy 130uy 246uy
+              Thumb = Color.rgb 255uy 255uy 255uy } }
+
+type ElementKind =
+    | Box
+    | Text
+    | Button
+    | TextInput
+    | Image
+    | Checkbox
+    | RadioButton
+    | Slider
+    | ComboBox
+    | ScrollContainer
+    | TabControl
+    | MenuItem
+    | MenuBar
+    | TreeView
+    | ListView
+    | DataGrid
+    | Dialog
+    | TextBlock
+    | Custom of name: string
+
+[<NoEquality; NoComparison>]
+type Element =
+    { Kind: ElementKind
+      Style: LayoutProps
+      Text: string option
+      TextStyle: TextStyle option
+      TextBlockData: TextBlockData option
+      Background: FillStyle option
+      Border: StrokeStyle option
+      CornerRadius: float32 option
+      OnClick: (unit -> unit) option
+      OnTextChanged: (string -> unit) option
+      OnValueChanged: (float32 -> unit) option
+      OnCheckedChanged: (bool -> unit) option
+      OnFocus: (unit -> unit) option
+      OnBlur: (unit -> unit) option
+      OnMouseEnter: (unit -> unit) option
+      OnMouseLeave: (unit -> unit) option
+      OnScroll: (float32 -> unit) option
+      OnKeyDown: (Fenix.Platform.Key -> Fenix.Platform.KeyModifiers -> unit) option
+      OnCopy: (unit -> string) option
+      OnCut: (unit -> string) option
+      OnPaste: (string -> unit) option
+      Children: Element list
+      Key: string option
+      Extra: Map<string, obj>
+      RenderCallback: (ICanvas -> Element -> LayoutResult -> (string -> TextStyle -> TextMetrics) -> unit) option
+      Theme: ExtendedTheme option
+      Gradient: LinearGradient option
+      Shadow: Shadow option }
+
+    static member Default =
+        { Kind = Box
+          Style = LayoutProps.Default
+          Text = None
+          TextStyle = None
+          TextBlockData = None
+          Background = None
+          Border = None
+          CornerRadius = None
+          OnClick = None
+          OnTextChanged = None
+          OnValueChanged = None
+          OnCheckedChanged = None
+          OnFocus = None
+          OnBlur = None
+          OnMouseEnter = None
+          OnMouseLeave = None
+          OnScroll = None
+          OnKeyDown = None
+          OnCopy = None
+          OnCut = None
+          OnPaste = None
+          Children = []
+          Key = None
+          Extra = Map.empty
+          RenderCallback = None
+          Theme = None
+          Gradient = None
+          Shadow = None }
+
+type Prop = Element -> Element
+
+[<RequireQualifiedAccess>]
+type Node =
+    | Node of Element
+
+    member this.Unwrap =
+        match this with
+        | Node e -> e

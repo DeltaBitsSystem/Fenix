@@ -1,0 +1,21 @@
+# Build results
+bin/
+obj/
+
+# Benchmark artifacts
+BenchmarkDotNet.Artifacts/
+
+# IDE state
+.idea/
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Agent tooling state
+.mimocode/
+.pi/
+
+# OS
+.DS_Store
+Thumbs.db

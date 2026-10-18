@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="Types.fs" />
+    <Compile Include="IPresenter.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+    <ProjectReference Include="..\..\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+  </ItemGroup>
+</Project>

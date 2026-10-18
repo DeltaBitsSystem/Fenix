@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="CheckboxTests.fs" />
+    <Compile Include="ComboBoxTests.fs" />
+    <Compile Include="RadioButtonTests.fs" />
+    <Compile Include="SliderTests.fs" />
+    <Compile Include="TextInputTests.fs" />
+    <Compile Include="TreeViewTests.fs" />
+    <Compile Include="ListViewTests.fs" />
+    <Compile Include="DataGridTests.fs" />
+    <Compile Include="MenuTests.fs" />
+    <Compile Include="TabControlTests.fs" />
+    <Compile Include="DialogTests.fs" />
+    <Compile Include="ScrollContainerTests.fs" />
+    <Compile Include="SplitterTests.fs" />
+    <Compile Include="DocumentTabsTests.fs" />
+    <Compile Include="OutputPanelTests.fs" />
+    <Compile Include="ToolBarTests.fs" />
+    <Compile Include="CodeEditorTests.fs" />
+    <Compile Include="SearchPanelTests.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Controls\Fenix.Controls.fsproj" />
+  </ItemGroup>
+</Project>

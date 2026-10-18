@@ -1,0 +1,58 @@
+# P7 — Production
+
+> Status: planned. Depends on: P1 (desktop validation), P5 for AI packaging.
+> May run in slices starting after P1.
+
+## Goal
+
+Fenix becomes a product instead of a checkout: packages on NuGet, CI that
+validates every supported desktop platform, enforced performance budgets,
+accessibility baseline, generated documentation and a release process.
+
+## Exit criteria
+
+- [ ] CI green on Linux, Windows and macOS for build, all tests and smoke
+      runs; NuGet and tool caches enabled.
+- [ ] Every library published as a versioned NuGet package with symbols;
+      external samples build against packages only.
+- [ ] Performance budgets enforced in CI with BenchmarkDotNet regression
+      thresholds.
+- [ ] Accessibility baseline: keyboard-only operability of every stock control,
+      semantic names for controls, contrast check, one platform bridge prototyped.
+- [ ] API documentation generated from XML docs; guides published.
+- [ ] Release checklist, CHANGELOG, semver policy and third-party notices in
+      place.
+
+## Tasks
+
+| ID | Task | Deliverable and acceptance | Size |
+|---|---|---|---|
+| P7.T1 | CI matrix | Linux, Windows and macOS jobs: restore with cache, build solution, run all 7 suites, run IDE and sample smoke. Linux smoke uses xvfb (or SDL dummy driver with the software presenter); Windows/macOS smoke uses a short timeout window. Acceptance: all jobs green; failures block merge | L |
+| P7.T2 | NuGet packaging | Pack every library (`Fenix.*`) with metadata, XML docs, symbols and deterministic versions; local feed verification; publish pre-release packages to nuget.org or GitHub Packages. Acceptance: `dotnet pack` produces the full set; a scratch consumer restores them | L |
+| P7.T3 | Samples on packages | Switch `samples/` to package references; delete the checkout-coupling logic (`ToolkitRootPath` usage) from generated projects; keep a repo-local override for development. Acceptance: samples build in a clean directory with only packages | M |
+| P7.T4 | Performance budgets | BenchmarkDotNet suite run in CI (nightly if too slow): layout pass, ToLayout, hit test, paint, frame allocations. Define budgets and a regression threshold; failure guidance documented. Acceptance: budget report in CI artifacts | M |
+| P7.T5 | Accessibility baseline | Semantics on controls (accessible name, role, state) through props and state; keyboard-only audit of every stock control with fixes; contrast pass against the default themes; prototype one OS bridge (AT-SPI on Linux) as a spike with ADR. Acceptance: keyboard audit checklist complete; spike documented | L |
+| P7.T6 | Internationalization groundwork | Framework text stays localizable: no hardcoded user-visible strings in controls beyond defaults; document the app-side string table approach; RTL support recorded as future work with an ADR decision | S |
+| P7.T7 | Documentation generation | XML docs on all public APIs; docs site generated (for example `fsdocs`) with guides, samples and API reference; broken-link check in CI. Acceptance: site builds in CI; no broken links | M |
+| P7.T8 | Release process | `CHANGELOG.md`, semver policy, breaking-change policy, release checklist script (`scripts/release.sh`), version bump procedure, third-party license notice generation. Acceptance: dry-run release produces packages, notes and tag | M |
+| P7.T9 | IDE diagnostics | Log file by default (bounded), crash report dialog with environment info and log path, opt-in only for any sharing. Acceptance: simulated crash produces a report | S |
+| P7.T10 | Long-run validation | Hour-long run of IDE and samples with fixed workloads: memory growth bounded (PaintPool, FontCache, subscriptions, documents); leaks fixed. Acceptance: report with before/after numbers | M |
+| P7.T11 | Security review | Workspace trust prompt for commands and agent execution; path-safety audit; command approval defaults; document the threat model (`docs/security.md`). Acceptance: review checklist against P4/P5 features | M |
+| P7.T12 | Public API review | Freeze review of public APIs in `Core`, `Layout`, `Dsl`, `Elmish`, `Controls`, `Presentation`, `Platform`: naming, signatures, XML docs, `internal` where possible. Acceptance: API review checklist signed off in the ADR log | M |
+
+## Notes
+
+- A package that cannot be consumed in a clean directory is not packaged.
+- Budgets must be enforced by the CI job, not by convention; quote the failing
+  benchmark in the failure message.
+- Accessibility is a baseline, not a full certification: keyboard plus
+  semantics plus one bridge proves the architecture, the rest is tracked work.
+
+## Verification
+
+```bash
+dotnet build Fenix.slnx -c Release
+dotnet pack Fenix.slnx -c Release
+dotnet run --project benchmarks/Fenix.Benchmarks -c Release
+ls artifacts/packages
+```

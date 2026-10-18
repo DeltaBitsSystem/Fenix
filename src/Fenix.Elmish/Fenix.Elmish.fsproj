@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Cmd.fs" />
+    <Compile Include="Program.fs" />
+    <Compile Include="DebugOverlay.fs" />
+    <Compile Include="KeyboardNavigation.fs" />
+    <Compile Include="Render.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+    <ProjectReference Include="..\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\Presentation\Fenix.Presentation\Fenix.Presentation.fsproj" />
+    <ProjectReference Include="..\Fenix.Layout\Fenix.Layout.fsproj" />
+    <ProjectReference Include="..\Fenix.Dsl\Fenix.Dsl.fsproj" />
+    <ProjectReference Include="..\Fenix.Controls\Fenix.Controls.fsproj" />
+  </ItemGroup>
+</Project>

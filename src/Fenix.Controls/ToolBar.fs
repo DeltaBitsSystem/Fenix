@@ -1,0 +1,103 @@
+namespace Fenix.Controls
+
+open Fenix.Core
+open Fenix.Render
+open Fenix.Layout
+open Fenix.Dsl
+
+type ToolBarItem = {
+    Id: string
+    Label: string option
+    Tooltip: string
+    IsEnabled: bool
+    IsChecked: bool option
+    GroupId: string option
+}
+
+module ToolBar =
+
+    let private separatorElement (theme: ExtendedTheme) : Element =
+        let elem = { Element.Default with Kind = Text; Text = Some "|"; Key = Some ("toolbar.sep." + System.Guid.NewGuid().ToString("N").Substring(0, 8)) }
+        { elem with
+            Theme = Some theme
+            TextStyle = Some (toTextStyle { theme.Text.Secondary with Size = 12f; Color = theme.Border.Default })
+            Style = { LayoutProps.Default with Padding = Edges.Uniform 4f; Align = Align.Center } }
+
+    let private itemElement (theme: ExtendedTheme) (item: ToolBarItem) (onAction: string -> unit) : Element =
+        let label = item.Label |> Option.defaultValue ""
+        let key = "toolbar." + item.Id
+        let elem = { Element.Default with Kind = Button; Text = Some label; Key = Some key }
+        let isChecked = item.IsChecked |> Option.defaultValue false
+
+        let bgColor, textColor =
+            if not item.IsEnabled then
+                theme.Surface, theme.Text.Secondary.Color
+            elif isChecked then
+                theme.Accent.Subtle, theme.Text.OnAccent.Color
+            else
+                theme.Surface, theme.Text.Secondary.Color
+
+        let elem =
+            { elem with
+                Theme = Some theme
+                TextStyle = Some (toTextStyle { theme.Text.Secondary with Size = 12f; Color = textColor })
+                Style =
+                    { LayoutProps.Default with
+                        Padding = { Left = 8f; Top = 4f; Right = 8f; Bottom = 4f }
+                        Align = Align.Center }
+                CornerRadius = Some theme.CornerRadius
+                Background = Some { Color = bgColor }
+                OnClick =
+                    if item.IsEnabled then Some (fun () -> onAction item.Id)
+                    else None }
+
+        elem
+
+    let create (theme: ExtendedTheme) (items: ToolBarItem list) (props: Prop list) (onAction: string -> unit) : Element =
+        let childElements =
+            items
+            |> List.mapi (fun i item ->
+                if item.Label.IsNone then
+                    separatorElement theme, i
+                else
+                    itemElement theme item onAction, i)
+            |> List.map fst
+
+        let elem =
+            { Element.Default with
+                Kind = MenuBar
+                Children = childElements
+                Style =
+                    { LayoutProps.Default with
+                        Direction = Row
+                        Gap = 0f
+                        Align = Align.Center
+                        Height = Some (Dim.Px 36f) } }
+
+        let elem = List.fold (fun e p -> p e) elem props
+
+        let renderCallback (canvas: ICanvas) (element: Element) (result: LayoutResult) (mt: string -> TextStyle -> TextMetrics) =
+            canvas.DrawRect(result.Rect, Some { Color = theme.Surface }, None)
+            canvas.DrawLine({ X = result.Rect.X; Y = result.Rect.Y + result.Rect.Height }, { X = result.Rect.X + result.Rect.Width; Y = result.Rect.Y + result.Rect.Height }, { Width = theme.BorderWidth; Color = theme.Border.Default })
+
+            let mutable currentX = result.Rect.X
+            let mutable currentGroupId: string option = None
+
+            let childResults = result.Children
+
+            for i in 0 .. min items.Length childResults.Length - 1 do
+                let item = items.[i]
+                let childResult = childResults.[i]
+
+                match item.GroupId with
+                | Some gid when currentGroupId <> Some gid && i > 0 ->
+                    currentX <- currentX + 8f
+                | _ -> ()
+
+                currentGroupId <- item.GroupId
+
+                let offsetRect = { childResult.Rect with X = currentX; Y = result.Rect.Y }
+                Paint.paint mt canvas element.Children.[i] { childResult with Rect = offsetRect }
+                currentX <- currentX + childResult.Rect.Width
+
+        { elem with Theme = Some theme; RenderCallback = Some renderCallback }

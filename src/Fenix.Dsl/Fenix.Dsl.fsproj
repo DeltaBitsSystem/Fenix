@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Types.fs" />
+    <Compile Include="Builders.fs" />
+    <Compile Include="Leaves.fs" />
+    <Compile Include="Props.fs" />
+    <Compile Include="ThemeUtils.fs" />
+    <Compile Include="ToLayout.fs" />
+    <Compile Include="HitTest.fs" />
+    <Compile Include="Paint.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\Fenix.Layout\Fenix.Layout.fsproj" />
+    <ProjectReference Include="..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,573 @@
+module Fenix.IDE.Tests.ProgramTests
+
+open System.IO
+open System.Diagnostics
+open System.Xml.Linq
+open Expecto
+open Fenix.IDE
+open Fenix.Controls
+open Fenix.Platform
+open Fenix.Designer
+open Fenix.Dsl
+
+let private rawState () = Ide.init () |> fst
+
+let private temporaryPath prefix =
+    let basePath =
+        if Directory.Exists "/tmp/opencode" then
+            "/tmp/opencode"
+        else
+            Path.GetTempPath()
+
+    Path.Combine(basePath, prefix + System.Guid.NewGuid().ToString("N"))
+
+let private state () =
+    let initial = rawState ()
+    let content = initial.Documents.["MainForm.fs"] |> CodeEditorState.text
+    Ide.update (InitialDocumentLoaded("MainForm.fs", Ok content)) initial |> fst
+
+let private noModifiers =
+    { Ctrl = false
+      Shift = false
+      Alt = false
+      Meta = false }
+
+let tests =
+    testList
+        "Fenix IDE documents"
+        [ testCase "editing a document marks its project file dirty"
+          <| fun () ->
+              let initial = state ()
+              let changed = CodeEditorState.ofUnsavedText "let changed = true"
+              let updated, _ = Ide.update (EditorChanged("MainForm.fs", changed)) initial
+
+              let file =
+                  updated.Project.Files |> List.find (fun f -> f.RelativePath = "MainForm.fs")
+
+              Expect.isTrue file.IsDirty "The edited document should be dirty"
+
+              Expect.equal
+                  updated.StatusMessage
+                  "Cambios sin guardar en MainForm.fs"
+                  "The status should explain the unsaved change"
+          testCase "closing the active document clears the active selection"
+          <| fun () ->
+              let initial = state ()
+              let updated, _ = Ide.update (CloseFile "MainForm.fs") initial
+
+              Expect.equal
+                  updated.ActiveDocumentId
+                  (Some "MainFormView.Generated.fs")
+                  "The remaining document becomes active"
+
+              Expect.equal
+                  updated.Project.ActiveFile
+                  updated.ActiveDocumentId
+                  "Project and workspace selection stay synchronized"
+
+              Expect.isFalse
+                  (updated.Documents.ContainsKey "MainForm.fs")
+                  "The selected document buffer should be closed"
+          testCase "closing a dirty document keeps it open and gives feedback"
+          <| fun () ->
+              let initial = state ()
+
+              let changed, _ =
+                  Ide.update (EditorChanged("MainForm.fs", CodeEditorState.ofUnsavedText "let unsaved = true")) initial
+
+              let updated, _ = Ide.update (CloseFile "MainForm.fs") changed
+
+              Expect.equal updated.ActiveDocumentId (Some "MainForm.fs") "A dirty document should remain active"
+
+              Expect.equal
+                  updated.StatusMessage
+                  "Guarda MainForm.fs antes de cerrarlo."
+                  "The status should prevent data loss"
+          testCase "save completion clears dirty state"
+          <| fun () ->
+              let initial = state ()
+
+              let changed, _ =
+                  Ide.update (EditorChanged("MainForm.fs", CodeEditorState.ofUnsavedText "let saved = true")) initial
+
+              let saved, _ =
+                  Ide.update (SaveCompleted("MainForm.fs", "let saved = true", Ok())) changed
+
+              let file =
+                  saved.Project.Files |> List.find (fun f -> f.RelativePath = "MainForm.fs")
+
+              Expect.isFalse file.IsDirty "A successfully saved document should be clean"
+              Expect.equal saved.StatusMessage "MainForm.fs guardado." "The status should confirm the save"
+          testCase "save command writes the active document"
+          <| fun () ->
+              let baseState = state ()
+
+              let rootPath = temporaryPath "fenix-ide-tests-"
+
+              let initial =
+                  { baseState with
+                      Project =
+                          { baseState.Project with
+                              RootPath = rootPath } }
+
+              let changed, _ =
+                  Ide.update (EditorChanged("MainForm.fs", CodeEditorState.ofUnsavedText "let saved = true")) initial
+
+              let saving, commands = Ide.update SaveProject changed
+              let mutable message = None
+
+              Expect.hasLength commands 1 "Saving should produce one command"
+              commands.Head(fun msg -> message <- Some msg)
+
+              match message with
+              | Some(WorkspaceSaved(documents, savedDesign, Result.Ok())) ->
+                  let savedPath = Path.Combine(rootPath, "MainForm.fs")
+                  Expect.isTrue (File.Exists savedPath) "The save command should create the file"
+                  Expect.equal (File.ReadAllText savedPath) "let saved = true" "The file should contain the editor text"
+
+                  let saved, _ =
+                      Ide.update (WorkspaceSaved(documents, savedDesign, Result.Ok())) saving
+
+                  let file =
+                      saved.Project.Files |> List.find (fun f -> f.RelativePath = "MainForm.fs")
+
+                  Expect.isFalse file.IsDirty "The completion message should mark the file clean"
+
+                  Expect.isTrue
+                      (File.Exists(Path.Combine(rootPath, "MainForm.fenix.json")))
+                      "The design must be persisted"
+
+                  Expect.isTrue
+                      (File.Exists(Path.Combine(rootPath, "MainFormView.Generated.fs")))
+                      "The generated view must be persisted separately"
+              | _ -> failtest "Saving should dispatch a successful completion message"
+
+              if Directory.Exists rootPath then
+                  Directory.Delete(rootPath, true)
+
+          testCase "initial generated document cannot close before first save"
+          <| fun () ->
+              let initial = rawState ()
+              let closed, _ = Ide.update (CloseFile "MainForm.fs") initial
+
+              Expect.isTrue (closed.Documents.ContainsKey "MainForm.fs") "Unsaved generated content must remain open"
+              Expect.stringContains closed.Project.RootPath "Fenix" "The project should use dedicated storage"
+
+          testCase "document identity preserves relative paths with equal names"
+          <| fun () ->
+              let initial = state ()
+
+              let project =
+                  { initial.Project with
+                      Files =
+                          [ { RelativePath = "src/Main.fs"
+                              Kind = FSharp
+                              IsOpen = true
+                              IsDirty = false }
+                            { RelativePath = "tests/Main.fs"
+                              Kind = FSharp
+                              IsOpen = true
+                              IsDirty = false } ] }
+
+              let withDocuments =
+                  { initial with
+                      Project = project
+                      Documents =
+                          Map.ofList
+                              [ "src/Main.fs", CodeEditorState.ofText "module Source"
+                                "tests/Main.fs", CodeEditorState.ofText "module Tests" ]
+                      ActiveDocumentId = Some "src/Main.fs" }
+
+              let closed, _ = Ide.update (CloseFile "src/Main.fs") withDocuments
+
+              Expect.isFalse (closed.Documents.ContainsKey "src/Main.fs") "The selected path should close"
+              Expect.isTrue (closed.Documents.ContainsKey "tests/Main.fs") "The equal basename must remain open"
+
+          testCase "failed load does not create an empty editor"
+          <| fun () ->
+              let initial = state ()
+
+              let updated, _ =
+                  Ide.update (DocumentLoaded("missing.fs", Result.Error "not found")) initial
+
+              Expect.isFalse (updated.Documents.ContainsKey "missing.fs") "A failed load must not create a buffer"
+              Expect.stringContains updated.StatusMessage "No se pudo abrir" "The load failure should be visible"
+
+          testCase "Ctrl+F opens and reveals search"
+          <| fun () ->
+              let initial = state ()
+              let modifiers = { noModifiers with Ctrl = true }
+              let updated, _ = Ide.update (EditorKeyDown(KeyF, modifiers)) initial
+
+              Expect.isTrue updated.SearchState.IsOpen "Search should be open"
+              Expect.equal updated.BottomPanelTab SearchTab "Search should be visible"
+
+          testCase "search navigates and replaces in the active document"
+          <| fun () ->
+              let initial = state ()
+
+              let searchable =
+                  { initial with
+                      Documents =
+                          initial.Documents
+                          |> Map.add "MainForm.fs" (CodeEditorState.ofText "one two one") }
+
+              let found, _ = Ide.update (SearchQueryChanged "one") searchable
+              let navigated, _ = Ide.update (NavigateSearch 1) found
+              let withReplacement, _ = Ide.update (SearchReplacementChanged "X") navigated
+              let replaced, _ = Ide.update ReplaceSearchMatch withReplacement
+
+              Expect.hasLength found.SearchState.Matches 2 "Both matches should be found"
+              Expect.equal navigated.CursorCol 9 "Navigation should select the second match"
+
+              Expect.equal
+                  (replaced.Documents.["MainForm.fs"] |> CodeEditorState.text)
+                  "one two X"
+                  "Replace should edit the active match"
+
+          testCase "late save completion preserves newer dirty edits"
+          <| fun () ->
+              let initial = state ()
+
+              let firstEdit, _ =
+                  Ide.update (EditorChanged("MainForm.fs", CodeEditorState.ofUnsavedText "first")) initial
+
+              let laterEdit, _ =
+                  Ide.update (EditorChanged("MainForm.fs", CodeEditorState.ofUnsavedText "second")) firstEdit
+
+              let completed, _ =
+                  Ide.update (SaveCompleted("MainForm.fs", "first", Ok())) laterEdit
+
+              let file =
+                  completed.Project.Files
+                  |> List.find (fun item -> item.RelativePath = "MainForm.fs")
+
+              Expect.isTrue file.IsDirty "Newer edits must remain dirty"
+
+          testCase "project files cannot escape the project root"
+          <| fun () ->
+              let initial = state ()
+              let result = ProjectSystem.saveFile "../outside.fs" "content" initial.Project
+
+              Expect.isError result "Path traversal should be rejected"
+
+          testCase "keyboard edits participate in document dirty tracking"
+          <| fun () ->
+              let initial = state ()
+              let edited, _ = Ide.update (EditorKeyDown(Delete, noModifiers)) initial
+
+              Expect.isTrue
+                  (edited.Project.Files
+                   |> List.find (fun file -> file.RelativePath = "MainForm.fs"))
+                      .IsDirty
+                  "Keyboard edits must not bypass unsaved-change protection"
+
+          testCase "loading generated artifacts preserves the document derived preview"
+          <| fun () ->
+              let initial = rawState ()
+              let expected = CodeEditorState.text initial.Documents.["MainFormView.Generated.fs"]
+
+              let loaded, _ =
+                  Ide.update (InitialDocumentLoaded("MainFormView.Generated.fs", Ok "stale generated code")) initial
+
+              Expect.equal
+                  (CodeEditorState.text loaded.Documents.["MainFormView.Generated.fs"])
+                  expected
+                  "Generated code is always derived from the design"
+
+              Expect.isTrue
+                  (loaded.Project.Files
+                   |> List.find (fun file -> file.RelativePath = "MainFormView.Generated.fs"))
+                      .IsDirty
+                  "Outdated artifacts need regeneration on save"
+
+          testCase "designer edits never overwrite application logic"
+          <| fun () ->
+              let initial, _ =
+                  Ide.update
+                      (EditorChanged("MainForm.fs", CodeEditorState.ofUnsavedText "let userLogic = 42"))
+                      (state ())
+
+              let updated, _ = Ide.update (UpdateProperty("btn_1", "Text", "Changed")) initial
+
+              Expect.equal
+                  (CodeEditorState.text updated.Documents.["MainForm.fs"])
+                  "let userLogic = 42"
+                  "User code must survive every designer edit"
+
+              Expect.stringContains
+                  (CodeEditorState.text updated.Documents.["MainFormView.Generated.fs"])
+                  "Changed"
+                  "The generated view should follow the design"
+
+              let exported, _ = Ide.update ExportFSharpCode updated
+
+              Expect.equal
+                  (CodeEditorState.text exported.Documents.["MainForm.fs"])
+                  "let userLogic = 42"
+                  "Explicit export must also preserve user code"
+
+          testCase "generated views reject manual edits and replacements"
+          <| fun () ->
+              let initial, _ = Ide.update ExportFSharpCode (state ())
+              let original = CodeEditorState.text initial.Documents.["MainFormView.Generated.fs"]
+
+              let edited, _ =
+                  Ide.update
+                      (EditorChanged("MainFormView.Generated.fs", CodeEditorState.ofUnsavedText "manual"))
+                      initial
+
+              Expect.equal
+                  (CodeEditorState.text edited.Documents.["MainFormView.Generated.fs"])
+                  original
+                  "Generated code is designer-owned"
+
+              let searched, _ = Ide.update (SearchQueryChanged "MainFormView") initial
+              let replacement, _ = Ide.update (SearchReplacementChanged "Other") searched
+              let replaced, _ = Ide.update ReplaceAllSearchMatches replacement
+
+              Expect.equal
+                  (CodeEditorState.text replaced.Documents.["MainFormView.Generated.fs"])
+                  original
+                  "Search must not bypass ownership"
+
+          testCase "adding a control while a leaf is selected uses the root container"
+          <| fun () ->
+              let updated, _ = Ide.update (AddControl ElementKind.TextInput) (state ())
+              Expect.equal updated.Designer.RootNode.Children.Length 3 "A leaf may not receive children"
+
+              Expect.isTrue
+                  (updated.Designer.RootNode.Children
+                   |> List.exists (fun node -> node.Kind = ElementKind.TextInput))
+                  "The control must be reachable"
+
+          testCase "designer undo redo and invalid edits use shared document operations"
+          <| fun () ->
+              let initial = state ()
+              let rejected, _ = Ide.update (UpdateProperty("btn_1", "Width", "NaN")) initial
+
+              Expect.equal
+                  rejected.Designer.RootNode
+                  initial.Designer.RootNode
+                  "Rejected properties must not enter the model"
+
+              let changed, _ = Ide.update (UpdateProperty("btn_1", "Text", "Changed")) initial
+              let undone, _ = Ide.update UndoDesigner changed
+              let redone, _ = Ide.update RedoDesigner undone
+              Expect.equal undone.Designer.RootNode initial.Designer.RootNode "Undo restores the document"
+              Expect.equal redone.Designer.RootNode changed.Designer.RootNode "Redo restores the edit"
+
+          testCase "project metadata propagates write failures and escapes XML"
+          <| fun () ->
+              let initial = state ()
+
+              let badProject =
+                  { initial.Project with
+                      Name = "../escape" }
+
+              Expect.isError (ProjectSystem.saveProject badProject) "Metadata failure must never be reported as success"
+
+              let escaped =
+                  { initial.Project with
+                      ToolkitRootPath = None
+                      Files =
+                          [ { initial.Project.Files.Head with
+                                RelativePath = "a&b.fs" } ] }
+
+              let xml = ProjectSystem.generateFsproj escaped |> XDocument.Parse
+
+              Expect.equal
+                  (xml.Descendants(XName.Get "Compile")
+                   |> Seq.head
+                   |> fun node -> node.Attribute(XName.Get "Include").Value)
+                  "a&b.fs"
+                  "XML must preserve literal file paths"
+
+          testCase "a corrupt existing design blocks saving instead of being overwritten"
+          <| fun () ->
+              let initial = rawState ()
+              let failed, _ = Ide.update (DesignerLoaded(Ok(Some "{broken"))) initial
+              let saving, commands = Ide.update SaveProject failed
+              Expect.isEmpty commands "Invalid existing data must never be overwritten with the demo design"
+              Expect.isSome saving.DesignerLoadError "The failure must remain observable"
+              let missing, _ = Ide.update (DesignerLoaded(Ok None)) initial
+              Expect.isNone missing.DesignerLoadError "A missing document is a new project, not corruption"
+
+          testCase "late workspace save preserves newer design edits"
+          <| fun () ->
+              let initial = rawState ()
+              let later, _ = Ide.update (UpdateProperty("btn_1", "Text", "Later")) initial
+
+              let completed, _ =
+                  Ide.update (WorkspaceSaved(Map.empty, initial.Designer.RootNode, Ok())) later
+
+              Expect.equal
+                  completed.Designer.RootNode
+                  later.Designer.RootNode
+                  "Completing a save must not reset newer edits"
+
+              Expect.isTrue
+                  (completed.Project.Files |> List.find (fun file -> file.Kind = Designer))
+                      .IsDirty
+                  "The newer design remains dirty"
+
+          testCase "headless CLI applies transactions and returns machine readable errors"
+          <| fun () ->
+              let rootPath = temporaryPath "fenix-cli-"
+              Directory.CreateDirectory rootPath |> ignore
+
+              try
+                  let designPath = Path.Combine(rootPath, "Design.fenix.json")
+                  let operationsPath = Path.Combine(rootPath, "Operations.json")
+                  let outputPath = Path.Combine(rootPath, "View.fs")
+
+                  let original =
+                      match DesignerSerializer.serialize DesignerState.initial.RootNode with
+                      | Ok json -> json
+                      | Result.Error error -> failtest error
+
+                  File.WriteAllText(designPath, original)
+                  File.WriteAllText(operationsPath, """[{"op":"set","id":"btn_1","key":"Text","value":"CLI edit"}]""")
+                  use output = new StringWriter()
+
+                  Expect.equal
+                      (DesignCli.run [| "--design"; "apply"; designPath; operationsPath |] output)
+                      0
+                      "Valid commands must succeed without opening a window"
+
+                  use response = System.Text.Json.JsonDocument.Parse(output.ToString())
+                  Expect.isTrue (response.RootElement.GetProperty("ok").GetBoolean()) "CLI output must be JSON"
+
+                  Expect.stringContains
+                      (File.ReadAllText designPath)
+                      "CLI edit"
+                      "The CLI must use the shared document operations"
+
+                  let saved = File.ReadAllText designPath
+
+                  File.WriteAllText(
+                      operationsPath,
+                      """[{"op":"rename","id":"btn_1","name":"Changed"},{"op":"remove","id":"root"}]"""
+                  )
+
+                  output.GetStringBuilder().Clear() |> ignore
+
+                  Expect.equal
+                      (DesignCli.run [| "--design"; "apply"; designPath; operationsPath |] output)
+                      1
+                      "Invalid transactions must fail"
+
+                  Expect.equal
+                      (File.ReadAllText designPath)
+                      saved
+                      "A rejected transaction must not write partial changes"
+
+                  use failure = System.Text.Json.JsonDocument.Parse(output.ToString())
+
+                  Expect.isFalse
+                      (failure.RootElement.GetProperty("ok").GetBoolean())
+                      "Errors must also be machine readable"
+
+                  Expect.isOk
+                      (DesignCli.execute [| "--design"; "export"; designPath; outputPath |])
+                      "Headless export must generate a view"
+
+                  Expect.isError
+                      (DesignCli.execute [| "--design"; "export"; designPath; outputPath |])
+                      "Export must not overwrite an existing source file"
+              finally
+                  Directory.Delete(rootPath, true)
+
+          testCase "saving reopening and compiling every supported generated control succeeds"
+          <| fun () ->
+              let temporaryRoot = temporaryPath "fenix-export-"
+
+              Directory.CreateDirectory temporaryRoot |> ignore
+
+              try
+                  let initial = rawState ()
+
+                  let initial =
+                      { initial with
+                          Project =
+                              { initial.Project with
+                                  RootPath = temporaryRoot } }
+
+                  let supported =
+                      [ ElementKind.Text
+                        ElementKind.Button
+                        ElementKind.TextInput
+                        ElementKind.Checkbox
+                        ElementKind.RadioButton
+                        ElementKind.Slider
+                        ElementKind.ComboBox
+                        ElementKind.ScrollContainer ]
+
+                  let operations =
+                      supported
+                      |> List.mapi (fun index kind ->
+                          let node =
+                              DesignerNode.createDefault (sprintf "node_%d\"\\" index) "nombre con espacios" kind
+
+                          let node =
+                              if kind = ElementKind.Text then
+                                  { node with
+                                      Properties =
+                                          node.Properties
+                                          |> Map.add "Text" "Comillas \" y barra \\ y salto\n"
+                                          |> Map.add "FontSize" "15.5" }
+                              else
+                                  node
+
+                          InsertNode("root", index, node))
+
+                  let designed, _ = Ide.update (ApplyDesignerOperations operations) initial
+                  let saving, commands = Ide.update SaveProject designed
+                  let mutable completed = saving
+
+                  commands
+                  |> List.iter (fun command ->
+                      command (fun message -> completed <- Ide.update message completed |> fst))
+
+                  Expect.equal completed.StatusMessage "Proyecto y diseño guardados." "The entire workspace must save"
+                  let json = File.ReadAllText(Path.Combine(temporaryRoot, "MainForm.fenix.json"))
+                  let reopened, _ = Ide.update (DesignerLoaded(Ok(Some json))) initial
+
+                  Expect.equal
+                      reopened.Designer.RootNode
+                      designed.Designer.RootNode
+                      "Reopening must preserve the complete design"
+
+                  Expect.isFalse
+                      (completed.Project.Files
+                       |> List.find (fun file -> file.RelativePath = "MainFormView.Generated.fs"))
+                          .IsDirty
+                      "A successful save must clean the generated view"
+
+                  let startInfo =
+                      ProcessStartInfo(
+                          "dotnet",
+                          UseShellExecute = false,
+                          RedirectStandardOutput = true,
+                          RedirectStandardError = true,
+                          WorkingDirectory = temporaryRoot
+                      )
+
+                  for argument in [ "build"; "FenixDemoApp.fsproj"; "--nologo"; "-v:q" ] do
+                      startInfo.ArgumentList.Add argument
+
+                  use child = Process.Start startInfo
+                  let stdout = child.StandardOutput.ReadToEndAsync()
+                  let stderr = child.StandardError.ReadToEndAsync()
+
+                  if not (child.WaitForExit 120000) then
+                      child.Kill true
+                      failtest "Generated project build timed out"
+
+                  let output = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult()
+                  Expect.equal child.ExitCode 0 ("Generated code must actually compile:\n" + output)
+              finally
+                  Directory.Delete(temporaryRoot, true) ]
+
+[<EntryPoint>]
+let main args = runTestsWithCLIArgs [] args tests
