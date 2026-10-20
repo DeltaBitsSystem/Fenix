@@ -6,6 +6,10 @@
     <Compile Include="Types.fs" />
     <Compile Include="Splitter.fs" />
     <Compile Include="DocumentTabs.fs" />
+    <Compile Include="Editor\Position.fs" />
+    <Compile Include="Editor\TextBuffer.fs" />
+    <Compile Include="Editor\Cursor.fs" />
+    <Compile Include="Editor\Editing.fs" />
     <Compile Include="TextInput.fs" />
     <Compile Include="ScrollContainer.fs" />
     <Compile Include="Checkbox.fs" />
@@ -19,9 +23,6 @@
     <Compile Include="DataGrid.fs" />
     <Compile Include="Dialog.fs" />
     <Compile Include="OutputPanel.fs" />
-    <Compile Include="Editor\Position.fs" />
-    <Compile Include="Editor\TextBuffer.fs" />
-    <Compile Include="Editor\Cursor.fs" />
     <Compile Include="SearchPanel.fs" />
     <Compile Include="ToolBar.fs" />
     <Compile Include="CodeEditor.fs" />

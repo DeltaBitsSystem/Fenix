@@ -11,6 +11,7 @@ let main argv =
             RadioButtonTests.tests
             SliderTests.tests
             TextInputTests.tests
+            EditingTests.tests
             TreeViewTests.tests
             ListViewTests.tests
             DataGridTests.tests

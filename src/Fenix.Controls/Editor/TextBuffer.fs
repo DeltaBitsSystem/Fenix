@@ -54,6 +54,28 @@ module TextBuffer =
 
             { Lines = result.ToArray() }
 
+    let getText (start: Position) (endPos: Position) (buf: TextBuffer) : string =
+        let n = Selection.normalize { Start = start; End = endPos }
+
+        if n.Start = n.End then
+            ""
+        elif n.Start.Line = n.End.Line then
+            let line = getLine n.Start.Line buf
+            let startColumn = min n.Start.Column line.Length
+            let endColumn = min n.End.Column line.Length
+            line.Substring(startColumn, max 0 (endColumn - startColumn))
+        else
+            let parts = ResizeArray<string>()
+            let firstLine = getLine n.Start.Line buf
+            parts.Add(firstLine.Substring(min n.Start.Column firstLine.Length))
+
+            for line = n.Start.Line + 1 to n.End.Line - 1 do
+                parts.Add(getLine line buf)
+
+            let lastLine = getLine n.End.Line buf
+            parts.Add(lastLine.Substring(0, min n.End.Column lastLine.Length))
+            String.Join("\n", parts)
+
     let deleteRange (start: Position) (endPos: Position) (buf: TextBuffer) : TextBuffer =
         let n = Selection.normalize { Start = start; End = endPos }
 

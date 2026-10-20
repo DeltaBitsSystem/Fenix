@@ -232,6 +232,37 @@ module CodeEditorState =
 
 module CodeEditor =
 
+    let private toEditState (state: CodeEditorState) =
+        { Buffer = state.Buffer
+          Caret = state.Cursor
+          Anchor = state.Selection |> Option.map (fun selection -> selection.Start)
+          UndoStack = []
+          RedoStack = []
+          LastEdit = None }
+
+    let private fromEditState (state: CodeEditorState) (edited: EditState) =
+        { state with
+            Buffer = edited.Buffer
+            Cursor = edited.Caret
+            Selection =
+                edited.Anchor
+                |> Option.bind (fun anchor ->
+                    if anchor = edited.Caret then
+                        None
+                    else
+                        Some { Start = anchor; End = edited.Caret }) }
+
+    let private applyEdit (state: CodeEditorState) (edited: EditState) =
+        let currentText = TextBuffer.toString state.Buffer
+        let updated = fromEditState state edited
+
+        if TextBuffer.toString updated.Buffer = currentText then
+            updated
+        else
+            { updated with
+                UndoStack = currentText :: state.UndoStack
+                RedoStack = [] }
+
     let getTokenColor (theme: ExtendedTheme) (kind: FSharpTokenKind) =
         match kind with
         | Keyword -> Color.rgb 86uy 156uy 214uy
@@ -251,19 +282,7 @@ module CodeEditor =
         : CodeEditorState * EditorAction option =
         let buf = state.Buffer
         let cur = state.Cursor
-
-        let select (newPos: Position) =
-            if modifiers.Shift then
-                let anchor =
-                    state.Selection |> Option.map (fun s -> s.Start) |> Option.defaultValue cur
-
-                { state with
-                    Cursor = newPos
-                    Selection = Some { Start = anchor; End = newPos } }
-            else
-                { state with
-                    Cursor = newPos
-                    Selection = None }
+        let editState = toEditState state
 
         let pushUndo (newState: CodeEditorState) =
             let prevText = TextBuffer.toString buf
@@ -272,70 +291,36 @@ module CodeEditor =
                 UndoStack = prevText :: state.UndoStack
                 RedoStack = [] }
 
+        let move (movement: bool -> EditState -> EditState) =
+            let edited = movement modifiers.Shift editState
+            fromEditState state edited, Some(SelectMove edited.Caret)
+
+        let edit (operation: EditState -> EditState) =
+            applyEdit state (operation editState), None
+
         match key with
         | Key.ArrowLeft ->
-            let newPos = Cursor.moveLeft buf cur
-            select newPos, Some(SelectMove newPos)
+            move (fun selecting current ->
+                if modifiers.Ctrl then
+                    Editing.moveWordLeft selecting current
+                else
+                    Editing.moveLeft selecting current)
         | Key.ArrowRight ->
-            let newPos = Cursor.moveRight buf cur
-            select newPos, Some(SelectMove newPos)
-        | Key.ArrowUp ->
-            let newPos = Cursor.moveUp cur
-            select newPos, Some(SelectMove newPos)
-        | Key.ArrowDown ->
-            let newPos = Cursor.moveDown buf cur
-            select newPos, Some(SelectMove newPos)
-        | Key.Home ->
-            let newPos = Cursor.moveToLineStart cur
-            select newPos, Some(SelectMove newPos)
-        | Key.End ->
-            let newPos = Cursor.moveToLineEnd buf cur
-            select newPos, Some(SelectMove newPos)
-        | Key.Backspace ->
-            if Selection.isEmpty (state.Selection |> Option.defaultValue { Start = cur; End = cur }) then
-                if cur.Column > 0 || cur.Line > 0 then
-                    let delStart = Cursor.moveLeft buf cur
-                    let newBuf = TextBuffer.deleteRange delStart cur buf
-
-                    pushUndo
-                        { state with
-                            Buffer = newBuf
-                            Cursor = delStart },
-                    None
+            move (fun selecting current ->
+                if modifiers.Ctrl then
+                    Editing.moveWordRight selecting current
                 else
-                    state, None
-            else
-                let sel = state.Selection.Value
-                let n = Selection.normalize sel
-                let newBuf = TextBuffer.deleteRange n.Start n.End buf
-
-                pushUndo
-                    { state with
-                        Buffer = newBuf
-                        Cursor = n.Start
-                        Selection = None },
-                None
-        | Key.Delete ->
-            if Selection.isEmpty (state.Selection |> Option.defaultValue { Start = cur; End = cur }) then
-                let lineLen = TextBuffer.lineLength cur.Line buf
-
-                if cur.Column < lineLen || cur.Line < TextBuffer.lineCount buf - 1 then
-                    let delEnd = Cursor.moveRight buf cur
-                    let newBuf = TextBuffer.deleteRange cur delEnd buf
-                    pushUndo { state with Buffer = newBuf }, None
-                else
-                    state, None
-            else
-                let sel = state.Selection.Value
-                let n = Selection.normalize sel
-                let newBuf = TextBuffer.deleteRange n.Start n.End buf
-
-                pushUndo
-                    { state with
-                        Buffer = newBuf
-                        Cursor = n.Start
-                        Selection = None },
-                None
+                    Editing.moveRight selecting current)
+        | Key.ArrowUp -> move Editing.moveUp
+        | Key.ArrowDown -> move Editing.moveDown
+        | Key.Home when modifiers.Ctrl -> move Editing.moveToDocumentStart
+        | Key.Home -> move Editing.moveToLineStart
+        | Key.End when modifiers.Ctrl -> move Editing.moveToDocumentEnd
+        | Key.End -> move Editing.moveToLineEnd
+        | Key.Backspace when modifiers.Ctrl -> edit Editing.deleteWordLeft
+        | Key.Backspace -> edit Editing.deleteBackward
+        | Key.Delete when modifiers.Ctrl -> edit Editing.deleteWordRight
+        | Key.Delete -> edit Editing.deleteForward
         | Key.Enter ->
             let indent =
                 TextBuffer.getLine cur.Line buf |> Seq.takeWhile Char.IsWhiteSpace |> Seq.length
@@ -367,16 +352,8 @@ module CodeEditor =
             if modifiers.Ctrl then
                 match key with
                 | Key.KeyA ->
-                    let startPos = { Line = 0; Column = 0 }
-
-                    let endPos =
-                        { Line = TextBuffer.lineCount buf - 1
-                          Column = TextBuffer.lineLength (TextBuffer.lineCount buf - 1) buf }
-
-                    { state with
-                        Selection = Some { Start = startPos; End = endPos }
-                        Cursor = endPos },
-                    None
+                    let selected = Editing.selectAll editState
+                    fromEditState state selected, None
                 | Key.KeyZ ->
                     match state.UndoStack with
                     | prev :: rest ->
@@ -431,32 +408,19 @@ module CodeEditor =
                 state, None
 
     let handleTextInput (text: string) (state: CodeEditorState) : CodeEditorState =
-        let currentText = TextBuffer.toString state.Buffer
+        if String.IsNullOrEmpty text then
+            state
+        else
+            let currentText = TextBuffer.toString state.Buffer
+            let edited = Editing.insertText text (toEditState state)
+            let updated = fromEditState state edited
 
-        let buffer, insertionPoint =
-            match state.Selection with
-            | Some selection when not (Selection.isEmpty selection) ->
-                let normalized = Selection.normalize selection
-                TextBuffer.deleteRange normalized.Start normalized.End state.Buffer, normalized.Start
-            | _ -> state.Buffer, state.Cursor
-
-        let newBuf = TextBuffer.insertText insertionPoint text buffer
-        let insertedLines = text.Split([| "\r\n"; "\n" |], StringSplitOptions.None)
-
-        let newPos =
-            if insertedLines.Length = 1 then
-                { insertionPoint with
-                    Column = insertionPoint.Column + text.Length }
+            if TextBuffer.toString updated.Buffer = currentText then
+                updated
             else
-                { Line = insertionPoint.Line + insertedLines.Length - 1
-                  Column = insertedLines.[insertedLines.Length - 1].Length }
-
-        { state with
-            Buffer = newBuf
-            Cursor = newPos
-            Selection = None
-            UndoStack = currentText :: state.UndoStack
-            RedoStack = [] }
+                { updated with
+                    UndoStack = currentText :: state.UndoStack
+                    RedoStack = [] }
 
     let create (state: CodeEditorState) (onChanged: CodeEditorState -> unit) (props: Prop list) : Element =
         let lines = state.Buffer.Lines
@@ -522,11 +486,28 @@ module CodeEditor =
             | None when newState <> state -> onChanged newState
             | None -> ()
 
+        let copyText () =
+            match Editing.copy (toEditState state) with
+            | Some payload, _ -> payload.Text
+            | None, _ -> ""
+
+        let cutText () =
+            match Editing.cut (toEditState state) with
+            | Some payload, edited ->
+                onChanged (applyEdit state edited)
+                payload.Text
+            | None, _ -> ""
+
+        let pasteText value = onChanged (handleTextInput value state)
+
         let editorProps =
             [ key "codeEditor"
               onClick (fun () -> ())
               onKeyDown handleKey
               onTextChanged (fun text -> onChanged (handleTextInput text state))
+              onCopy copyText
+              onCut cutText
+              onPaste pasteText
               onFocus (fun () ->
                   if not state.IsFocused then
                       onChanged { state with IsFocused = true })

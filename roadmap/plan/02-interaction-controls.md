@@ -39,7 +39,7 @@ control in the catalog actually interactive.
 
 | ID | Task | Deliverable and acceptance | Size |
 |---|---|---|---|
-| P2.T5 | Editing core | Shared text editing model in `Fenix.Controls/Editor`: caret, selection anchor, insert/delete ranges, word/line movement, Home/End, select-all, clipboard payloads, coalesced undo groups per typing burst. Both `TextInput` and `CodeEditor` consume it. Acceptance: unit tests of the model only | M |
+| [x] P2.T5 | Editing core | Shared text editing model in `Fenix.Controls/Editor`: caret, selection anchor, insert/delete ranges, word/line movement, Home/End, select-all, clipboard payloads, coalesced undo groups per typing burst. Both `TextInput` and `CodeEditor` consume it. Acceptance: unit tests of the model only. Done 2026-10-19: `Editor.Editing` model with burst-coalesced undo, word/document movement and clipboard payloads wired into both controls; 23 model tests green. | M |
 | P2.T6 | TextInput completion | Caret painting with blink, selection painting, click-to-caret using measured offsets, horizontal scroll for overflow, placeholder color from theme, clipboard shortcuts. Acceptance: interaction tests plus screenshot | M |
 | P2.T7 | CodeEditor completion | Paint caret and selection; use `ScrollTopLine`; vertical scrollbar; click positioning; double-click word selection; keep the current one-line tokenizer behavior until P2.T8. Acceptance: tests plus screenshot of the IDE editor | M |
 | P2.T8 | Multi-line F# tokenizer | Block comments `(* *)`, nested where F# allows, triple-quoted strings, backtick identifiers, attributes `[<...>]`, char literals; keep it linear-time. Acceptance: tokenizer tests over a fixture file | M |
