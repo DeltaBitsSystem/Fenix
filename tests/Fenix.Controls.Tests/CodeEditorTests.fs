@@ -164,4 +164,157 @@ let tests =
               let tokens = FSharpTokenizer.tokenizeLine "// this is a comment"
               Expect.hasLength tokens 1 "Should have 1 token"
               Expect.equal tokens.[0].Kind Comment "Token should be Comment"
+          }
+
+          test "FSharpTokenizer.tokenizeLine handles a same-line block comment" {
+              let tokens = FSharpTokenizer.tokenizeLine "(* block *)"
+              Expect.hasLength tokens 1 "Should have 1 token"
+              Expect.equal tokens.[0].Kind MultiLineComment "Token should be MultiLineComment"
+              Expect.equal tokens.[0].Text "(* block *)" "Token should cover the comment"
+          }
+
+          test "FSharpTokenizer.tokenizeLine handles char literals" {
+              let tokens = FSharpTokenizer.tokenizeLine "let c = 'a'"
+              let charToken = tokens |> Array.find (fun token -> token.Kind = StringLiteral)
+              Expect.equal charToken.Text "'a'" "Char literal should be a string literal token"
+          }
+
+          test "FSharpTokenizer.tokenizeDocument handles nested block comments across lines" {
+              let fixture =
+                  String.concat
+                      "\n"
+                      [ "(* outer (* nested *) still *) let x = 1"
+                        "(* opens"
+                        "closes *) let y = 2" ]
+
+              let lines = FSharpTokenizer.tokenizeDocument fixture
+              Expect.hasLength lines 3 "Fixture should produce three lines"
+              Expect.equal lines.[0].[0].Kind MultiLineComment "First token should be a block comment"
+              Expect.equal lines.[0].[0].Text "(* outer (* nested *) still *)" "Nested comment should stay one token"
+              Expect.equal lines.[1].[0].Kind MultiLineComment "Unclosed comment should continue to the next line"
+              Expect.equal lines.[1].[0].Text "(* opens" "Comment should cover the opening line"
+              Expect.equal lines.[2].[0].Kind MultiLineComment "Comment should close on the next line"
+              Expect.equal lines.[2].[0].Text "closes *)" "Comment should stop at the closing delimiter"
+
+              Expect.equal
+                  (lines.[2] |> Array.find (fun token -> token.Text = "let")).Kind
+                  Keyword
+                  "Tokenization should resume after the comment"
+          }
+
+          test "FSharpTokenizer.tokenizeDocument tracks nested block comments across lines" {
+              let fixture =
+                  String.concat "\n" [ "(* outer (* inner"; "still inner *) outer *)"; "let x = 1" ]
+
+              let lines = FSharpTokenizer.tokenizeDocument fixture
+              Expect.equal lines.[0].[0].Kind MultiLineComment "Outer comment should open"
+              Expect.equal lines.[0].[0].Text "(* outer (* inner" "Opening line should include the nested start"
+              Expect.equal lines.[1].[0].Kind MultiLineComment "Both comment levels should continue"
+              Expect.equal lines.[1].[0].Text "still inner *) outer *)" "Closing line should include both delimiters"
+
+              Expect.equal
+                  (lines.[2] |> Array.find (fun token -> token.Text = "let")).Kind
+                  Keyword
+                  "Code should resume after both levels close"
+          }
+
+          test "FSharpTokenizer.tokenizeLine keeps type parameters out of char literals" {
+              let tokens = FSharpTokenizer.tokenizeLine "let f (x: 'T) = x"
+
+              Expect.isFalse
+                  (tokens |> Array.exists (fun token -> token.Kind = StringLiteral))
+                  "Type parameter should not be a char literal"
+          }
+
+          test "FSharpTokenizer.tokenizeDocument handles triple-quoted strings" {
+              let fixture =
+                  String.concat "\n" [ "let triple = \"\"\"first line"; "second line\"\"\" + 1" ]
+
+              let lines = FSharpTokenizer.tokenizeDocument fixture
+              Expect.hasLength lines 2 "Fixture should produce two lines"
+
+              Expect.equal lines.[0].[lines.[0].Length - 1].Kind MultiLineString "String should stay open"
+              Expect.equal lines.[0].[lines.[0].Length - 1].Text "\"\"\"first line" "Opening segment should be a string"
+              Expect.equal lines.[1].[0].Kind MultiLineString "String should continue on the next line"
+              Expect.equal lines.[1].[0].Text "second line\"\"\"" "Closing segment should be a string"
+
+              Expect.equal
+                  (lines.[1] |> Array.find (fun token -> token.Text = "1")).Kind
+                  NumberLiteral
+                  "Tokenization should resume after the string"
+          }
+
+          test "FSharpTokenizer.tokenizeDocument handles backtick identifiers" {
+              let lines = FSharpTokenizer.tokenizeDocument "let ``my identifier`` = 'a'"
+              let quoted = lines.[0] |> Array.find (fun token -> token.Kind = QuotedIdentifier)
+              Expect.equal quoted.Text "``my identifier``" "Backtick identifier should be one token"
+
+              let charToken = lines.[0] |> Array.find (fun token -> token.Kind = StringLiteral)
+              Expect.equal charToken.Text "'a'" "Char literal should be a string literal token"
+          }
+
+          test "FSharpTokenizer.tokenizeDocument handles escaped char literals" {
+              let fixture = String.concat "\n" [ "let newline = '\\n'"; "let escaped = '\\''" ]
+              let lines = FSharpTokenizer.tokenizeDocument fixture
+              Expect.equal lines.[0].[lines.[0].Length - 1].Text "'\\n'" "Escaped newline char should tokenize"
+              Expect.equal lines.[1].[lines.[1].Length - 1].Text "'\\''" "Escaped quote char should tokenize"
+          }
+
+          test "FSharpTokenizer.tokenizeDocument handles attributes with strings" {
+              let fixture =
+                  String.concat "\n" [ "[<Obsolete(\"old >] value\")>]"; "[<Obsolete("; "    \"message\")>]" ]
+
+              let lines = FSharpTokenizer.tokenizeDocument fixture
+              Expect.equal lines.[0].[0].Kind Attribute "Attribute should be one token"
+
+              Expect.equal
+                  lines.[0].[0].Text
+                  "[<Obsolete(\"old >] value\")>]"
+                  "String contents should not close the attribute"
+
+              Expect.equal lines.[1].[0].Kind Attribute "Multiline attribute should continue"
+              Expect.equal lines.[2].[0].Kind Attribute "Multiline attribute should close"
+              Expect.isTrue (lines.[2].[0].Text.EndsWith(">]")) "Closing delimiter should end the attribute"
+          }
+
+          test "FSharpTokenizer.tokenizeDocument handles the combined fixture" {
+              let fixture =
+                  String.concat
+                      "\n"
+                      [ "(* outer (* nested *) still *) let x = 1"
+                        "let triple = \"\"\"first line"
+                        "second line\"\"\" + 1"
+                        "let ``my identifier`` = 'a'"
+                        "let newline = '\\n'"
+                        "let escaped = '\\''"
+                        "[<Obsolete(\"old >] value\")>]"
+                        "[<Obsolete("
+                        "    \"message\")>]"
+                        "(* opens"
+                        "closes *) let y = 2" ]
+
+              let lines = FSharpTokenizer.tokenizeDocument fixture
+              Expect.hasLength lines 11 "Fixture should cover all constructs"
+              Expect.equal lines.[0].[0].Kind MultiLineComment "Nested block comment should be first"
+              Expect.equal lines.[1].[lines.[1].Length - 1].Kind MultiLineString "Triple string should open"
+              Expect.equal lines.[2].[0].Kind MultiLineString "Triple string should close"
+
+              Expect.equal
+                  (lines.[3] |> Array.exists (fun token -> token.Kind = QuotedIdentifier))
+                  true
+                  "Quoted identifier should be present"
+
+              Expect.equal
+                  (lines.[4] |> Array.exists (fun token -> token.Kind = StringLiteral))
+                  true
+                  "Char literal should be present"
+
+              Expect.equal lines.[6].[0].Kind Attribute "Single-line attribute should be present"
+              Expect.equal lines.[8].[0].Kind Attribute "Multiline attribute should close"
+              Expect.equal lines.[9].[0].Kind MultiLineComment "Block comment should span lines"
+
+              Expect.equal
+                  (lines.[10] |> Array.exists (fun token -> token.Kind = Keyword))
+                  true
+                  "Keywords should resume after the comment"
           } ]

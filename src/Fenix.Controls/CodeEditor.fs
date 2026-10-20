@@ -20,6 +20,10 @@ type FSharpTokenKind =
     | Operator
     | Punctuation
     | PlainText
+    | Attribute
+    | MultiLineComment
+    | MultiLineString
+    | QuotedIdentifier
 
 type FSharpToken =
     { Kind: FSharpTokenKind
@@ -81,75 +85,192 @@ module FSharpTokenizer =
     let isPascalCase (s: string) =
         not (String.IsNullOrEmpty s) && Char.IsUpper s.[0]
 
-    let tokenizeLine (line: string) : FSharpToken[] =
+    type private TokenizerState =
+        { BlockCommentDepth: int
+          InTripleString: bool
+          InAttribute: bool }
+
+    let private initialState =
+        { BlockCommentDepth = 0
+          InTripleString = false
+          InAttribute = false }
+
+    let private tokenizeLineWithState (state: TokenizerState) (line: string) =
         if String.IsNullOrEmpty line then
-            [||]
+            [||], state
         else
             let tokens = ResizeArray<FSharpToken>()
             let len = line.Length
             let mutable i = 0
+            let mutable blockDepth = state.BlockCommentDepth
+            let mutable inTripleString = state.InTripleString
+            let mutable inAttribute = state.InAttribute
+
+            let add kind start stop =
+                if stop > start then
+                    tokens.Add(
+                        { Kind = kind
+                          Text = line.Substring(start, stop - start)
+                          StartCol = start
+                          Length = stop - start }
+                    )
+
+            let scanString start =
+                let mutable j = start + 1
+                let mutable closed = false
+
+                while not closed && j < len do
+                    if line.[j] = '\\' && j + 1 < len then
+                        j <- j + 2
+                    elif line.[j] = '"' then
+                        j <- j + 1
+                        closed <- true
+                    else
+                        j <- j + 1
+
+                j
+
+            let scanTripleString start =
+                let mutable j = start
+                let mutable closed = false
+
+                while not closed && j + 2 < len do
+                    if line.[j] = '"' && line.[j + 1] = '"' && line.[j + 2] = '"' then
+                        j <- j + 3
+                        closed <- true
+                    else
+                        j <- j + 1
+
+                (if closed then j else len), closed
+
+            let scanBlockComment start initialDepth =
+                let mutable depth = initialDepth
+                let mutable j = start
+
+                while depth > 0 && j < len do
+                    if j + 1 < len && line.[j] = '(' && line.[j + 1] = '*' then
+                        depth <- depth + 1
+                        j <- j + 2
+                    elif j + 1 < len && line.[j] = '*' && line.[j + 1] = ')' then
+                        depth <- depth - 1
+                        j <- j + 2
+                    else
+                        j <- j + 1
+
+                depth, j
+
+            let tryCharLiteral start =
+                if start + 2 < len && line.[start + 1] = '\\' then
+                    if start + 3 < len && line.[start + 3] = '\'' then
+                        Some(start + 4)
+                    elif start + 7 < len && line.[start + 2] = 'u' && line.[start + 7] = '\'' then
+                        Some(start + 8)
+                    else
+                        None
+                elif start + 2 < len && line.[start + 2] = '\'' && line.[start + 1] <> '\'' then
+                    Some(start + 3)
+                else
+                    None
+
+            let scanQuotedIdentifier start =
+                let mutable j = start + 2
+                let mutable closed = false
+
+                while not closed && j + 1 < len do
+                    if line.[j] = '`' && line.[j + 1] = '`' then
+                        j <- j + 2
+                        closed <- true
+                    else
+                        j <- j + 1
+
+                if closed then j else len
+
+            let scanAttribute start =
+                let mutable j = start
+                let mutable closed = false
+
+                while not closed && j < len do
+                    if j + 1 < len && line.[j] = '>' && line.[j + 1] = ']' then
+                        j <- j + 2
+                        closed <- true
+                    elif line.[j] = '"' then
+                        j <- scanString j
+                    elif line.[j] = '\'' then
+                        match tryCharLiteral j with
+                        | Some stop -> j <- stop
+                        | None -> j <- j + 1
+                    elif j + 1 < len && line.[j] = '(' && line.[j + 1] = '*' then
+                        let _, stop = scanBlockComment (j + 2) 1
+                        j <- stop
+                    else
+                        j <- j + 1
+
+                j, closed
 
             while i < len do
-                if i + 1 < len && line.[i] = '/' && line.[i + 1] = '/' then
-                    let commentText = line.Substring(i)
-
-                    tokens.Add(
-                        { Kind = Comment
-                          Text = commentText
-                          StartCol = i
-                          Length = len - i }
-                    )
-
+                if inTripleString then
+                    let stop, closed = scanTripleString i
+                    add MultiLineString i stop
+                    i <- stop
+                    inTripleString <- not closed
+                elif blockDepth > 0 then
+                    let depth, stop = scanBlockComment i blockDepth
+                    add MultiLineComment i stop
+                    i <- stop
+                    blockDepth <- depth
+                elif inAttribute then
+                    let stop, closed = scanAttribute i
+                    add Attribute i stop
+                    i <- stop
+                    inAttribute <- not closed
+                elif i + 1 < len && line.[i] = '/' && line.[i + 1] = '/' then
+                    add Comment i len
                     i <- len
-                elif line.[i] = '"' then
-                    let start = i
-                    i <- i + 1
-
-                    while i < len && line.[i] <> '"' do
-                        if line.[i] = '\\' && i + 1 < len then
-                            i <- i + 2
-                        else
-                            i <- i + 1
-
-                    if i < len && line.[i] = '"' then
+                elif i + 1 < len && line.[i] = '(' && line.[i + 1] = '*' then
+                    let depth, stop = scanBlockComment (i + 2) 1
+                    add MultiLineComment i stop
+                    i <- stop
+                    blockDepth <- depth
+                elif i + 2 < len && line.[i] = '"' && line.[i + 1] = '"' && line.[i + 2] = '"' then
+                    let stop, closed = scanTripleString (i + 3)
+                    add MultiLineString i stop
+                    i <- stop
+                    inTripleString <- not closed
+                elif i + 1 < len && line.[i] = '`' && line.[i + 1] = '`' then
+                    let stop = scanQuotedIdentifier i
+                    add QuotedIdentifier i stop
+                    i <- stop
+                elif i + 1 < len && line.[i] = '[' && line.[i + 1] = '<' then
+                    let stop, closed = scanAttribute (i + 2)
+                    add Attribute i stop
+                    i <- stop
+                    inAttribute <- not closed
+                elif line.[i] = '\'' then
+                    match tryCharLiteral i with
+                    | Some stop ->
+                        add StringLiteral i stop
+                        i <- stop
+                    | None ->
+                        add Punctuation i (i + 1)
                         i <- i + 1
-
-                    let strText = line.Substring(start, i - start)
-
-                    tokens.Add(
-                        { Kind = StringLiteral
-                          Text = strText
-                          StartCol = start
-                          Length = strText.Length }
-                    )
+                elif line.[i] = '"' then
+                    let stop = scanString i
+                    add StringLiteral i stop
+                    i <- stop
                 elif Char.IsWhiteSpace line.[i] then
                     let start = i
 
                     while i < len && Char.IsWhiteSpace line.[i] do
                         i <- i + 1
 
-                    let wsText = line.Substring(start, i - start)
-
-                    tokens.Add(
-                        { Kind = PlainText
-                          Text = wsText
-                          StartCol = start
-                          Length = wsText.Length }
-                    )
+                    add PlainText start i
                 elif Char.IsDigit line.[i] then
                     let start = i
 
                     while i < len && (Char.IsLetterOrDigit line.[i] || line.[i] = '.' || line.[i] = 'f') do
                         i <- i + 1
 
-                    let numText = line.Substring(start, i - start)
-
-                    tokens.Add(
-                        { Kind = NumberLiteral
-                          Text = numText
-                          StartCol = start
-                          Length = numText.Length }
-                    )
+                    add NumberLiteral start i
                 elif Char.IsLetter line.[i] || line.[i] = '_' then
                     let start = i
 
@@ -182,7 +303,26 @@ module FSharpTokenizer =
 
                     i <- i + 1
 
-            tokens.ToArray()
+            tokens.ToArray(),
+            { BlockCommentDepth = blockDepth
+              InTripleString = inTripleString
+              InAttribute = inAttribute }
+
+    let tokenizeDocument (source: string) : FSharpToken[][] =
+        let lines = source.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n')
+        let result = ResizeArray<FSharpToken[]>(lines.Length)
+        let mutable state = initialState
+
+        for line in lines do
+            let tokens, nextState = tokenizeLineWithState state line
+            result.Add tokens
+            state <- nextState
+
+        result.ToArray()
+
+    let tokenizeLine (line: string) : FSharpToken[] =
+        let tokens, _ = tokenizeLineWithState initialState line
+        tokens
 
 type EditorAction =
     | SelectMove of Position
@@ -274,6 +414,10 @@ module CodeEditor =
         | Operator -> Color.rgb 212uy 212uy 212uy
         | Punctuation -> Color.rgb 160uy 160uy 160uy
         | PlainText -> theme.Text.Primary.Color
+        | Attribute -> Color.rgb 216uy 160uy 223uy
+        | MultiLineComment -> Color.rgb 87uy 166uy 74uy
+        | MultiLineString -> Color.rgb 214uy 157uy 133uy
+        | QuotedIdentifier -> Color.rgb 220uy 220uy 170uy
 
     let handleKeyDown
         (key: Key)
@@ -424,6 +568,7 @@ module CodeEditor =
 
     let create (state: CodeEditorState) (onChanged: CodeEditorState -> unit) (props: Prop list) : Element =
         let lines = state.Buffer.Lines
+        let lineTokens = FSharpTokenizer.tokenizeDocument (TextBuffer.toString state.Buffer)
         let theme = ExtendedTheme.Default
         let fontSize = 14f
         let lineH = 22f
@@ -443,7 +588,8 @@ module CodeEditor =
                 )
 
             let lineText = lines.[idx]
-            let tokens = FSharpTokenizer.tokenizeLine lineText
+
+            let tokens = if idx < lineTokens.Length then lineTokens.[idx] else [||]
 
             if tokens.Length = 0 then
                 runs.Add(
