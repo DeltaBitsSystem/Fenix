@@ -3,7 +3,8 @@
     <Compile Include="CmdTests.fs" />
     <Compile Include="KeyboardNavigationTests.fs" />
     <Compile Include="ProgramTests.fs" />
-    <Compile Include="RunWithWindowTests.fs" />
+    <Compile Include="Harness.fs" />
+    <Compile Include="RuntimeTests.fs" />
     <Compile Include="ClipboardTests.fs" />
     <Compile Include="Tests.fs" />
   </ItemGroup>

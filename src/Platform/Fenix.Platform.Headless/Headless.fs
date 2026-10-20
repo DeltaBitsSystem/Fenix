@@ -36,7 +36,18 @@ type HeadlessScheduler(metrics: unit -> WindowMetrics) =
     interface IFrameScheduler with
         member _.FrameRequested = subject.Publish
         member _.RequestFrame() = pending <- true
-        member this.Run() = this.Fire()
+
+        member this.Run() =
+            let mutable frames = 0
+
+            while pending && not stopped do
+                frames <- frames + 1
+
+                if frames > 10000 then
+                    failwith "Headless scheduler exceeded 10000 consecutive frames without becoming idle."
+
+                this.Fire()
+
         member _.Stop() = stopped <- true
 
 type private Clipboard() =
@@ -66,6 +77,7 @@ type HeadlessWindow(id, title, size) =
     let scheduler = HeadlessScheduler(fun () -> metrics)
     let clipboard = Clipboard() :> IClipboard
     let mutable disposed = false
+    let mutable closed = false
 
     member _.SetMetrics value =
         metrics <- value
@@ -75,6 +87,7 @@ type HeadlessWindow(id, title, size) =
     member _.PublishInput value = inputEvents.Trigger value
     member _.PublishWindow value = windowEvents.Trigger value
     member _.Scheduler = scheduler
+    member _.IsClosed = closed
 
     interface IWindow with
         member _.Id = id
@@ -100,7 +113,16 @@ type HeadlessWindow(id, title, size) =
         member _.RequestFrame() = scheduler.RequestFrame()
 
         member _.Close() =
-            windowEvents.Trigger(CloseRequested CancellationToken.None)
+            if not closed then
+                let mutable cancelled = false
+
+                windowEvents.Trigger(
+                    CloseRequested
+                        { Cancel = fun () -> cancelled <- true }
+                )
+
+                if not cancelled then
+                    closed <- true
 
         member _.Dispose() =
             if not disposed then

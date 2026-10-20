@@ -8,6 +8,7 @@ open Fenix.Dsl.Props
 open Fenix.Platform
 open Fenix.Platform.Headless
 open Fenix.Elmish
+open Fenix.Elmish.Tests.Harness
 
 let private clipboard (window: HeadlessWindow) = (window :> IWindow).Clipboard
 
@@ -31,7 +32,7 @@ let tests =
 
           test "copy shortcut writes focused element's OnCopy result to clipboard" {
               use app = new HeadlessApplicationHost()
-              let window = RunWithWindowTests.createWindow app
+              let window = createWindow app
               let copyText () = "clipboard-text"
               let mutable focused = false
 
@@ -51,15 +52,15 @@ let tests =
                   Program.mkProgram (fun () -> (), Cmd.none) (fun (_: unit) model -> model, Cmd.none) view
 
               use presenter =
-                  new RunWithWindowTests.FakePresenter(
+                  new FakePresenter(
                       onEndFrame =
                           fun () ->
-                              window.PublishInput(RunWithWindowTests.keyEvent Tab RunWithWindowTests.noModifiers)
+                              window.PublishInput(keyEvent Tab noModifiers)
 
                               window.PublishInput(
-                                  RunWithWindowTests.keyEvent
+                                  keyEvent
                                       KeyC
-                                      { RunWithWindowTests.noModifiers with
+                                      { noModifiers with
                                           Ctrl = true }
                               )
                   )
@@ -76,7 +77,7 @@ let tests =
 
           test "paste shortcut delivers clipboard text to focused element's OnPaste" {
               use app = new HeadlessApplicationHost()
-              let window = RunWithWindowTests.createWindow app
+              let window = createWindow app
               (clipboard window).SetText("incoming", CancellationToken.None) |> ignore
               let mutable pasted = ""
 
@@ -99,15 +100,15 @@ let tests =
                   Program.mkProgram (fun () -> (), Cmd.none) (fun (_: unit) model -> model, Cmd.none) view
 
               use presenter =
-                  new RunWithWindowTests.FakePresenter(
+                  new FakePresenter(
                       onEndFrame =
                           fun () ->
-                              window.PublishInput(RunWithWindowTests.keyEvent Tab RunWithWindowTests.noModifiers)
+                              window.PublishInput(keyEvent Tab noModifiers)
 
                               window.PublishInput(
-                                  RunWithWindowTests.keyEvent
+                                  keyEvent
                                       KeyV
-                                      { RunWithWindowTests.noModifiers with
+                                      { noModifiers with
                                           Ctrl = true }
                               )
                   )

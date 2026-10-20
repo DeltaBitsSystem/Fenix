@@ -12,5 +12,5 @@ let main argv =
             [ CmdTests.tests
               KeyboardNavigationTests.tests
               ProgramTests.tests
-              RunWithWindowTests.tests
+              RuntimeTests.tests
               ClipboardTests.tests ])

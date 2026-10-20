@@ -1,0 +1,524 @@
+module Fenix.Elmish.Tests.RuntimeTests
+
+open Expecto
+open Fenix.Core
+open Fenix.Dsl
+open Fenix.Dsl.Props
+open Fenix.Platform
+open Fenix.Platform.Headless
+open Fenix.Presentation
+open Fenix.Elmish
+open Fenix.Elmish.Tests.Harness
+
+let private metrics logicalWidth logicalHeight pixelWidth pixelHeight scale =
+    { LogicalSize =
+        { Width = logicalWidth
+          Height = logicalHeight }
+      PixelSize =
+        { Width = pixelWidth
+          Height = pixelHeight }
+      ScaleFactor = scale
+      SafeArea = Edges.Zero }
+
+let tests =
+    testList
+        "Runtime"
+        [ test "initial frame begins and ends exactly once" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              use presenter = new FakePresenter()
+              let mutable viewCalls = 0
+
+              let view (model: int) (_: int -> unit) =
+                  viewCalls <- viewCalls + 1
+                  text "content" []
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal viewCalls 1 "View should be called once initially"
+              Expect.equal presenter.BeginFrameCount 1 "Presenter should begin one frame"
+              Expect.equal presenter.EndFrameCount 1 "Presenter should end one frame"
+          }
+
+          test "scheduler coalesces repeated requests into one frame" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable frames = 0
+
+              use _subscription =
+                  (window :> IWindow)
+                      .Scheduler.FrameRequested.Subscribe(fun _ -> frames <- frames + 1)
+
+              (window :> IWindow).RequestFrame()
+              (window :> IWindow).RequestFrame()
+              (window :> IWindow).Scheduler.Run()
+
+              Expect.equal frames 1 "Two requests should produce one frame"
+              Expect.isFalse window.Scheduler.Pending "Pending state should clear when the frame fires"
+          }
+
+          test "idle scheduler does not fire frames" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable frames = 0
+
+              use _subscription =
+                  (window :> IWindow)
+                      .Scheduler.FrameRequested.Subscribe(fun _ -> frames <- frames + 1)
+
+              (window :> IWindow).Scheduler.Run()
+              Expect.equal frames 0 "No frame without a request"
+          }
+
+          test "model change requests a new frame and rebuilds the view" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable viewCalls = 0
+              let mutable lastModel = 0
+
+              use presenter =
+                  new FakePresenter(onEndFrame = once (fun () -> window.PublishInput(keyEvent KeyA noModifiers)))
+
+              let view (model: int) (_: int -> unit) =
+                  viewCalls <- viewCalls + 1
+                  lastModel <- model
+                  text "content" []
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> Some 1) view program
+
+              Expect.equal lastModel 1 "Model should be updated"
+              Expect.equal viewCalls 2 "View should be recomputed on the second frame"
+              Expect.equal presenter.BeginFrameCount 2 "Model change should request exactly one more frame"
+              Expect.equal presenter.EndFrameCount 2 "Every begun frame should end"
+          }
+
+          test "equal model does not rebuild the view or request frames" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable viewCalls = 0
+
+              use presenter =
+                  new FakePresenter(onEndFrame = once (fun () -> window.PublishInput(keyEvent KeyA noModifiers)))
+
+              let view (model: int) (_: int -> unit) =
+                  viewCalls <- viewCalls + 1
+                  text "content" []
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> Some 1) view program
+
+              Expect.equal viewCalls 1 "Model unchanged, view should not be recomputed"
+              Expect.equal presenter.BeginFrameCount 1 "No extra frame should be requested"
+              Expect.isFalse window.Scheduler.Pending "Scheduler should be idle"
+          }
+
+          test "unmapped input does not dispatch" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable viewCalls = 0
+
+              use presenter =
+                  new FakePresenter(onEndFrame = once (fun () -> window.PublishInput(keyEvent KeyA noModifiers)))
+
+              let view (_: int) (_: int -> unit) =
+                  viewCalls <- viewCalls + 1
+                  text "content" []
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal viewCalls 1 "Unmapped event should not dispatch"
+              Expect.equal presenter.BeginFrameCount 1 "Unmapped event should not request frames"
+          }
+
+          test "multiple synchronous messages coalesce into one pending frame" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable viewCalls = 0
+              let mutable lastModel = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(keyEvent KeyA noModifiers)
+                              window.PublishInput(keyEvent KeyA noModifiers))
+                  )
+
+              let view (model: int) (_: int -> unit) =
+                  viewCalls <- viewCalls + 1
+                  lastModel <- model
+                  text "content" []
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> Some 1) view program
+
+              Expect.equal lastModel 2 "Both messages should be applied"
+              Expect.equal presenter.BeginFrameCount 2 "Two invalidations should coalesce into one frame"
+              Expect.equal viewCalls 2 "View should recompute once for the coalesced frame"
+          }
+
+          test "layout uses logical size while the presenter receives pixel metrics" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+
+              window.SetMetrics(metrics 400f 300f 800 600 2f)
+
+              use presenter = new FakePresenter()
+
+              let view (_: int) (_: int -> unit) =
+                  vstack [ background { Color = Color.Black } ] []
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              let frame = presenter.FrameInfos |> List.head
+              Expect.equal frame.Metrics.PixelSize { Width = 800; Height = 600 } "Presenter gets pixel metrics"
+              Expect.equal frame.Metrics.ScaleFactor 2f "Presenter gets the scale factor"
+
+              let painted =
+                  presenter.Canvas.Rects
+                  |> List.exists (fun rect -> rect.Width = 400f && rect.Height = 300f)
+
+              Expect.isTrue painted "Layout and paint should use logical coordinates"
+
+              Expect.isFalse
+                  (presenter.Canvas.Rects
+                   |> List.exists (fun rect -> rect.Width = 800f && rect.Height = 600f))
+                  "Logical layout must not use pixel size"
+          }
+
+          test "scale change requests a frame and presents the new metrics" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+
+              window.SetMetrics(metrics 400f 300f 400 300 1f)
+
+              use presenter =
+                  new FakePresenter(onEndFrame = once (fun () -> window.SetMetrics(metrics 400f 300f 800 600 2f)))
+
+              let view (_: int) (_: int -> unit) =
+                  vstack [ background { Color = Color.Black } ] []
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal presenter.BeginFrameCount 2 "Metrics change should request a frame"
+
+              let second = presenter.FrameInfos |> List.item 1
+              Expect.equal second.Metrics.ScaleFactor 2f "Second frame presents the new scale"
+
+              Expect.isTrue
+                  (presenter.Canvas.Rects
+                   |> List.forall (fun rect -> rect.Width <= 400f && rect.Height <= 300f))
+                  "Painting stays in logical coordinates after a scale change"
+          }
+
+          test "pointer clicks hit-test with logical coordinates and motion does not click" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable firstClicks = 0
+              let mutable secondClicks = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } None Set.empty)
+
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 25f } (Some Primary) (Set.singleton Primary)
+                              ))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      []
+                      [ text
+                            "first"
+                            [ textStyle TextStyle.Default
+                              key "first"
+                              onClick (fun () -> firstClicks <- firstClicks + 1) ]
+                        text
+                            "second"
+                            [ textStyle TextStyle.Default
+                              key "second"
+                              onClick (fun () -> secondClicks <- secondClicks + 1) ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal firstClicks 0 "Pointer motion must not dispatch clicks"
+              Expect.equal secondClicks 1 "Primary click should hit the second element"
+          }
+
+          test "text, key and composition events are routed distinctly" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable focused = false
+              let mutable textChanges = []
+              let mutable keys = []
+              let mutable compositions = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(keyEvent Tab noModifiers)
+                              window.PublishInput(TextCommitted "x")
+                              window.PublishInput(keyEvent KeyA noModifiers)
+
+                              window.PublishInput(
+                                  CompositionChanged
+                                      { Text = "に"
+                                        SelectionStart = 0
+                                        SelectionLength = 1
+                                        ReplacementStart = 0
+                                        ReplacementLength = 1 }
+                              )
+
+                              window.PublishInput CompositionEnded)
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  text
+                      "editor"
+                      [ key "editor"
+                        onFocus (fun () -> focused <- true)
+                        onKeyDown (fun key _ -> keys <- key :: keys)
+                        onTextChanged (fun value -> textChanges <- value :: textChanges) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              let mapInput (evt: InputEvent) =
+                  match evt with
+                  | CompositionChanged _
+                  | CompositionEnded ->
+                      compositions <- compositions + 1
+
+                      Some 0
+                  | _ -> None
+
+              Render.run window presenter Color.Black ExtendedTheme.Default mapInput view program
+
+              Expect.isTrue focused "Tab should focus the editor"
+              Expect.equal textChanges [ "x" ] "Committed text reaches OnTextChanged"
+              Expect.equal keys [ KeyA; Tab ] "Physical keys reach the focused element's OnKeyDown"
+              Expect.equal compositions 2 "Composition events are delivered raw to the mapper"
+          }
+
+          test "clipboard shortcuts are not synthesized by the runtime" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable focused = false
+              let mutable seenKeys = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(keyEvent Tab noModifiers)
+
+                              window.PublishInput(keyEvent KeyC { noModifiers with Ctrl = true }))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  text "editor" [ key "editor"; onFocus (fun () -> focused <- true) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              let mapInput (evt: InputEvent) =
+                  match evt with
+                  | Key keyEvent -> seenKeys <- keyEvent :: seenKeys
+                  | _ -> ()
+
+                  None
+
+              Render.run window presenter Color.Black ExtendedTheme.Default mapInput view program
+
+              let clipboard = (window :> IWindow).Clipboard
+              let text = clipboard.GetText System.Threading.CancellationToken.None
+
+              Expect.isTrue focused "Tab should focus the editor"
+
+              Expect.equal text.Result None "Platform/runtime must not fabricate clipboard commands from key events"
+
+              Expect.isTrue
+                  (seenKeys
+                   |> List.exists (fun keyEvent -> keyEvent.Key = KeyC && keyEvent.Modifiers.Ctrl))
+                  "The raw Ctrl+C key event reaches the application"
+          }
+
+          test "close requests can be cancelled by application policy" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable requests = 0
+
+              use _subscription =
+                  (window :> IWindow)
+                      .WindowEvents.Subscribe(fun evt ->
+                          match evt with
+                          | CloseRequested request ->
+                              requests <- requests + 1
+                              request.Cancel()
+                          | _ -> ())
+
+              (window :> IWindow).Close()
+
+              Expect.equal requests 1 "Close should publish one request"
+              Expect.isFalse window.IsClosed "Cancelled close must not close the window"
+          }
+
+          test "uncancelled close marks the window closed exactly once" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable requests = 0
+
+              use _subscription =
+                  (window :> IWindow)
+                      .WindowEvents.Subscribe(fun evt ->
+                          match evt with
+                          | CloseRequested _ -> requests <- requests + 1
+                          | _ -> ())
+
+              (window :> IWindow).Close()
+              (window :> IWindow).Close()
+
+              Expect.equal requests 1 "Closed windows ignore further close requests"
+              Expect.isTrue window.IsClosed "Uncancelled close should close the window"
+          }
+
+          test "zero-size frames skip painting and still pair correctly" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+
+              window.SetMetrics(metrics 0f 0f 0 0 1f)
+
+              use presenter =
+                  new FakePresenter(
+                      beginPolicy = fun info -> info.Metrics.PixelSize.Width > 0 && info.Metrics.PixelSize.Height > 0
+                  )
+
+              let view (_: int) (_: int -> unit) = text "content" []
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal presenter.BeginFrameCount 1 "Presenter should be asked to begin"
+              Expect.equal presenter.EndFrameCount 0 "Rejected frames must not end"
+              Expect.equal presenter.Canvas.ClearCalls 0 "Rejected frames must not paint"
+          }
+
+          test "EndFrame runs when painting fails and the error propagates" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let canvas = new FakeCanvas(onClear = fun () -> failwith "paint exploded")
+              use presenter = new FakePresenter(canvas)
+
+              let view (_: int) (_: int -> unit) = text "content" []
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              let failure =
+                  try
+                      Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+                      None
+                  with ex ->
+                      Some ex
+
+              Expect.isSome failure "Frame failure should propagate"
+
+              Expect.isTrue (failure.Value.Message.Contains "paint exploded") "Original error should propagate"
+
+              Expect.equal presenter.EndFrameCount 1 "EndFrame should run exactly once after a failure"
+          }
+
+          test "subscriptions are disposed when the loop ends" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              use presenter = new FakePresenter()
+              let mutable viewCalls = 0
+              let mutable lastModel = 0
+
+              let view (model: int) (_: int -> unit) =
+                  viewCalls <- viewCalls + 1
+                  lastModel <- model
+                  text "content" []
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> Some 1) view program
+
+              window.PublishInput(keyEvent KeyA noModifiers)
+              (window :> IWindow).RequestFrame()
+              (window :> IWindow).Scheduler.Run()
+
+              Expect.equal viewCalls 1 "Input subscription should be disposed"
+              Expect.equal lastModel 0 "Disposed subscriptions must not dispatch"
+              Expect.equal presenter.BeginFrameCount 1 "Frame subscription should be disposed"
+          }
+
+          test "multiple windows render and update independently" {
+              use app = new HeadlessApplicationHost()
+              let windowA = createWindow app
+              let windowB = createWindow app
+              use presenterB = new FakePresenter()
+              let mutable viewCallsA = 0
+              let mutable viewCallsB = 0
+              let mutable modelA = 0
+              let mutable modelB = 0
+
+              let viewA (model: int) (_: int -> unit) =
+                  viewCallsA <- viewCallsA + 1
+                  modelA <- model
+                  text "a" []
+
+              let viewB (model: int) (_: int -> unit) =
+                  viewCallsB <- viewCallsB + 1
+                  modelB <- model
+                  text "b" []
+
+              let programA =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) viewA
+
+              let programB =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) viewB
+
+              use presenterAWithInput =
+                  new FakePresenter(onEndFrame = once (fun () -> windowA.PublishInput(keyEvent KeyA noModifiers)))
+
+              Render.run windowA presenterAWithInput Color.Black ExtendedTheme.Default (fun _ -> Some 1) viewA programA
+
+              Render.run windowB presenterB Color.Black ExtendedTheme.Default (fun _ -> Some 1) viewB programB
+
+              Expect.equal modelA 1 "Window A applies its own input"
+              Expect.equal presenterAWithInput.BeginFrameCount 2 "Window A renders its update"
+              Expect.equal modelB 0 "Window B model is untouched"
+              Expect.equal viewCallsB 1 "Window B renders once"
+              Expect.equal presenterB.BeginFrameCount 1 "Window B has no extra frames"
+          } ]

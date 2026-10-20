@@ -257,10 +257,14 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
 
     let closeRequested () =
         if not closed then
-            use source = new CancellationTokenSource()
-            windowEvents.Trigger(CloseRequested source.Token)
+            let mutable cancelled = false
 
-            if not source.IsCancellationRequested then
+            windowEvents.Trigger(
+                CloseRequested
+                    { Cancel = fun () -> cancelled <- true }
+            )
+
+            if not cancelled then
                 closed <- true
 
     let refreshMetrics () =

@@ -28,11 +28,14 @@ type SurfaceState =
     | SurfaceAvailable
     | SurfaceUnavailable
 
+type CloseRequest =
+    { Cancel: unit -> unit }
+
 type WindowEvent =
     | MetricsChanged of WindowMetrics
     | FocusChanged of bool
     | VisibilityChanged of bool
-    | CloseRequested of cancellation: CancellationToken
+    | CloseRequested of request: CloseRequest
     | SurfaceChanged of SurfaceState
 
 type PointerKind =
