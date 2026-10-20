@@ -56,9 +56,32 @@ let tests =
               Expect.isSome elem.Theme "Theme should be set"
           }
 
-          test "TextInput.create sets Key" {
-              let elem = TextInput.create theme "abc" "" [] ignore
-              Expect.equal elem.Key (Some "textInput.abc") "Key should be textInput.abc"
+          test "TextInput.create sets a placeholder-derived Key" {
+              let elem = TextInput.create theme "abc" "Search" [] ignore
+              Expect.equal elem.Key (Some "textInput.Search") "Key should derive from the placeholder"
+          }
+
+          test "Key is stable when the text changes" {
+              let first = TextInput.create theme "a" "Email" [] ignore
+              let second = TextInput.create theme "ab" "Email" [] ignore
+              let third = TextInput.create theme "" "Email" [] ignore
+
+              Expect.equal first.Key (Some "textInput.Email") "First key should derive from the placeholder"
+
+              Expect.equal second.Key first.Key "Typing must not change the focus key"
+
+              Expect.equal third.Key first.Key "Clearing the text must not change the focus key"
+          }
+
+          test "Key prop overrides the derived default" {
+              let elem = TextInput.create theme "a" "Email" [ key "composer" ] ignore
+              Expect.equal elem.Key (Some "composer") "User keys always win"
+          }
+
+          test "Different placeholders produce different keys" {
+              let first = TextInput.create theme "" "Email" [] ignore
+              let second = TextInput.create theme "" "Password" [] ignore
+              Expect.notEqual first.Key second.Key "Placeholders should disambiguate controls"
           }
 
           test "TextInput.create has OnTextChanged handler" {

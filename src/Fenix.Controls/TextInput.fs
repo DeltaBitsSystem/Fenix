@@ -19,11 +19,17 @@ module TextInput =
         : Element =
         let mutable session = Editing.ofText text
 
+        let defaultKey =
+            if System.String.IsNullOrEmpty placeholder then
+                "textInput"
+            else
+                "textInput." + placeholder
+
         let elem =
             { Element.Default with
                 Kind = TextInput
                 Text = Some text
-                Key = Some("textInput." + text) }
+                Key = Some defaultKey }
 
         let elem = List.fold (fun e p -> p e) elem props
 

@@ -103,15 +103,32 @@
 
 ## ADR-0006 — Control state ownership
 
-- Status: proposed; owned by P2.T3 (informed by P2.T5).
+- Status: accepted (2026-10-20, P2.T3).
 - Context: controls hold ephemeral state (caret, scroll, dropdown open, drag)
   today through internal maps keyed inconsistently; `TextInput` currently keys
   state with its own text, breaking focus.
-- Decision: TBD. Constraints: ephemeral UI state lives in control state keyed
-  stably (user `Key` or stable node path); application data lives in the
-  Elmish model; `Element` does not gain layout fields; controlled and
-  uncontrolled use are both possible and documented.
+- Decision: ephemeral UI state lives in control state keyed stably; application
+  data lives in the Elmish model; `Element` does not gain layout fields;
+  controlled and uncontrolled use are both possible and documented.
 - Consequences: affects every interactive control and the designer.
+
+### State keys (P2.T3)
+
+- A control's state key never contains model data that changes while the user
+  interacts with it. In particular `TextInput` no longer derives its key from
+  the typed text: an explicit `key` prop wins, otherwise the key derives from a
+  stable property (`textInput.<placeholder>`; `textInput` when the placeholder
+  is empty). The runtime focus manager compares keys across frames, so a text
+  dependent key dropped focus on every keystroke.
+- Controls without a built-in stable identity must be given an explicit `key`
+  by the view; two controls that share a placeholder are the same focus target
+  until one of them is keyed.
+- The application owns the text and receives it through the control callback;
+  the control owns caret, selection and horizontal scroll, keeps them in its
+  render-closure session, and mirrors their initial values in `Extra` for
+  tooling and tests. Focus, hover and other ephemeral interaction state are
+  never written into the model.
+
 
 ## ADR-0007 — Dual interface: every IDE operation is a command
 
