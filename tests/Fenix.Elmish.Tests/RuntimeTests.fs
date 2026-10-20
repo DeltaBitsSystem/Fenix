@@ -244,7 +244,9 @@ let tests =
 
                               window.PublishInput(
                                   pointerEvent { X = 5f; Y = 25f } (Some Primary) (Set.singleton Primary)
-                              ))
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 25f } (Some Primary) Set.empty))
                   )
 
               let view (_: int) (_: int -> unit) =
@@ -267,7 +269,7 @@ let tests =
               Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
 
               Expect.equal firstClicks 0 "Pointer motion must not dispatch clicks"
-              Expect.equal secondClicks 1 "Primary click should hit the second element"
+              Expect.equal secondClicks 1 "Press plus release should dispatch exactly one click"
           }
 
           test "text, key and composition events are routed distinctly" {

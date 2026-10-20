@@ -120,36 +120,42 @@ module Render =
                     findElementByKey currentElement k
                     |> Option.iter (fun el -> el.OnKeyDown |> Option.iter (fun f -> f key modifiers)))
             | Pointer pointer when pointer.ChangedButton.IsSome ->
-                let point = pointer.Position
+                let pressed =
+                    match pointer.ChangedButton with
+                    | Some button -> pointer.Buttons.Contains button
+                    | None -> false
 
-                match currentResult with
-                | Some result ->
-                    match HitTest.findTarget currentElement result point with
-                    | Some target ->
-                        Logger.verbose
-                            LogArea.HitTest
-                            (obj ())
-                            (sprintf "Hit: %s" (target.Key |> Option.defaultValue "no-key"))
+                if pressed then
+                    let point = pointer.Position
 
-                        target.OnClick |> Option.iter (fun f -> f ())
-                        let newKey = target.Key
+                    match currentResult with
+                    | Some result ->
+                        match HitTest.findTarget currentElement result point with
+                        | Some target ->
+                            Logger.verbose
+                                LogArea.HitTest
+                                (obj ())
+                                (sprintf "Hit: %s" (target.Key |> Option.defaultValue "no-key"))
 
-                        if newKey <> focusedElementKey then
+                            target.OnClick |> Option.iter (fun f -> f ())
+                            let newKey = target.Key
+
+                            if newKey <> focusedElementKey then
+                                focusedElementKey
+                                |> Option.iter (fun oldKey ->
+                                    findElementByKey currentElement oldKey
+                                    |> Option.iter (fun old -> old.OnBlur |> Option.iter (fun f -> f ())))
+
+                                focusedElementKey <- newKey
+                                target.OnFocus |> Option.iter (fun f -> f ())
+                        | None ->
                             focusedElementKey
                             |> Option.iter (fun oldKey ->
                                 findElementByKey currentElement oldKey
                                 |> Option.iter (fun old -> old.OnBlur |> Option.iter (fun f -> f ())))
 
-                            focusedElementKey <- newKey
-                            target.OnFocus |> Option.iter (fun f -> f ())
-                    | None ->
-                        focusedElementKey
-                        |> Option.iter (fun oldKey ->
-                            findElementByKey currentElement oldKey
-                            |> Option.iter (fun old -> old.OnBlur |> Option.iter (fun f -> f ())))
-
-                        focusedElementKey <- None
-                | None -> ()
+                            focusedElementKey <- None
+                    | None -> ()
             | TextCommitted text ->
                 focusedElementKey
                 |> Option.iter (fun key ->

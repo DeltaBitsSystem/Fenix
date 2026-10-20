@@ -1320,7 +1320,7 @@ module Ide =
                                 Bold = true }
                     ) ]
               text
-                  "SkiaSharp 2D OpenGL | .NET 10"
+                  "Skia raster (SDL3) | .NET 10"
                   [ textStyle (
                         toTextStyle
                             { Theme.dark.Text.Secondary with
