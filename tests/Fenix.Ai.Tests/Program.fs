@@ -7,4 +7,9 @@ let main argv =
     runTestsWithCLIArgs
         []
         argv
-        (Tests.testList "Fenix.Ai" [ ContractsTests.tests; SseTests.tests; OpenAiCompatibleTests.tests ])
+        (Tests.testList
+            "Fenix.Ai"
+            [ ContractsTests.tests
+              SseTests.tests
+              OpenAiCompatibleTests.tests
+              AnthropicTests.tests ])

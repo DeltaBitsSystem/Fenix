@@ -39,7 +39,9 @@ type FakeHttpServer(handler: HttpListenerContext -> unit) =
         }
         |> ignore
 
-    member _.BaseUrl = sprintf "http://127.0.0.1:%d/v1" port
+    member _.RootUrl = sprintf "http://127.0.0.1:%d" port
+
+    member this.BaseUrl = sprintf "%s/v1" this.RootUrl
 
     member _.Stop() =
         if not stopped then

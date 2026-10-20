@@ -7,5 +7,6 @@
     <Compile Include="Provider.fs" />
     <Compile Include="Sse.fs" />
     <Compile Include="OpenAiCompatible.fs" />
+    <Compile Include="Anthropic.fs" />
   </ItemGroup>
 </Project>
