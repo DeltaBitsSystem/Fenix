@@ -11,9 +11,26 @@ open Fenix.Dsl.Props
 [<MemoryDiagnoser>]
 type LayoutBench() =
 
-    let titleText : TextStyle = { FontFamily = "Arial"; Size = 28f; Color = Color.rgb 255uy 255uy 255uy; Bold = true; Italic = false }
-    let countText : TextStyle = { FontFamily = "Arial"; Size = 48f; Color = Color.rgb 255uy 255uy 255uy; Bold = true; Italic = false }
-    let btnText : TextStyle = { FontFamily = "Arial"; Size = 24f; Color = Color.rgb 255uy 255uy 255uy; Bold = true; Italic = false }
+    let titleText: TextStyle =
+        { FontFamily = "Arial"
+          Size = 28f
+          Color = Color.rgb 255uy 255uy 255uy
+          Bold = true
+          Italic = false }
+
+    let countText: TextStyle =
+        { FontFamily = "Arial"
+          Size = 48f
+          Color = Color.rgb 255uy 255uy 255uy
+          Bold = true
+          Italic = false }
+
+    let btnText: TextStyle =
+        { FontFamily = "Arial"
+          Size = 24f
+          Color = Color.rgb 255uy 255uy 255uy
+          Bold = true
+          Italic = false }
 
     let btnFill = { Color = Color.rgb 59uy 130uy 246uy }
     let btnFillNeg = { Color = Color.rgb 220uy 50uy 50uy }
@@ -24,34 +41,28 @@ type LayoutBench() =
           Baseline = ts.Size * 0.8f }
 
     let buildCounterTree () =
-        vstack [ gap 16f; padding 32f; width 400f; height 300f ] [
-            text "Fenix Counter" [
-                textStyle titleText
-                justify Justify.Center
-            ]
-            text "0" [
-                textStyle countText
-                justify Justify.Center
-            ]
-            hstack [ gap 16f; justify Justify.Center ] [
-                button "-" [
-                    textStyle btnText
-                    background btnFillNeg
-                    cornerRadius 8f
-                    width 80f
-                    height 48f
-                    onClick (fun () -> ())
-                ]
-                button "+" [
-                    textStyle btnText
-                    background btnFill
-                    cornerRadius 8f
-                    width 80f
-                    height 48f
-                    onClick (fun () -> ())
-                ]
-            ]
-        ]
+        vstack
+            [ gap 16f; padding 32f; width 400f; height 300f ]
+            [ text "Fenix Counter" [ textStyle titleText; justify Justify.Center ]
+              text "0" [ textStyle countText; justify Justify.Center ]
+              hstack
+                  [ gap 16f; justify Justify.Center ]
+                  [ button
+                        "-"
+                        [ textStyle btnText
+                          background btnFillNeg
+                          cornerRadius 8f
+                          width 80f
+                          height 48f
+                          onClick (fun () -> ()) ]
+                    button
+                        "+"
+                        [ textStyle btnText
+                          background btnFill
+                          cornerRadius 8f
+                          width 80f
+                          height 48f
+                          onClick (fun () -> ()) ] ] ]
 
     let prebuiltElement = buildCounterTree ()
     let prebuiltLayoutNode = ToLayout.toLayoutNode fakeMeasureText prebuiltElement
@@ -59,8 +70,7 @@ type LayoutBench() =
 
     [<Benchmark>]
     [<BenchmarkCategory("DSL")>]
-    member _.BuildTree() =
-        buildCounterTree () |> ignore
+    member _.BuildTree() = buildCounterTree () |> ignore
 
     [<Benchmark>]
     [<BenchmarkCategory("DSL")>]
@@ -110,7 +120,12 @@ and FakeCanvas() =
         member _.DrawRoundedRect(_, _, _, _) = ()
         member _.DrawLine(_, _, _) = ()
         member _.DrawText(_, _, _) = ()
-        member _.MeasureText(_, _) = { Width = 100f; Height = 24f; Baseline = 19f }
+
+        member _.MeasureText(_, _) =
+            { Width = 100f
+              Height = 24f
+              Baseline = 19f }
+
         member _.DrawImage(_, _) = ()
         member _.PushClip(_) = ()
         member _.PopClip() = ()

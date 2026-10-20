@@ -11,5 +11,9 @@ let main _ =
             .WithOptions(ConfigOptions.DisableOptimizationsValidator)
             .AddJob(Job.ShortRun.WithWarmupCount(3).WithIterationCount(5))
 
-    let _ = BenchmarkSwitcher.FromAssembly(typeof<FontBenchmarks.FontBench>.Assembly).RunAll(config)
+    let _ =
+        BenchmarkSwitcher
+            .FromAssembly(typeof<FontBenchmarks.FontBench>.Assembly)
+            .RunAll(config)
+
     0

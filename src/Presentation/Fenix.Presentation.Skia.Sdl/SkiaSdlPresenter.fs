@@ -131,7 +131,13 @@ type SkiaSdlPresenter(window: IWindow) =
             match surface with
             | Some value when windowSurface () <> nativeint 0 ->
                 let canvas = value.Canvas
-                let scale = if info.Metrics.ScaleFactor > 0f then info.Metrics.ScaleFactor else 1f
+
+                let scale =
+                    if info.Metrics.ScaleFactor > 0f then
+                        info.Metrics.ScaleFactor
+                    else
+                        1f
+
                 canvas.ResetMatrix()
                 canvas.Scale scale
                 begun <- true

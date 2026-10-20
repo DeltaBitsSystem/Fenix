@@ -69,7 +69,9 @@ let tests =
               let c3 = elem "c3" [||] |> width (Px 32f) |> height (Px 32f)
               let c4 = elem "c4" [||] |> width Dim.Fill |> height (Px 800f)
               let c5 = elem "c5" [||] |> width (Px 24f) |> height (Px 24f)
-              let container = col 0f [| c1; c2; c3; c4; c5 |] |> width (Px 1280f) |> height (Px 800f)
+
+              let container =
+                  col 0f [| c1; c2; c3; c4; c5 |] |> width (Px 1280f) |> height (Px 800f)
 
               let sw = System.Diagnostics.Stopwatch.StartNew()
               let result = LayoutCompute.compute { Width = 1280f; Height = 800f } container

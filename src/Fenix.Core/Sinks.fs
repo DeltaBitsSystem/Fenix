@@ -14,19 +14,27 @@ type StdErrSink(minLevel: LogLevel, areas: string list) =
             else true
 
         member _.Log(evt) =
-            let areaTag = if String.IsNullOrEmpty(evt.Area) then "" else $"[{evt.Area}] "
+            let areaTag =
+                if String.IsNullOrEmpty(evt.Area) then
+                    ""
+                else
+                    $"[{evt.Area}] "
+
             let srcTag =
                 match evt.Source with
                 | None -> ""
                 | Some s -> $"({s.GetType().Name}) "
+
             let propsTag =
-                if Map.isEmpty evt.Properties then ""
+                if Map.isEmpty evt.Properties then
+                    ""
                 else
                     evt.Properties
                     |> Map.toList
                     |> List.map (fun (k, v) -> $"{k}={v}")
                     |> String.concat " "
                     |> fun s -> $" {s}"
+
             eprintfn "[%O] %s%s%s%s" evt.Level areaTag srcTag evt.Message propsTag
 
 type FileSink(filePath: string, minLevel: LogLevel, areas: string list) =
@@ -43,15 +51,22 @@ type FileSink(filePath: string, minLevel: LogLevel, areas: string list) =
             else true
 
         member _.Log(evt) =
-            let areaTag = if String.IsNullOrEmpty(evt.Area) then "" else $"[{evt.Area}] "
+            let areaTag =
+                if String.IsNullOrEmpty(evt.Area) then
+                    ""
+                else
+                    $"[{evt.Area}] "
+
             let propsTag =
-                if Map.isEmpty evt.Properties then ""
+                if Map.isEmpty evt.Properties then
+                    ""
                 else
                     evt.Properties
                     |> Map.toList
                     |> List.map (fun (k, v) -> $"{k}={v}")
                     |> String.concat " "
                     |> fun s -> $" {s}"
+
             writer.WriteLine($"[{evt.Timestamp:O}] [{evt.Level}] {areaTag}{evt.Message}{propsTag}")
 
     interface IDisposable with
@@ -60,11 +75,15 @@ type FileSink(filePath: string, minLevel: LogLevel, areas: string list) =
 type DelegateSink(filter: LogEvent -> bool, handler: LogEvent -> unit) =
     interface ILogSink with
         member _.IsEnabled(_level, _area) = true
-        member _.Log(evt) = if filter evt then handler evt
+
+        member _.Log(evt) =
+            if filter evt then
+                handler evt
 
 type CompositeSink(sinks: ILogSink list) =
     interface ILogSink with
         member _.IsEnabled(level, area) =
             sinks |> List.exists (fun s -> s.IsEnabled(level, area))
+
         member _.Log(evt) =
             sinks |> List.iter (fun s -> s.Log(evt))

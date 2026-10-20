@@ -10,22 +10,20 @@ type ErrorSeverity =
     | SeverityWarning
     | SeverityInfo
 
-type CompileError = {
-    FileName: string
-    Line: int
-    Column: int
-    EndLine: int
-    EndColumn: int
-    Severity: ErrorSeverity
-    Message: string
-}
+type CompileError =
+    { FileName: string
+      Line: int
+      Column: int
+      EndLine: int
+      EndColumn: int
+      Severity: ErrorSeverity
+      Message: string }
 
-type CompileResult = {
-    Success: bool
-    Errors: CompileError list
-    Warnings: CompileError list
-    OutputAssembly: string option
-}
+type CompileResult =
+    { Success: bool
+      Errors: CompileError list
+      Warnings: CompileError list
+      OutputAssembly: string option }
 
 module FSharpCompiler =
     let private parseOutputLine (line: string) : CompileError option =
@@ -34,6 +32,7 @@ module FSharpCompiler =
                 if line.Contains("error FS") then SeverityError
                 elif line.Contains("warning FS") then SeverityWarning
                 else SeverityInfo
+
             Some
                 { FileName = ""
                   Line = 0
@@ -117,8 +116,7 @@ module FSharpCompiler =
 
             if result.Success then
                 try
-                    let fsprojPath =
-                        Directory.GetFiles(project.RootPath, "*.fsproj") |> Array.tryHead
+                    let fsprojPath = Directory.GetFiles(project.RootPath, "*.fsproj") |> Array.tryHead
 
                     match fsprojPath with
                     | None -> return Result.Error "No .fsproj found"
@@ -144,12 +142,11 @@ module FSharpCompiler =
                         else
                             proc.Kill() |> ignore
                             return Result.Error "Process timed out"
-                with ex -> return Result.Error ex.Message
+                with ex ->
+                    return Result.Error ex.Message
             else
                 let errorSummary =
-                    result.Errors
-                    |> List.map (fun e -> e.Message)
-                    |> String.concat "\n"
+                    result.Errors |> List.map (fun e -> e.Message) |> String.concat "\n"
 
                 return Result.Error errorSummary
         }

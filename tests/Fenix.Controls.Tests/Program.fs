@@ -4,25 +4,27 @@ open Expecto
 
 [<EntryPoint>]
 let main argv =
-    runTestsWithCLIArgs [] argv
-        (Tests.testList "Fenix.Controls" [
-            CheckboxTests.tests
-            ComboBoxTests.tests
-            RadioButtonTests.tests
-            SliderTests.tests
-            TextInputTests.tests
-            EditingTests.tests
-            TreeViewTests.tests
-            ListViewTests.tests
-            DataGridTests.tests
-            MenuTests.tests
-            TabControlTests.tests
-            DialogTests.tests
-            ScrollContainerTests.tests
-            SplitterTests.tests
-            DocumentTabsTests.tests
-            OutputPanelTests.tests
-            ToolBarTests.tests
-            CodeEditorTests.tests
-            SearchPanelTests.tests
-        ])
+    runTestsWithCLIArgs
+        []
+        argv
+        (Tests.testList
+            "Fenix.Controls"
+            [ CheckboxTests.tests
+              ComboBoxTests.tests
+              RadioButtonTests.tests
+              SliderTests.tests
+              TextInputTests.tests
+              EditingTests.tests
+              TreeViewTests.tests
+              ListViewTests.tests
+              DataGridTests.tests
+              MenuTests.tests
+              TabControlTests.tests
+              DialogTests.tests
+              ScrollContainerTests.tests
+              SplitterTests.tests
+              DocumentTabsTests.tests
+              OutputPanelTests.tests
+              ToolBarTests.tests
+              CodeEditorTests.tests
+              SearchPanelTests.tests ])

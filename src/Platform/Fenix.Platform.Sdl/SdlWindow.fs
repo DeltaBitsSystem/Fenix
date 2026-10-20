@@ -251,10 +251,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
         if not closed then
             let mutable cancelled = false
 
-            windowEvents.Trigger(
-                CloseRequested
-                    { Cancel = fun () -> cancelled <- true }
-            )
+            windowEvents.Trigger(CloseRequested { Cancel = fun () -> cancelled <- true })
 
             if not cancelled then
                 closed <- true

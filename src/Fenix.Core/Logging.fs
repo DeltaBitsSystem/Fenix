@@ -22,14 +22,13 @@ module LogArea =
     let Dsl = "Dsl"
     let Cache = "Cache"
 
-type LogEvent = {
-    Level: LogLevel
-    Area: string
-    Source: obj option
-    Message: string
-    Timestamp: DateTime
-    Properties: Map<string, obj>
-}
+type LogEvent =
+    { Level: LogLevel
+      Area: string
+      Source: obj option
+      Message: string
+      Timestamp: DateTime
+      Properties: Map<string, obj> }
 
 type ILogSink =
     abstract member IsEnabled: LogLevel * string -> bool
@@ -51,22 +50,32 @@ module Logger =
         match sink with
         | Some s ->
             if s.IsEnabled(level, area) then
-                s.Log {
-                    Level = level
-                    Area = area
-                    Source = source
-                    Message = message
-                    Timestamp = DateTime.UtcNow
-                    Properties = props
-                }
+                s.Log
+                    { Level = level
+                      Area = area
+                      Source = source
+                      Message = message
+                      Timestamp = DateTime.UtcNow
+                      Properties = props }
         | None -> ()
 
     let logf (level: LogLevel) (area: string) (source: obj) (format: string) =
         log level area (Some source) format Map.empty
 
-    let verbose area source msg = log LogLevel.Verbose area (Some source) msg Map.empty
-    let debug area source msg = log LogLevel.Debug area (Some source) msg Map.empty
-    let info area source msg = log LogLevel.Information area (Some source) msg Map.empty
-    let warn area source msg = log LogLevel.Warning area (Some source) msg Map.empty
-    let error area source msg = log LogLevel.Error area (Some source) msg Map.empty
-    let fatal area source msg = log LogLevel.Fatal area (Some source) msg Map.empty
+    let verbose area source msg =
+        log LogLevel.Verbose area (Some source) msg Map.empty
+
+    let debug area source msg =
+        log LogLevel.Debug area (Some source) msg Map.empty
+
+    let info area source msg =
+        log LogLevel.Information area (Some source) msg Map.empty
+
+    let warn area source msg =
+        log LogLevel.Warning area (Some source) msg Map.empty
+
+    let error area source msg =
+        log LogLevel.Error area (Some source) msg Map.empty
+
+    let fatal area source msg =
+        log LogLevel.Fatal area (Some source) msg Map.empty

@@ -4,9 +4,7 @@ open System
 open System.Threading
 open Fenix.Core
 
-type PixelSize =
-    { Width: int
-      Height: int }
+type PixelSize = { Width: int; Height: int }
 
 type WindowMetrics =
     { LogicalSize: Size
@@ -28,8 +26,7 @@ type SurfaceState =
     | SurfaceAvailable
     | SurfaceUnavailable
 
-type CloseRequest =
-    { Cancel: unit -> unit }
+type CloseRequest = { Cancel: unit -> unit }
 
 type WindowEvent =
     | MetricsChanged of WindowMetrics

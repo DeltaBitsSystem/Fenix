@@ -19,4 +19,6 @@ type ICanvas =
     abstract member DrawRectGradient: Rect * LinearGradient * StrokeStyle option -> unit
     abstract member DrawRoundedRectGradient: Rect * radius: float32 * LinearGradient * StrokeStyle option -> unit
     abstract member DrawRectShadow: Rect * Shadow * FillStyle option * StrokeStyle option -> unit
-    abstract member DrawRoundedRectShadow: Rect * radius: float32 * Shadow * FillStyle option * StrokeStyle option -> unit
+
+    abstract member DrawRoundedRectShadow:
+        Rect * radius: float32 * Shadow * FillStyle option * StrokeStyle option -> unit

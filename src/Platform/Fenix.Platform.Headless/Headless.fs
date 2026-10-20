@@ -148,10 +148,7 @@ type HeadlessWindow(id, title, size) =
             if not closed then
                 let mutable cancelled = false
 
-                windowEvents.Trigger(
-                    CloseRequested
-                        { Cancel = fun () -> cancelled <- true }
-                )
+                windowEvents.Trigger(CloseRequested { Cancel = fun () -> cancelled <- true })
 
                 if not cancelled then
                     closed <- true
