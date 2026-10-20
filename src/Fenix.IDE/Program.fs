@@ -171,7 +171,7 @@ module Ide =
                 Documents = documents
                 Project = project }
 
-    let private findMatches query caseSensitive editorState =
+    let private findMatches query caseSensitive (editorState: CodeEditorState) =
         if System.String.IsNullOrEmpty query then
             []
         else
