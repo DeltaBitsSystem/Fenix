@@ -7,18 +7,20 @@ All test projects are Expecto console applications. Run them with
 `dotnet run`; `dotnet test` does not discover these tests and silently passes
 with zero tests.
 
-## Current coverage (2026-10-17)
+## Current coverage (2026-10-20)
 
 | Project | Tests | Status |
 |---|---:|---|
 | `Fenix.Core.Tests` | 27 | Passing |
-| `Fenix.Layout.Tests` | 131 | Passing |
-| `Fenix.Dsl.Tests` | 19 | Passing |
-| `Fenix.Elmish.Tests` | 24 (reported) | Blocked: project does not restore (`NU1010`); fixed by P0.T4 |
-| `Fenix.Controls.Tests` | 128 | Passing |
+| `Fenix.Layout.Tests` | 137 | Passing |
+| `Fenix.Dsl.Tests` | 22 | Passing |
+| `Fenix.Elmish.Tests` | 57 | Passing; runtime, focus, input routing and clipboard routing |
+| `Fenix.Controls.Tests` | 161 | Passing; editing model and F# tokenizer included |
 | `Fenix.Designer.Tests` | 15 | Passing |
-| `Fenix.IDE.Tests` | 23 | Passing; include real compilation of an exported project |
-| **Executable total** | **343** | All green |
+| `Fenix.IDE.Tests` | 23 | Passing; includes real compilation of an exported project |
+| `Fenix.Platform.Tests` | 29 | Passing; SDL input mapping and services |
+| `Fenix.Ai.Tests` | 34 | Passing; OpenAI-compatible and Anthropic providers against a fake server |
+| **Executable total** | **505** | All green |
 
 ## Required commands
 
@@ -33,6 +35,8 @@ dotnet run --project tests/Fenix.Elmish.Tests
 dotnet run --project tests/Fenix.Controls.Tests
 dotnet run --project tests/Fenix.Designer.Tests
 dotnet run --project tests/Fenix.IDE.Tests
+dotnet run --project tests/Fenix.Platform.Tests
+dotnet run --project tests/Fenix.Ai.Tests
 ```
 
 Filter with Expecto arguments:

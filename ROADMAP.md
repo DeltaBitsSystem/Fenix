@@ -1,6 +1,6 @@
 # Fenix Roadmap
 
-> Status: authoritative implementation plan. Last updated: 2026-10-17.
+> Status: authoritative implementation plan. Last updated: 2026-10-20.
 > Baseline: [roadmap/audit-2026-10-17.md](roadmap/audit-2026-10-17.md).
 > Product intent: [roadmap/vision.md](roadmap/vision.md).
 
@@ -42,9 +42,9 @@ integrated, not reinvented. See [roadmap/vision.md](roadmap/vision.md).
 
 | Phase | Goal | Depends on | Status |
 |---|---|---|---|
-| [P0 Build health](roadmap/plan/00-build-health.md) | Root solution green, v1 backend deleted, samples/tests on v2, repo hygiene, CI honest | — | planned |
-| [P1 Platform runtime](roadmap/plan/01-platform-runtime.md) | Real SDL3 backend, real Skia presentation, invalidation runtime, headless contract tests | P0 | planned |
-| [P2 Interaction and controls](roadmap/plan/02-interaction-controls.md) | Complete input routing, focus model, text editing, interactive controls, text layout | P1 | planned |
+| [P0 Build health](roadmap/plan/00-build-health.md) | Root solution green, v1 backend deleted, samples/tests on v2, repo hygiene, CI honest | — | done |
+| [P1 Platform runtime](roadmap/plan/01-platform-runtime.md) | Real SDL3 backend, real Skia presentation, invalidation runtime, headless contract tests | P0 | done |
+| [P2 Interaction and controls](roadmap/plan/02-interaction-controls.md) | Complete input routing, focus model, text editing, interactive controls, text layout | P1 | in-progress |
 | [P3 Designer](roadmap/plan/03-designer.md) | Drag/drop, resize, multi-select, guides, typed inspector, full control catalog | P2 | planned |
 | [P4 Studio](roadmap/plan/04-studio.md) | Commands interface, real project system, build/run with diagnostics, editor-grade editing, IntelliSense | P2 | planned |
 | [P5 AI layer](roadmap/plan/05-ai-layer.md) | BYOK providers, ChatGPT plan usage (Sign in with ChatGPT), external subscription-backed agent CLIs, agent runtime over validated commands, reviewable edits, headless agent mode | P4 (fast slices may start after P0) | planned |
@@ -67,7 +67,7 @@ Parallelism rules:
 
 | Milestone | Exit condition |
 |---|---|
-| M0 Green build | `dotnet build Fenix.slnx` succeeds; all 7 test suites run green; CI honest; baseline committed to a fresh git repository |
+| M0 Green build | `dotnet build Fenix.slnx` succeeds; all 9 test suites run green; CI honest; baseline committed to a fresh git repository |
 | M1 Framework v0.2 | `Sample.Counter` renders interactively on SDL/Skia with real input, invalidation-driven frames and no Silk in the tree |
 | M2 Interactive UI | Controls listed in P2 respond correctly (drag, dropdown, caret, selection, scroll); text wraps; runtime contract tests pass |
 | M3 Designer usable | A design can be composed, moved, resized, multi-selected, undone and exported entirely through validated operations; no unexportable control is reachable |

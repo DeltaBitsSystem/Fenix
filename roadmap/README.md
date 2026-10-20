@@ -1,6 +1,6 @@
 # Fenix Roadmap Index
 
-> Last updated: 2026-10-17. Master plan: [ROADMAP.md](../ROADMAP.md).
+> Last updated: 2026-10-20. Master plan: [ROADMAP.md](../ROADMAP.md).
 
 Fenix is a native desktop toolkit and integrated environment for F#, designed
 for humans and AI agents as equal first-class users. The plan is organized as
@@ -18,9 +18,9 @@ master roadmap plus task-level phase documents.
 
 | Phase | Goal | Status |
 |---|---|---|
-| [plan/00-build-health.md](plan/00-build-health.md) | Root solution green, Silk deleted, samples/tests on v2, git baseline, CI honest | planned |
-| [plan/01-platform-runtime.md](plan/01-platform-runtime.md) | Real SDL3 backend and Skia presentation, invalidation runtime, contract tests | planned |
-| [plan/02-interaction-controls.md](plan/02-interaction-controls.md) | Input routing, focus, text editing, text layout, interactive controls | planned |
+| [plan/00-build-health.md](plan/00-build-health.md) | Root solution green, Silk deleted, samples/tests on v2, git baseline, CI honest | done |
+| [plan/01-platform-runtime.md](plan/01-platform-runtime.md) | Real SDL3 backend and Skia presentation, invalidation runtime, contract tests | done |
+| [plan/02-interaction-controls.md](plan/02-interaction-controls.md) | Input routing, focus, text editing, text layout, interactive controls | in-progress |
 | [plan/03-designer.md](plan/03-designer.md) | Drag/drop, resize, multi-select, guides, catalog, full export coverage | planned |
 | [plan/04-studio.md](plan/04-studio.md) | Commands, projects, build/run, FCS diagnostics, editor features | planned |
 | [plan/05-ai-layer.md](plan/05-ai-layer.md) | BYOK providers, agent runtime, diffs, headless agent, dogfooding | planned |

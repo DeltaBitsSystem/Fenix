@@ -1,6 +1,6 @@
 # P1 — Platform Runtime
 
-> Status: planned. Depends on: P0. Normative checklist:
+> Status: done. Depends on: P0. Normative checklist:
 > [platform-v2-migration.md](../integration/platform-v2-migration.md).
 > Architecture: [architecture.md](../architecture.md).
 

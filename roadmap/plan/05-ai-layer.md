@@ -1,6 +1,6 @@
 # P5 — AI Layer
 
-> Status: planned. Depends on: P4 for command/tool plumbing (provider core may
+> Status: in-progress. Depends on: P4 for command/tool plumbing (provider core may
 > start after P0). This is the OpenChamber replacement: an agent that operates
 > the same project through the same commands as the human, inside Fenix Studio.
 >
