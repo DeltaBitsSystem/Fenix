@@ -180,4 +180,43 @@ module internal SdlNative =
     extern bool SDL_GetWindowSafeArea(nativeint window, SdlRect& rect)
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_HasClipboardText()
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern nativeint SDL_GetClipboardText()
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_SetClipboardText(string text)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern nativeint SDL_CreateSystemCursor(int id)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_SetCursor(nativeint cursor)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_DestroyCursor(nativeint cursor)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_ShowCursor()
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_HideCursor()
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_StartTextInput(nativeint window)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_StopTextInput(nativeint window)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_free(nativeint memory)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern void SDL_Quit()

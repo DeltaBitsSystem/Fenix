@@ -10,16 +10,6 @@ open System.Threading.Tasks
 open Fenix.Core
 open Fenix.Platform
 
-type private SdlClipboard() =
-    let mutable value = None
-
-    interface IClipboard with
-        member _.GetText _ = ValueTask<string option>(value)
-
-        member _.SetText(text, _) =
-            value <- Some text
-            ValueTask()
-
 type internal SdlDispatcher(wake: unit -> unit) =
     let queue = ConcurrentQueue<unit -> unit>()
     let loopThreadId = Thread.CurrentThread.ManagedThreadId
@@ -180,6 +170,8 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
 
     let dispatcher = SdlDispatcher(loop.Wake)
     let clipboard = SdlClipboard() :> IClipboard
+    let cursorService = SdlCursorService()
+    let textInputService = SdlTextInputService(nativeWindow) :> ITextInputService
     let frameEvents = new Event<int64 * TimeSpan>()
     let appEvents = new Event<ApplicationEvent>()
     let windowEvents = new Event<WindowEvent>()
@@ -524,6 +516,8 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
         member _.WindowEvents = windowEvents.Publish
         member _.InputEvents = inputEvents.Publish
         member _.Clipboard = clipboard
+        member _.Cursor = cursorService :> ICursorService
+        member _.TextInput = textInputService
         member _.Dispatcher = dispatcher :> IDispatcher
         member _.Scheduler = scheduler
 
@@ -542,6 +536,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
             if not disposed then
                 disposed <- true
                 closed <- true
+                cursorService.Dispose()
                 loop.Unregister windowId
 
                 if nativeWindow <> nativeint 0 then

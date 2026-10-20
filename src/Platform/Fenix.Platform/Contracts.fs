@@ -82,6 +82,22 @@ type InputEvent =
     | CompositionChanged of TextComposition
     | CompositionEnded
 
+type ITextInputService =
+    abstract member Start: string -> unit
+    abstract member Update: TextComposition -> unit
+    abstract member Stop: unit -> unit
+
+type Cursor =
+    | Default
+    | Text
+    | Hand
+    | ResizeHorizontal
+    | ResizeVertical
+    | Hidden
+
+type ICursorService =
+    abstract member SetCursor: Cursor -> unit
+
 type IDispatcher =
     abstract member CheckAccess: unit -> bool
     abstract member Post: (unit -> unit) -> unit
@@ -101,6 +117,8 @@ and IWindow =
     abstract member WindowEvents: IObservable<WindowEvent>
     abstract member InputEvents: IObservable<InputEvent>
     abstract member Clipboard: IClipboard
+    abstract member Cursor: ICursorService
+    abstract member TextInput: ITextInputService
     abstract member Dispatcher: IDispatcher
     abstract member Scheduler: IFrameScheduler
     abstract member Show: unit -> unit
@@ -115,19 +133,3 @@ and IApplicationHost =
     abstract member CreateWindow: string * Size -> IWindow
     abstract member Run: unit -> unit
     abstract member Shutdown: unit -> unit
-
-type ITextInputService =
-    abstract member Start: string -> unit
-    abstract member Update: TextComposition -> unit
-    abstract member Stop: unit -> unit
-
-type Cursor =
-    | Default
-    | Text
-    | Hand
-    | ResizeHorizontal
-    | ResizeVertical
-    | Hidden
-
-type ICursorService =
-    abstract member SetCursor: Cursor -> unit

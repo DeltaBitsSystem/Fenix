@@ -60,6 +60,32 @@ type private Clipboard() =
             value <- Some text
             ValueTask()
 
+type HeadlessCursorService() =
+    let mutable cursor = Cursor.Default
+
+    member _.Cursor = cursor
+
+    interface ICursorService with
+        member _.SetCursor value = cursor <- value
+
+type HeadlessTextInputService() =
+    let mutable started = false
+    let mutable startHint: string option = None
+    let mutable updates: TextComposition list = []
+
+    member _.IsStarted = started
+    member _.StartHint = startHint
+    member _.Updates = updates |> List.rev
+
+    interface ITextInputService with
+        member _.Start hint =
+            started <- true
+            startHint <- Some hint
+
+        member _.Update composition = updates <- composition :: updates
+
+        member _.Stop() = started <- false
+
 type HeadlessWindow(id, title, size) =
     let dispatcher = HeadlessDispatcher()
 
@@ -76,6 +102,8 @@ type HeadlessWindow(id, title, size) =
     let inputEvents = new Event<InputEvent>()
     let scheduler = HeadlessScheduler(fun () -> metrics)
     let clipboard = Clipboard() :> IClipboard
+    let cursorService = HeadlessCursorService()
+    let textInputService = HeadlessTextInputService()
     let mutable disposed = false
     let mutable closed = false
 
@@ -88,6 +116,8 @@ type HeadlessWindow(id, title, size) =
     member _.PublishWindow value = windowEvents.Trigger value
     member _.Scheduler = scheduler
     member _.IsClosed = closed
+    member _.CursorService = cursorService
+    member _.TextInputService = textInputService
 
     interface IWindow with
         member _.Id = id
@@ -101,6 +131,8 @@ type HeadlessWindow(id, title, size) =
         member _.WindowEvents = windowEvents.Publish
         member _.InputEvents = inputEvents.Publish
         member _.Clipboard = clipboard
+        member _.Cursor = cursorService :> ICursorService
+        member _.TextInput = textInputService :> ITextInputService
         member _.Dispatcher = dispatcher
         member _.Scheduler = scheduler
 

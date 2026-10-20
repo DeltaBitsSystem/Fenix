@@ -259,6 +259,15 @@ module internal SdlInput =
     let penPressure (axis: int) (value: float32) : float32 option =
         if axis = penAxisPressure then Some value else None
 
+    let mapCursor (cursor: Cursor) : int option =
+        match cursor with
+        | Default -> Some 0
+        | Text -> Some 1
+        | Hand -> Some 11
+        | ResizeHorizontal -> Some 7
+        | ResizeVertical -> Some 8
+        | Hidden -> None
+
     let penPointer
         (penId: int64)
         (x: float32)
