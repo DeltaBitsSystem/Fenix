@@ -858,6 +858,42 @@ let tests =
               Expect.equal clicks 1 "Press still dispatches the click"
           }
 
+          test "delivered pointer events request a repaint" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 50f; Y = 50f } None (Set.singleton Primary)))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  text
+                      "drag"
+                      [ textStyle TextStyle.Default
+                        key "drag-repaint"
+                        width 100f
+                        height 40f
+                        onPointerDown (fun _ -> ())
+                        onPointerMove (fun _ -> ()) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal
+                  presenter.BeginFrameCount
+                  2
+                  "Press and move coalesce into one extra frame so internal control state is painted"
+          }
+
           test "pointer hover applies the cursor declared by the deepest element" {
               use app = new HeadlessApplicationHost()
               let window = createWindow app

@@ -152,31 +152,46 @@ module Render =
         let routePointerPress (pointer: PointerEvent) =
             let chain = pointerChain pointer.Position
 
-            match chain |> List.tryFind (fun element -> element.OnPointerDown.IsSome) with
-            | Some target ->
-                capturedPointer <- target.Key
-                target.OnPointerDown |> Option.iter (fun handler -> handler pointer.Position)
-            | None -> capturedPointer <- None
+            let pointerHandled =
+                match chain |> List.tryFind (fun element -> element.OnPointerDown.IsSome) with
+                | Some target ->
+                    capturedPointer <- target.Key
+                    target.OnPointerDown |> Option.iter (fun handler -> handler pointer.Position)
+                    true
+                | None ->
+                    capturedPointer <- None
+                    false
 
-            match chain |> List.tryFind (fun element -> element.OnClick.IsSome) with
-            | Some target ->
-                Logger.verbose LogArea.HitTest (obj ()) (sprintf "Hit: %s" (target.Key |> Option.defaultValue "no-key"))
+            let clickHandled =
+                match chain |> List.tryFind (fun element -> element.OnClick.IsSome) with
+                | Some target ->
+                    Logger.verbose
+                        LogArea.HitTest
+                        (obj ())
+                        (sprintf "Hit: %s" (target.Key |> Option.defaultValue "no-key"))
 
-                match pointer.ChangedButton with
-                | Some Primary -> target.OnClick |> Option.iter (fun handler -> handler ())
-                | _ -> ()
+                    match pointer.ChangedButton with
+                    | Some Primary -> target.OnClick |> Option.iter (fun handler -> handler ())
+                    | _ -> ()
 
-                focusTarget target
-            | None -> clearFocus ()
+                    focusTarget target
+                    true
+                | None ->
+                    clearFocus ()
+                    false
+
+            pointerHandled || clickHandled
 
         let routePointerRelease (pointer: PointerEvent) =
-            capturedPointer
-            |> Option.iter (fun key ->
-                findElementByKey currentElement key
-                |> Option.iter (fun element ->
-                    element.OnPointerUp |> Option.iter (fun handler -> handler pointer.Position)))
+            let handled =
+                match capturedPointer |> Option.bind (fun key -> findElementByKey currentElement key) with
+                | Some element ->
+                    element.OnPointerUp |> Option.iter (fun handler -> handler pointer.Position)
+                    element.OnPointerUp.IsSome
+                | None -> false
 
             capturedPointer <- None
+            handled
 
         let mutable hoveredTarget: (string option * Element) option = None
         let mutable hoveredCursor: Cursor option = None
@@ -216,18 +231,25 @@ module Render =
                     | Some(:? Cursor as value) -> Some value
                     | _ -> None)
 
-            if cursor <> hoveredCursor then
+            let cursorChanged = cursor <> hoveredCursor
+
+            if cursorChanged then
                 hoveredCursor <- cursor
                 window.Cursor.SetCursor(cursor |> Option.defaultValue Cursor.Default)
 
-        let routePointerMove (pointer: PointerEvent) =
-            updateHover pointer.Position
+            changed || cursorChanged
 
-            capturedPointer
-            |> Option.iter (fun key ->
-                findElementByKey currentElement key
-                |> Option.iter (fun element ->
-                    element.OnPointerMove |> Option.iter (fun handler -> handler pointer.Position)))
+        let routePointerMove (pointer: PointerEvent) =
+            let hoverChanged = updateHover pointer.Position
+
+            let moveHandled =
+                match capturedPointer |> Option.bind (fun key -> findElementByKey currentElement key) with
+                | Some element ->
+                    element.OnPointerMove |> Option.iter (fun handler -> handler pointer.Position)
+                    element.OnPointerMove.IsSome
+                | None -> false
+
+            hoverChanged || moveHandled
 
         let scrollAt (pointer: PointerEvent) =
             let delta =
@@ -240,12 +262,16 @@ module Render =
             | Some result ->
                 HitTest.findChain currentElement result pointer.Position
                 |> List.tryFind (fun element -> element.OnScroll.IsSome)
-                |> Option.iter (fun element -> element.OnScroll |> Option.iter (fun f -> f delta))
-            | None -> ()
+                |> Option.map (fun element ->
+                    element.OnScroll |> Option.iter (fun f -> f delta)
+                    true)
+                |> Option.defaultValue false
+            | None -> false
 
         let handleEvent (evt: InputEvent) =
             Logger.verbose LogArea.Input (obj ()) (sprintf "Input: %A" (evt.GetType().Name))
             let mutable consumed = false
+            let mutable repaint = false
 
             match evt with
             | Key keyEvent ->
@@ -257,14 +283,17 @@ module Render =
                     | Some element, KeyC when element.OnCopy.IsSome ->
                         element.OnCopy |> Option.iter (fun f -> writeClipboard (f ()))
                         consumed <- true
+                        repaint <- true
                     | Some element, KeyX when element.OnCut.IsSome ->
                         element.OnCut |> Option.iter (fun f -> writeClipboard (f ()))
                         consumed <- true
+                        repaint <- true
                     | Some element, KeyV when element.OnPaste.IsSome ->
                         element.Key
                         |> Option.iter (fun focusedKey ->
                             pasteFromClipboard focusedKey
-                            consumed <- true)
+                            consumed <- true
+                            repaint <- true)
                     | _ -> ()
 
                 if not consumed then
@@ -288,37 +317,56 @@ module Render =
                     | Enter
                     | Space ->
                         focusedElement ()
-                        |> Option.iter (fun element -> element.OnClick |> Option.iter (fun f -> f ()))
+                        |> Option.iter (fun element ->
+                            element.OnClick |> Option.iter (fun f -> f ())
+                            repaint <- element.OnClick.IsSome)
                     | _ -> ()
 
-                    focusedElement ()
-                    |> Option.iter (fun element -> element.OnKeyDown |> Option.iter (fun f -> f key modifiers))
-            | Pointer pointer when pointer.WheelDelta.X <> 0f || pointer.WheelDelta.Y <> 0f -> scrollAt pointer
+                    match focusedElement () with
+                    | Some element ->
+                        element.OnKeyDown |> Option.iter (fun f -> f key modifiers)
+                        repaint <- repaint || element.OnKeyDown.IsSome
+                    | None -> ()
+            | Pointer pointer when pointer.WheelDelta.X <> 0f || pointer.WheelDelta.Y <> 0f ->
+                repaint <- scrollAt pointer
             | Pointer pointer when pointer.ChangedButton.IsSome ->
                 let pressed =
                     match pointer.ChangedButton with
                     | Some button -> pointer.Buttons.Contains button
                     | None -> false
 
-                if pressed then
-                    routePointerPress pointer
-                else
-                    routePointerRelease pointer
-            | Pointer pointer -> routePointerMove pointer
+                repaint <-
+                    if pressed then
+                        routePointerPress pointer
+                    else
+                        routePointerRelease pointer
+            | Pointer pointer -> repaint <- routePointerMove pointer
             | TextCommitted text ->
-                focusedElement ()
-                |> Option.iter (fun element -> element.OnTextChanged |> Option.iter (fun f -> f text))
+                match focusedElement () with
+                | Some element ->
+                    element.OnTextChanged |> Option.iter (fun f -> f text)
+                    repaint <- element.OnTextChanged.IsSome
+                | None -> ()
             | CompositionChanged composition ->
-                focusedElement ()
-                |> Option.iter (fun element -> element.OnCompositionChanged |> Option.iter (fun f -> f composition))
+                match focusedElement () with
+                | Some element ->
+                    element.OnCompositionChanged |> Option.iter (fun f -> f composition)
+                    repaint <- element.OnCompositionChanged.IsSome
+                | None -> ()
             | CompositionEnded ->
-                focusedElement ()
-                |> Option.iter (fun element -> element.OnCompositionEnded |> Option.iter (fun f -> f ()))
+                match focusedElement () with
+                | Some element ->
+                    element.OnCompositionEnded |> Option.iter (fun f -> f ())
+                    repaint <- element.OnCompositionEnded.IsSome
+                | None -> ()
 
             if not consumed then
                 match mapInputToMsg evt with
                 | Some msg -> dispatch msg
                 | None -> ()
+
+            if repaint then
+                window.RequestFrame()
 
         if window.Dispatcher.CheckAccess() then
             initialize ()
