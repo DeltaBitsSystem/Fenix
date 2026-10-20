@@ -6,9 +6,143 @@ open Fenix.Render
 open Fenix.Layout
 open Fenix.Dsl
 open Fenix.Dsl.Props
+open Fenix.Platform
 open Fenix.Controls
 
 let theme = ExtendedTheme.Default
+
+type private CanvasCall =
+    | DrawnText of string * Point * TextStyle
+    | DrawnLine of Point * Point * StrokeStyle
+    | DrawnRect of Rect * FillStyle option * StrokeStyle option
+    | Clipped of Rect
+
+type private RecordingCanvas() =
+    let calls = ResizeArray<CanvasCall>()
+
+    member _.Calls = List.ofSeq calls
+
+    interface ICanvas with
+        member _.Clear _ = ()
+
+        member _.DrawRect(rect, fill, stroke) =
+            calls.Add(DrawnRect(rect, fill, stroke))
+
+        member _.DrawRoundedRect(_, _, _, _) = ()
+
+        member _.DrawLine(start', finish, stroke) =
+            calls.Add(DrawnLine(start', finish, stroke))
+
+        member _.DrawText(text, point, style) =
+            calls.Add(DrawnText(text, point, style))
+
+        member _.MeasureText(text, _) =
+            { Width = 8f * float32 text.Length
+              Height = 18f
+              Baseline = 14f }
+
+        member _.DrawImage(_, _) = ()
+        member _.PushClip rect = calls.Add(Clipped rect)
+        member _.PopClip() = ()
+        member _.PushTransform _ = ()
+        member _.PopTransform() = ()
+        member _.Save() = 0
+        member _.RestoreTo _ = ()
+        member _.DrawRectGradient(_, _, _) = ()
+        member _.DrawRoundedRectGradient(_, _, _, _) = ()
+        member _.DrawRectShadow(_, _, _, _) = ()
+        member _.DrawRoundedRectShadow(_, _, _, _, _) = ()
+
+let private emptyNode =
+    { Layout = LayoutProps.Default
+      Children = [||]
+      MeasureContent = None
+      TextBlockData = None
+      Parent = None
+      CachedConstraint = None
+      CachedMeasure = None
+      CachedArrange = None
+      IsMeasureValid = true
+      IsArrangeValid = true }
+
+let private rect =
+    { X = 100f
+      Y = 50f
+      Width = 200f
+      Height = 32f }
+
+let private renderWith (area: Rect) (element: Element) (focused: bool) =
+    let canvas = RecordingCanvas()
+
+    let element =
+        if focused then
+            { element with
+                Extra = element.Extra.Add(ElementKeys.IsFocused, box true) }
+        else
+            element
+
+    let result =
+        { Node = emptyNode
+          Rect = area
+          Children = [||] }
+
+    match element.RenderCallback with
+    | Some callback ->
+        callback (canvas :> ICanvas) element result (fun text _ ->
+            { Width = 8f * float32 text.Length
+              Height = 18f
+              Baseline = 14f })
+    | None -> failwith "TextInput must expose a render callback"
+
+    canvas
+
+let private render element focused = renderWith rect element focused
+
+let private caretLines (canvas: RecordingCanvas) =
+    canvas.Calls
+    |> List.choose (function
+        | DrawnLine(start', _, _) -> Some start'
+        | _ -> None)
+
+let private selectionRects (canvas: RecordingCanvas) =
+    canvas.Calls
+    |> List.choose (function
+        | DrawnRect(area, Some fill, None) when fill.Color = theme.Accent.Subtle -> Some area
+        | _ -> None)
+
+let private drawnTexts (canvas: RecordingCanvas) =
+    canvas.Calls
+    |> List.choose (function
+        | DrawnText(text, point, style) -> Some(text, point, style)
+        | _ -> None)
+
+let private noModifiers =
+    { Ctrl = false
+      Shift = false
+      Alt = false
+      Meta = false }
+
+let private press key modifiers (element: Element) =
+    element.OnKeyDown |> Option.iter (fun handler -> handler key modifiers)
+
+let private pointerDown point (element: Element) =
+    element.OnPointerDown |> Option.iter (fun handler -> handler point)
+
+let private pointerMove point (element: Element) =
+    element.OnPointerMove |> Option.iter (fun handler -> handler point)
+
+let private pointerUp point (element: Element) =
+    element.OnPointerUp |> Option.iter (fun handler -> handler point)
+
+let private copyText (element: Element) =
+    element.OnCopy
+    |> Option.map (fun handler -> handler ())
+    |> Option.defaultValue ""
+
+let private cutText (element: Element) =
+    element.OnCut
+    |> Option.map (fun handler -> handler ())
+    |> Option.defaultValue ""
 
 let tests =
     testList
@@ -97,4 +231,145 @@ let tests =
           test "TextInput.create has OnBlur handler" {
               let elem = TextInput.create theme "" "" [] ignore
               Expect.isSome elem.OnBlur "OnBlur should be set"
+          }
+
+          test "placeholder paints with the secondary text color" {
+              let elem = TextInput.create theme "" "Search" [] ignore
+              let canvas = render elem false
+
+              match drawnTexts canvas |> List.tryLast with
+              | Some(text, _, style) ->
+                  Expect.equal text "Search" "Placeholder should be painted"
+                  Expect.equal style.Color theme.Text.Secondary.Color "Placeholder should use the secondary color"
+              | None -> failwith "Expected placeholder text to be painted"
+          }
+
+          test "caret is painted only while focused" {
+              let elem = TextInput.create theme "hello" "" [] ignore
+
+              Expect.isEmpty (caretLines (render elem false)) "Unfocused input must not paint a caret"
+              Expect.hasLength (caretLines (render elem true)) 1 "Focused input must paint one steady caret"
+          }
+
+          test "click positions the caret using measured offsets" {
+              let elem = TextInput.create theme "hello" "" [] ignore
+              render elem true |> ignore
+
+              pointerDown { X = 108f + 16f; Y = 60f } elem
+              let caret = caretLines (render elem true) |> List.last
+
+              Expect.equal caret.X 124f "Clicking after two characters should place the caret at 124"
+              Expect.equal caret.Y 57f "Caret should start at the text top"
+
+              pointerDown { X = 900f; Y = 60f } elem
+              let clamped = caretLines (render elem true) |> List.last
+
+              Expect.equal clamped.X 148f "Clicks past the end should clamp to the last character"
+          }
+
+          test "shift+arrow paints the selection range" {
+              let elem = TextInput.create theme "hello" "" [] ignore
+              press Key.Home noModifiers elem
+              press Key.ArrowRight { noModifiers with Shift = true } elem
+              press Key.ArrowRight { noModifiers with Shift = true } elem
+
+              let canvas = render elem true
+              let selections = selectionRects canvas
+
+              Expect.hasLength selections 1 "A non-empty selection should paint one rectangle"
+              Expect.equal selections.Head.X 108f "Selection should start at the text origin"
+              Expect.equal selections.Head.Width 16f "Selection should cover two characters"
+
+              let caret = caretLines canvas |> List.last
+              Expect.equal caret.X 124f "Caret should follow the active selection end"
+          }
+
+          test "pointer drag extends the selection" {
+              let elem = TextInput.create theme "hello" "" [] ignore
+              render elem true |> ignore
+
+              pointerDown { X = 120f; Y = 60f } elem
+              pointerMove { X = 140f; Y = 60f } elem
+              pointerUp { X = 140f; Y = 60f } elem
+
+              let selections = selectionRects (render elem true)
+
+              Expect.hasLength selections 1 "Dragging should paint a selection"
+              Expect.equal selections.Head.X 116f "Drag selection should start at the grabbed character"
+
+              Expect.equal selections.Head.Width 24f "Drag selection should cover the dragged range"
+          }
+
+          test "copy returns the selected text" {
+              let elem = TextInput.create theme "hello" "" [] ignore
+              press Key.Home noModifiers elem
+              press Key.ArrowRight { noModifiers with Shift = true } elem
+              press Key.ArrowRight { noModifiers with Shift = true } elem
+
+              Expect.equal (copyText elem) "he" "Copy should expose the selected text"
+          }
+
+          test "copy without a selection returns an empty string" {
+              let elem = TextInput.create theme "hello" "" [] ignore
+              Expect.equal (copyText elem) "" "Copy without a selection should be empty"
+          }
+
+          test "cut removes the selection and reports the new text" {
+              let mutable changed = []
+
+              let elem =
+                  TextInput.create theme "hello" "" [] (fun value -> changed <- changed @ [ value ])
+
+              press Key.Home noModifiers elem
+              press Key.ArrowRight { noModifiers with Shift = true } elem
+              press Key.ArrowRight { noModifiers with Shift = true } elem
+
+              Expect.equal (cutText elem) "he" "Cut should expose the removed text"
+              Expect.equal changed [ "llo" ] "Cut should report the new text"
+
+              let canvas = render elem true
+
+              Expect.isTrue
+                  (drawnTexts canvas |> List.exists (fun (text, _, _) -> text = "llo"))
+                  "Cut text should be painted"
+          }
+
+          test "paste inserts at the caret and reports the new text" {
+              let mutable changed = []
+
+              let elem =
+                  TextInput.create theme "ac" "" [] (fun value -> changed <- changed @ [ value ])
+
+              elem.OnPaste |> Option.iter (fun handler -> handler "b")
+
+              Expect.equal changed [ "acb" ] "Paste should report the inserted text"
+          }
+
+          test "backspace deletes and reports the new text" {
+              let mutable changed = []
+
+              let elem =
+                  TextInput.create theme "abc" "" [] (fun value -> changed <- changed @ [ value ])
+
+              press Key.Backspace noModifiers elem
+
+              Expect.equal changed [ "ab" ] "Backspace should delete the last character"
+          }
+
+          test "long text scrolls horizontally while focused" {
+              let value = String.replicate 40 "a"
+              let elem = TextInput.create theme value "" [] ignore
+              let narrow = { rect with Width = 100f }
+
+              let unfocused = renderWith narrow elem false
+              let initial = drawnTexts unfocused |> List.last |> (fun (_, point, _) -> point)
+
+              Expect.equal initial.X 108f "Unfocused text should render from the content origin"
+
+              let focused = renderWith narrow elem true
+              let scrolled = drawnTexts focused |> List.last |> (fun (_, point, _) -> point)
+              let caret = caretLines focused |> List.last
+
+              Expect.isLessThan scrolled.X 100f "Focused long text should scroll inside the box"
+              Expect.equal caret.X 192f "Caret should stay at the visible right edge"
           } ]
