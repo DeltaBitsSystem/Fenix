@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Types.fs" />
+    <Compile Include="AgentAdapters.fs" />
     <Compile Include="Provider.fs" />
     <Compile Include="Sse.fs" />
     <Compile Include="OpenAiCompatible.fs" />

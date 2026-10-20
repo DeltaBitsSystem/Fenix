@@ -12,4 +12,5 @@ let main argv =
             [ ContractsTests.tests
               SseTests.tests
               OpenAiCompatibleTests.tests
-              AnthropicTests.tests ])
+              AnthropicTests.tests
+              AgentAdapterTests.tests ])

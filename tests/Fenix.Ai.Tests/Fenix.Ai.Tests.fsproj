@@ -5,6 +5,7 @@
     <Compile Include="SseTests.fs" />
     <Compile Include="OpenAiCompatibleTests.fs" />
     <Compile Include="AnthropicTests.fs" />
+    <Compile Include="AgentAdapterTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
