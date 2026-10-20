@@ -345,6 +345,8 @@ module Render =
                                 stateView <- program.View stateModel dispatch
                                 viewDirty <- false
 
+                            let themedView = injectTheme theme stateView
+
                             canvas.Clear clearColor
                             Logger.debug LogArea.Render (obj ()) (sprintf "Canvas cleared (frame %d)" frameCount)
 
@@ -361,7 +363,7 @@ module Render =
                             if elementChanged then
                                 Measure.resetStats ()
                                 let mt txt ts = canvas.MeasureText(txt, ts)
-                                cachedLayoutNode <- Some(ToLayout.toLayoutNode mt stateView)
+                                cachedLayoutNode <- Some(ToLayout.toLayoutNode mt themedView)
                                 cachedElement <- Some stateView
 
                             let layoutMs =
@@ -395,11 +397,7 @@ module Render =
                             currentResult <- Some result
                             let mt txt ts = canvas.MeasureText(txt, ts)
 
-                            Paint.paint
-                                mt
-                                canvas
-                                (markFocus focusState.FocusedKey (injectTheme theme stateView))
-                                result
+                            Paint.paint mt canvas (markFocus focusState.FocusedKey themedView) result
 
                             DebugOverlay.update overlayState layoutMs result
                             DebugOverlay.render canvas overlayConfig overlayState size

@@ -29,4 +29,5 @@ let main argv =
               FrUnitTests.tests
               MeasureArrangeTests.tests
               IdeShellRegressionTests.tests
-              InvalidationTests.tests ])
+              InvalidationTests.tests
+              TextLayoutTests.tests ])

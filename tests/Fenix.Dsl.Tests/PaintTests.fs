@@ -165,4 +165,58 @@ let tests =
                     Width = 98f
                     Height = 48f }
                   "Ring is inset by one pixel"
+          }
+          test "paint renders wrapped lines in order" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let measure (text: string) (_: TextStyle) =
+                  { Width = float32 text.Length * 10f
+                    Height = 20f
+                    Baseline = 15f }
+
+              let elem =
+                  { Element.Default with
+                      Text = Some "hello world"
+                      TextStyle = Some TextStyle.Default
+                      Extra = Map.ofList [ ElementKeys.TextWrap, box true ] }
+
+              let result = makeResult (0f, 0f, 60f, 40f)
+              Fenix.Dsl.Paint.paint measure canvas elem result
+
+              let texts =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawText(text, _, _) -> Some text
+                      | _ -> None)
+                  |> List.rev
+
+              Expect.sequenceEqual texts [ "hello"; "world" ] "Every wrapped line paints once"
+          }
+          test "paint ellipsizes the last visible line at maxLines" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let measure (text: string) (_: TextStyle) =
+                  { Width = float32 text.Length * 10f
+                    Height = 20f
+                    Baseline = 15f }
+
+              let elem =
+                  { Element.Default with
+                      Text = Some "hello world"
+                      TextStyle = Some TextStyle.Default
+                      Extra = Map.ofList [ ElementKeys.TextWrap, box true; ElementKeys.TextMaxLines, box 1 ] }
+
+              let result = makeResult (0f, 0f, 58f, 20f)
+              Fenix.Dsl.Paint.paint measure canvas elem result
+
+              let texts =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawText(text, _, _) -> Some text
+                      | _ -> None)
+
+              Expect.equal texts.Length 1 "Only maxLines lines paint"
+              Expect.isTrue (texts.Head.EndsWith("...")) "The last visible line ends with an ellipsis"
           } ]

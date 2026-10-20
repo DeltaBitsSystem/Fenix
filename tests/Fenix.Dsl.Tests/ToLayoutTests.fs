@@ -70,4 +70,59 @@ let tests =
 
               let result = toLayoutNode measureText parent
               Expect.equal result.Children.Length 1 "Should have 1 child"
+          }
+          test "text without explicit style measures with the theme style" {
+              let measureText (txt: string) (ts: TextStyle) =
+                  { Width = float32 (txt.Length) * ts.Size * 0.6f
+                    Height = ts.Size * 1.2f
+                    Baseline = ts.Size * 0.8f }
+
+              let elem =
+                  { Element.Default with
+                      Kind = Text
+                      Text = Some "Hi"
+                      Theme = Some ExtendedTheme.Default }
+
+              let result = toLayoutNode measureText elem
+              Expect.equal result.Layout.Width (Some(Dim.Px(2f * 16f * 0.6f))) "Theme size drives the width"
+              Expect.equal result.Layout.Height (Some(Dim.Px(16f * 1.2f))) "Theme size drives the height"
+          }
+          test "declared width wraps text through measure content" {
+              let measureText (txt: string) (ts: TextStyle) =
+                  { Width = float32 (txt.Length) * ts.Size * 0.6f
+                    Height = ts.Size * 1.2f
+                    Baseline = ts.Size * 0.8f }
+
+              let ts: TextStyle =
+                  { FontFamily = "Arial"
+                    Size = 16f
+                    Color = Color.Black
+                    Bold = false
+                    Italic = false }
+
+              let elem =
+                  { Element.Default with
+                      Kind = Text
+                      Text = Some "hello world"
+                      TextStyle = Some ts
+                      Extra = Map.ofList [ ElementKeys.TextWrap, box true ]
+                      Style =
+                          { LayoutProps.Default with
+                              Width = Some(Dim.Px 60f) } }
+
+              let node = toLayoutNode measureText elem
+
+              let content =
+                  node.MeasureContent
+                  |> Option.defaultWith (fun () -> failtest "expected measure content")
+
+              let size =
+                  content
+                      { MinWidth = 0f
+                        MaxWidth = 60f
+                        MinHeight = 0f
+                        MaxHeight = 100f }
+
+              Expect.equal size.Width (5f * 16f * 0.6f) "Widest wrapped line is hello"
+              Expect.equal size.Height (2f * 16f * 1.2f) "Two wrapped lines"
           } ]

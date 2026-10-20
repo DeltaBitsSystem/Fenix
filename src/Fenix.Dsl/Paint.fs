@@ -202,26 +202,46 @@ module Paint =
                         | Some(:? TextAlign as a) -> a
                         | _ -> TextAlign.Center
 
-                    let displayText =
-                        let full = measureText txt textStyle
+                    let wrap =
+                        match element.Extra.TryFind ElementKeys.TextWrap with
+                        | Some(:? bool as value) -> value
+                        | _ -> false
 
-                        if full.Width <= result.Rect.Width then
-                            txt
-                        else
-                            truncateText measureText txt textStyle (max 0f (result.Rect.Width - 8f))
+                    let maxLines =
+                        match element.Extra.TryFind ElementKeys.TextMaxLines with
+                        | Some(:? int as value) -> value
+                        | _ -> 0
 
-                    let textSize = measureText displayText textStyle
+                    let maxWidth = max 0f (result.Rect.Width - 8f)
+                    let lines = TextLayout.breakLines measureText textStyle wrap maxWidth txt
+                    let overflows = maxLines > 0 && lines.Length > maxLines
+                    let visible = if overflows then List.take maxLines lines else lines
+                    let metrics = measureText (if visible.IsEmpty then "" else visible.Head) textStyle
+                    let lineHeight = metrics.Height
+                    let totalHeight = lineHeight * float32 visible.Length
+                    let startY = result.Rect.Y + (result.Rect.Height - totalHeight) / 2f
 
-                    let x =
-                        match align with
-                        | TextAlign.Left -> result.Rect.X + 4f
-                        | TextAlign.Center -> result.Rect.X + (result.Rect.Width - textSize.Width) / 2f
-                        | TextAlign.Right -> result.Rect.X + result.Rect.Width - textSize.Width - 4f
+                    visible
+                    |> List.iteri (fun index line ->
+                        let display =
+                            if overflows && index = visible.Length - 1 then
+                                truncateText measureText line textStyle maxWidth
+                            elif not wrap then
+                                truncateText measureText line textStyle maxWidth
+                            else
+                                line
 
-                    let y =
-                        result.Rect.Y + (result.Rect.Height - textSize.Height) / 2f + textSize.Baseline
+                        let textSize = measureText display textStyle
 
-                    canvas.DrawText(displayText, { X = x; Y = y }, textStyle)
+                        let x =
+                            match align with
+                            | TextAlign.Left -> result.Rect.X + 4f
+                            | TextAlign.Center -> result.Rect.X + (result.Rect.Width - textSize.Width) / 2f
+                            | TextAlign.Right -> result.Rect.X + result.Rect.Width - textSize.Width - 4f
+
+                        let y = startY + float32 index * lineHeight + textSize.Baseline
+
+                        canvas.DrawText(display, { X = x; Y = y }, textStyle))
                 | _ -> ()
 
         if element.RenderCallback.IsNone then

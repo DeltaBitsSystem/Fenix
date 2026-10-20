@@ -196,6 +196,12 @@ module ElementKeys =
     [<Literal>]
     let IsFocused = "element.isFocused"
 
+    [<Literal>]
+    let TextWrap = "text.wrap"
+
+    [<Literal>]
+    let TextMaxLines = "text.maxLines"
+
 [<RequireQualifiedAccess>]
 type Node =
     | Node of Element

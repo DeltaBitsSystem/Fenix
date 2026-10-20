@@ -155,6 +155,16 @@ module Props =
             { e with
                 Extra = e.Extra.Add("textAlign", box v) }
 
+    let textWrap (v: bool) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.TextWrap, box v) }
+
+    let textMaxLines (v: int) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.TextMaxLines, box v) }
+
     // Events
     let onClick (v: unit -> unit) : Prop = fun e -> { e with OnClick = Some v }
 

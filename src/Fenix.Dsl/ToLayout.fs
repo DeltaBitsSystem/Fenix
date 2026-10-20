@@ -33,13 +33,45 @@ module ToLayout =
         { Width = maxWidth + gutterWidth
           Height = data.LineHeight * float32 lineCount }
 
+    let private tryBool (key: string) (element: Element) =
+        match element.Extra.TryFind key with
+        | Some(:? bool as value) -> value
+        | _ -> false
+
+    let private tryInt (key: string) (element: Element) =
+        match element.Extra.TryFind key with
+        | Some(:? int as value) -> value
+        | _ -> 0
+
     let rec toLayoutNode (measureText: string -> TextStyle -> TextMetrics) (element: Element) : LayoutNode =
+        let textStyle =
+            match element.Kind with
+            | Text ->
+                element.TextStyle
+                |> Option.orElse (element.Theme |> Option.map (fun theme -> toTextStyle theme.Text.Primary))
+            | _ -> element.TextStyle
+
+        let textWrap = element.Kind = Text && tryBool ElementKeys.TextWrap element
+
+        let textMaxLines =
+            if element.Kind = Text then
+                tryInt ElementKeys.TextMaxLines element
+            else
+                0
+
+        let textMeasureContent =
+            match element.Kind, element.Text, textStyle with
+            | Text, Some txt, Some style when textWrap ->
+                Some(fun (constraint': LayoutConstraint) ->
+                    TextLayout.measure measureText style true textMaxLines constraint'.MaxWidth txt)
+            | _ -> None
+
         let style =
             match element.Kind with
             | Text ->
-                match element.Text, element.TextStyle with
-                | Some txt, Some ts ->
-                    let size = measureText txt ts
+                match element.Text, textStyle with
+                | Some txt, Some style when textMeasureContent.IsNone ->
+                    let size = TextLayout.measure measureText style false textMaxLines infinityf txt
 
                     { element.Style with
                         Width = element.Style.Width |> Option.orElse (Some(Dim.Px size.Width))
@@ -127,7 +159,7 @@ module ToLayout =
         let node =
             { Layout = style
               Children = children
-              MeasureContent = None
+              MeasureContent = textMeasureContent
               TextBlockData = textBlockData
               Parent = None
               CachedConstraint = None
