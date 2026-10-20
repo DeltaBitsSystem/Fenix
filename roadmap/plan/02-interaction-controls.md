@@ -33,7 +33,7 @@ control in the catalog actually interactive.
 | P2.T1 | Input routing completeness | Dispatch `OnScroll` (wheel, hit-tested under pointer), `OnMouseEnter`/`OnMouseLeave` (enter/leave diff on move), primary vs secondary button semantics, `OnCopy`/`OnCut`/`OnPaste` (Ctrl/Cmd shortcuts routed above Platform), `OnValueChanged`/`OnCheckedChanged`, `CompositionChanged`/`CompositionEnded` to the focused element. Acceptance: runtime tests per event | M |
 | P2.T2 | Focus model | A focus manager owns the focused key: tab order from visual order, Shift+Tab, click-to-focus on focusable elements, focus ring rendering, `OnFocus`/`OnBlur` exact-once, focus preserved across frames and model updates. Acceptance: focus traversal and click tests | M |
 | P2.T3 | State key stability | Fix the `TextInput` state key that includes typed text (breaks focus per keystroke); define how control state keys derive from user `Key` or stable node path. Record decision in ADR-0006 together with state ownership. Acceptance: focus survives typing test | S |
-| P2.T4 | Keyboard navigation hardening | Replace the O(n²) list append in `KeyboardNavigation`; cover skip-disabled and wrap behavior. Acceptance: unit tests | S |
+| [x] P2.T4 | Keyboard navigation hardening | Replace the O(n²) list append in `KeyboardNavigation`; cover skip-disabled and wrap behavior. Acceptance: unit tests. Done 2026-10-19: `collectFocusable` accumulates in a `ResizeArray`, skips `controls.isEnabled = false` elements, and 5 new tests cover disabled skipping plus forward/backward/single-element wrap. | S |
 
 ## Text
 
