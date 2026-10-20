@@ -63,7 +63,7 @@ control in the catalog actually interactive.
 
 | ID | Task | Deliverable and acceptance | Size |
 |---|---|---|---|
-| P2.T19 | Hot-path cleanup | Skip measure logging formatting when disabled; replace `Array.IndexOf` structural comparison in `Measure.fs:228` with reference-based lookup; remove remaining dead runtime state. Acceptance: benchmarks unchanged or better; tests green | S |
+| [x] P2.T19 | Hot-path cleanup | Skip measure logging formatting when disabled; replace `Array.IndexOf` structural comparison in `Measure.fs:228` with reference-based lookup; remove remaining dead runtime state. Acceptance: benchmarks unchanged or better; tests green. Done 2026-10-20: `Logger.debugLazy` formats only when Debug logging for the area is enabled, and `redistributeSpace` sorts through a reference-keyed index dictionary instead of `Array.IndexOf` over a freshly remapped array; runtime state left after P1 is all read. Layout 145 and Elmish 58 green; the benchmark run is deferred to post-integration because Controls was mid-edit. | S |
 | P2.T20 | Interaction test suite | Synthetic-input tests through the headless runtime for every control above plus cross-cutting cases (focus while typing, clipboard routing, wheel-to-scroll). Acceptance: suite green; counts recorded in `roadmap/testing.md` | L |
 | P2.T21 | Sample refresh | Update `Sample.TaskTracker` into the interactive controls showcase (slider, combo, tabs, list); update `Sample.TodoApp` for caret/selection; document commands. Acceptance: samples build and smoke-run | S |
 

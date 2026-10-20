@@ -224,8 +224,12 @@ let private redistributeSpace (pairs: (LayoutNode * MeasureResult)[]) (space: fl
         let weighted = pairs |> Array.filter (fun (c, _) -> getWeight c > 0f)
         let unweighted = pairs |> Array.filter (fun (c, _) -> getWeight c = 0f)
 
-        loop weighted space unweighted
-        |> Array.sortBy (fun (c, _) -> System.Array.IndexOf(pairs |> Array.map fst, c))
+        let originalOrder =
+            System.Collections.Generic.Dictionary<LayoutNode, int>(HashIdentity.Reference)
+
+        pairs |> Array.iteri (fun index (child, _) -> originalOrder.[child] <- index)
+
+        loop weighted space unweighted |> Array.sortBy (fun (c, _) -> originalOrder.[c])
 
 let private applyGrow (pairs: (LayoutNode * MeasureResult)[]) (remaining: float32) isRow =
     redistributeSpace pairs remaining isRow Grow
@@ -446,10 +450,8 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
                     contentConstraint.MaxWidth
 
             if depth = 1 then
-                Logger.debug
-                    LogArea.Layout
-                    (obj ())
-                    (sprintf
+                Logger.debugLazy LogArea.Layout (obj ()) (fun () ->
+                    sprintf
                         "measure[%d] dir=%A children=%d availMain=%.0f availCross=%.0f"
                         depth
                         node.Layout.Direction

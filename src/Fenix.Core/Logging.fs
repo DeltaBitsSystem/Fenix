@@ -68,6 +68,18 @@ module Logger =
     let debug area source msg =
         log LogLevel.Debug area (Some source) msg Map.empty
 
+    let debugLazy (area: string) (source: obj) (message: unit -> string) =
+        match sink with
+        | Some s when s.IsEnabled(LogLevel.Debug, area) ->
+            s.Log
+                { Level = LogLevel.Debug
+                  Area = area
+                  Source = Some source
+                  Message = message ()
+                  Timestamp = DateTime.UtcNow
+                  Properties = Map.empty }
+        | _ -> ()
+
     let info area source msg =
         log LogLevel.Information area (Some source) msg Map.empty
 
