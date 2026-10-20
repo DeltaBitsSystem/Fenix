@@ -143,6 +143,166 @@ let tests =
               Expect.isSome action "Should produce an action"
           }
 
+          test "CodeEditor.visibleWindow culls lines from ScrollTopLine" {
+              let startLine, endLine = CodeEditor.visibleWindow 100 10 110f 22f
+              Expect.equal startLine 10 "The window should start at ScrollTopLine"
+              Expect.equal endLine 15 "The window should cover five lines of 22 pixels"
+          }
+
+          test "CodeEditor.visibleWindow clamps past the last screen" {
+              let startLine, endLine = CodeEditor.visibleWindow 20 18 110f 22f
+              Expect.equal startLine 15 "ScrollTopLine should clamp so the window stays full"
+              Expect.equal endLine 20 "The window should end at the document end"
+          }
+
+          test "CodeEditor.visibleWindow keeps short documents at the top" {
+              let startLine, endLine = CodeEditor.visibleWindow 3 5 110f 22f
+              Expect.equal startLine 0 "A short document should not scroll"
+              Expect.equal endLine 3 "All lines of a short document should be visible"
+          }
+
+          test "CodeEditor.clickPosition maps pointer coordinates to a line and column" {
+              let buffer = TextBuffer.ofString "let x = 1\nlet y = 2\nlet z = 3"
+
+              let position =
+                  CodeEditor.clickPosition buffer 8f 22f 0 { X = 0f; Y = 0f } { X = 42f; Y = 32f }
+
+              Expect.equal position { Line = 1; Column = 5 } "The point should land after 'let y'"
+          }
+
+          test "CodeEditor.clickPosition respects ScrollTopLine" {
+              let buffer = TextBuffer.ofString "one\ntwo\nthree\nfour"
+
+              let position =
+                  CodeEditor.clickPosition buffer 8f 22f 2 { X = 0f; Y = 0f } { X = 16f; Y = 10f }
+
+              Expect.equal position { Line = 2; Column = 2 } "The point should map into the scrolled window"
+          }
+
+          test "CodeEditor.clickPosition clamps coordinates to the buffer" {
+              let buffer = TextBuffer.ofString "let x = 1\nlet y = 2"
+
+              let before =
+                  CodeEditor.clickPosition buffer 8f 22f 0 { X = 0f; Y = 0f } { X = -40f; Y = -40f }
+
+              let after =
+                  CodeEditor.clickPosition buffer 8f 22f 0 { X = 0f; Y = 0f } { X = 400f; Y = 400f }
+
+              Expect.equal before { Line = 0; Column = 0 } "Points before the text clamp to the document start"
+
+              Expect.equal after { Line = 1; Column = 9 } "Points after the text clamp to the last line end"
+          }
+
+          test "CodeEditor.wordSelection selects the word under the pointer" {
+              let buffer = TextBuffer.ofString "let value = 42"
+
+              let selection = CodeEditor.wordSelection buffer { Line = 0; Column = 6 }
+
+              Expect.equal
+                  selection
+                  (Some
+                      { Start = { Line = 0; Column = 4 }
+                        End = { Line = 0; Column = 9 } })
+                  "The double-click should select 'value'"
+          }
+
+          test "CodeEditor.wordSelection prefers the word before a trailing caret" {
+              let buffer = TextBuffer.ofString "let value = 42"
+
+              let selection = CodeEditor.wordSelection buffer { Line = 0; Column = 9 }
+
+              Expect.equal
+                  selection
+                  (Some
+                      { Start = { Line = 0; Column = 4 }
+                        End = { Line = 0; Column = 9 } })
+                  "A caret just after a word should still select that word"
+          }
+
+          test "CodeEditor.wordSelection selects punctuation as one character" {
+              let buffer = TextBuffer.ofString "let value = 42"
+
+              let selection = CodeEditor.wordSelection buffer { Line = 0; Column = 10 }
+
+              Expect.equal
+                  selection
+                  (Some
+                      { Start = { Line = 0; Column = 10 }
+                        End = { Line = 0; Column = 11 } })
+                  "Punctuation should select a single character"
+          }
+
+          test "CodeEditor.wordSelection returns None on an empty line" {
+              let buffer = TextBuffer.ofString "let x = 1\n\nlet y = 2"
+              Expect.isNone (CodeEditor.wordSelection buffer { Line = 1; Column = 0 }) "An empty line has no word"
+          }
+
+          test "CodeEditor.scrollbarThumb reflects the visible fraction" {
+              let track =
+                  { X = 100f
+                    Y = 10f
+                    Width = 8f
+                    Height = 400f }
+
+              match CodeEditor.scrollbarThumb track 100 10 0 with
+              | Some thumb ->
+                  Expect.equal thumb.X 100f "The thumb should sit on the track"
+                  Expect.equal thumb.Y 10f "The thumb should start at the top"
+                  Expect.equal thumb.Width 8f "The thumb should fill the track width"
+                  Expect.equal thumb.Height 40f "Ten visible lines of one hundred should occupy a fifth"
+              | None -> failtest "A long document should have a scrollbar"
+          }
+
+          test "CodeEditor.scrollbarThumb reaches the bottom at the last line" {
+              let track =
+                  { X = 100f
+                    Y = 10f
+                    Width = 8f
+                    Height = 100f }
+
+              match CodeEditor.scrollbarThumb track 100 10 90 with
+              | Some thumb -> Expect.equal thumb.Y 86f "The thumb should reach the track bottom"
+              | None -> failtest "A long document should have a scrollbar"
+          }
+
+          test "CodeEditor.scrollbarThumb is absent when the content fits" {
+              let track =
+                  { X = 100f
+                    Y = 10f
+                    Width = 8f
+                    Height = 100f }
+
+              Expect.isNone (CodeEditor.scrollbarThumb track 10 10 0) "A document that fits should not show a scrollbar"
+          }
+
+          test "CodeEditor.create wires pointer interaction" {
+              let state = CodeEditorState.ofText "let value = 42"
+              let mutable changed = None
+              let elem = CodeEditor.create state (fun newState -> changed <- Some newState) []
+
+              Expect.isSome elem.OnPointerDown "The editor should handle pointer presses"
+              Expect.isSome elem.OnPointerMove "The editor should handle pointer drags"
+              Expect.isSome elem.OnPointerUp "The editor should handle pointer releases"
+              Expect.isSome elem.OnScroll "The editor should handle wheel scrolling"
+
+              elem.OnPointerDown.Value { X = 48f; Y = 4f }
+
+              Expect.equal
+                  (changed |> Option.map (fun newState -> newState.Cursor))
+                  (Some { Line = 0; Column = 6 })
+                  "A press should place the caret at the clicked column"
+
+              changed <- None
+              elem.OnPointerDown.Value { X = 48f; Y = 4f }
+
+              Expect.equal
+                  (changed |> Option.bind (fun newState -> newState.Selection))
+                  (Some
+                      { Start = { Line = 0; Column = 4 }
+                        End = { Line = 0; Column = 9 } })
+                  "A second press should select the word under the pointer"
+          }
+
           test "FSharpTokenizer.tokenizeLine handles empty line" {
               let tokens = FSharpTokenizer.tokenizeLine ""
               Expect.hasLength tokens 0 "Empty line should produce no tokens"

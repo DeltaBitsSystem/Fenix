@@ -372,6 +372,13 @@ module CodeEditorState =
 
 module CodeEditor =
 
+    type private ClickTracker =
+        { mutable LastClickTicks: int64
+          mutable LastClickPoint: Point }
+
+    let private clickTrackers =
+        System.Collections.Generic.Dictionary<string, ClickTracker>()
+
     let private toEditState (state: CodeEditorState) =
         { Buffer = state.Buffer
           Caret = state.Cursor
@@ -566,26 +573,128 @@ module CodeEditor =
                     UndoStack = currentText :: state.UndoStack
                     RedoStack = [] }
 
+    let visibleWindow
+        (lineCount: int)
+        (scrollTopLine: int)
+        (viewportHeight: float32)
+        (lineHeight: float32)
+        : int * int =
+        if lineCount <= 0 then
+            0, 0
+        else
+            let lineHeight = max 1f lineHeight
+            let visibleCount = max 1 (int (floor (viewportHeight / lineHeight)))
+            let maxTop = max 0 (lineCount - visibleCount)
+            let top = max 0 (min scrollTopLine maxTop)
+            top, min lineCount (top + visibleCount)
+
+    let clickPosition
+        (buffer: TextBuffer)
+        (charWidth: float32)
+        (lineHeight: float32)
+        (scrollTopLine: int)
+        (contentOrigin: Point)
+        (point: Point)
+        : Position =
+        let charWidth = max 1f charWidth
+        let lineHeight = max 1f lineHeight
+        let lineCount = TextBuffer.lineCount buffer
+        let row = scrollTopLine + int (floor ((point.Y - contentOrigin.Y) / lineHeight))
+        let line = max 0 (min row (lineCount - 1))
+        let column = int (MathF.Round((point.X - contentOrigin.X) / charWidth))
+
+        { Line = line
+          Column = max 0 (min column (TextBuffer.lineLength line buffer)) }
+
+    let private isWordCharacter character =
+        Char.IsLetterOrDigit character || character = '_' || character = '\''
+
+    let wordSelection (buffer: TextBuffer) (position: Position) : Selection option =
+        let line = max 0 (min position.Line (TextBuffer.lineCount buffer - 1))
+        let text = TextBuffer.getLine line buffer
+
+        if String.IsNullOrEmpty text then
+            None
+        else
+            let column = max 0 (min position.Column text.Length)
+
+            let anchor =
+                if
+                    column > 0
+                    && (column >= text.Length || not (isWordCharacter text.[column]))
+                    && isWordCharacter text.[column - 1]
+                then
+                    column - 1
+                else
+                    min column (text.Length - 1)
+
+            if isWordCharacter text.[anchor] then
+                let mutable start = anchor
+                let mutable stop = anchor
+
+                while start > 0 && isWordCharacter text.[start - 1] do
+                    start <- start - 1
+
+                while stop < text.Length && isWordCharacter text.[stop] do
+                    stop <- stop + 1
+
+                Some
+                    { Start = { Line = line; Column = start }
+                      End = { Line = line; Column = stop } }
+            else
+                Some
+                    { Start = { Line = line; Column = anchor }
+                      End =
+                        { Line = line
+                          Column = min text.Length (anchor + 1) } }
+
+    let scrollbarThumb (track: Rect) (totalLines: int) (visibleLines: int) (scrollTopLine: int) : Rect option =
+        if totalLines <= 0 || visibleLines <= 0 || totalLines <= visibleLines then
+            None
+        else
+            let visible = min visibleLines totalLines
+
+            let thumbHeight =
+                min track.Height (max 24f (track.Height * float32 visible / float32 totalLines))
+
+            let travel = max 0f (track.Height - thumbHeight)
+            let maxTop = totalLines - visible
+            let ratio = float32 (max 0 (min scrollTopLine maxTop)) / float32 maxTop
+
+            Some
+                { X = track.X
+                  Y = track.Y + travel * ratio
+                  Width = track.Width
+                  Height = thumbHeight }
+
     let create (state: CodeEditorState) (onChanged: CodeEditorState -> unit) (props: Prop list) : Element =
         let lines = state.Buffer.Lines
         let lineTokens = FSharpTokenizer.tokenizeDocument (TextBuffer.toString state.Buffer)
         let theme = ExtendedTheme.Default
         let fontSize = 14f
         let lineH = 22f
+        let lineNumberWidth = 48f
+        let scrollbarWidth = 8f
+
+        let monoStyle: TextStyle =
+            { FontFamily = "Consolas, Courier New, monospace"
+              Size = fontSize
+              Color = theme.Text.Primary.Color
+              Bold = false
+              Italic = false }
+
+        let lineNumberStyle: TextStyle =
+            { FontFamily = "Consolas, Courier New, monospace"
+              Size = 12f
+              Color = Color.rgb 110uy 110uy 110uy
+              Bold = false
+              Italic = false }
 
         let runs = ResizeArray<TextRun>()
 
         for idx = 0 to lines.Length - 1 do
             if idx > 0 then
-                runs.Add(
-                    { Text = "\n"
-                      Style =
-                        { FontFamily = "Consolas, Courier New, monospace"
-                          Size = fontSize
-                          Color = theme.Text.Primary.Color
-                          Bold = false
-                          Italic = false } }
-                )
+                runs.Add({ Text = "\n"; Style = monoStyle })
 
             let lineText = lines.[idx]
 
@@ -595,22 +704,18 @@ module CodeEditor =
                 runs.Add(
                     { Text = " "
                       Style =
-                        { FontFamily = "Consolas, monospace"
-                          Size = fontSize
-                          Color = theme.Text.Secondary.Color
-                          Bold = false
-                          Italic = false } }
+                        { monoStyle with
+                            Color = theme.Text.Secondary.Color } }
                 )
             else
                 for token in tokens do
                     runs.Add(
                         { Text = token.Text
                           Style =
-                            { FontFamily = "Consolas, Courier New, monospace"
-                              Size = fontSize
-                              Color = getTokenColor theme token.Kind
-                              Bold = (token.Kind = Keyword)
-                              Italic = (token.Kind = Comment) } }
+                            { monoStyle with
+                                Color = getTokenColor theme token.Kind
+                                Bold = (token.Kind = Keyword)
+                                Italic = (token.Kind = Comment) } }
                     )
 
         let data =
@@ -618,10 +723,284 @@ module CodeEditor =
               LineHeight = lineH
               ShowLineNumbers = true
               LineNumberColor = Color.rgb 110uy 110uy 110uy
-              LineNumberWidth = 48f
+              LineNumberWidth = lineNumberWidth
               CurrentLine = state.Cursor.Line
               CurrentLineHighlight = Color.rgba 255uy 255uy 255uy 15uy
               Wrap = false }
+
+        let mutable renderedRect: Rect option = None
+        let mutable charWidth = 8f
+        let mutable visibleCapacity = 1
+
+        let renderCallback
+            (canvas: ICanvas)
+            (element: Element)
+            (result: LayoutResult)
+            (mt: string -> TextStyle -> TextMetrics)
+            =
+            let rect = result.Rect
+            let padding = element.Style.Padding
+            let contentX = rect.X + padding.Left
+            let contentY = rect.Y + padding.Top
+            let contentWidth = max 0f (rect.Width - padding.Left - padding.Right)
+            let contentHeight = max 0f (rect.Height - padding.Top - padding.Bottom)
+
+            let measuredCharWidth =
+                let metrics = mt "M" monoStyle
+                if metrics.Width > 0f then metrics.Width else 8f
+
+            charWidth <- measuredCharWidth
+
+            let startLine, endLine =
+                visibleWindow lines.Length state.ScrollTopLine contentHeight lineH
+
+            visibleCapacity <- max 1 (endLine - startLine)
+            renderedRect <- Some rect
+
+            let background =
+                element.Background |> Option.defaultValue { Color = Color.rgb 30uy 30uy 30uy }
+
+            canvas.DrawRoundedRect(
+                rect,
+                element.CornerRadius |> Option.defaultValue 4f,
+                Some background,
+                element.Border
+            )
+
+            canvas.PushClip(rect)
+
+            let textX = contentX + lineNumberWidth
+            let trackX = contentX + contentWidth - scrollbarWidth
+            let textWidth = max 0f (trackX - textX - 4f)
+
+            let textArea =
+                { X = textX
+                  Y = contentY
+                  Width = textWidth
+                  Height = contentHeight }
+
+            let selection = state.Selection |> Option.map Selection.normalize
+
+            for index in startLine .. endLine - 1 do
+                let top = contentY + float32 (index - startLine) * lineH
+                let lineText = TextBuffer.getLine index state.Buffer
+
+                if index = state.Cursor.Line then
+                    canvas.DrawRect(
+                        { X = contentX
+                          Y = top
+                          Width = contentWidth
+                          Height = lineH },
+                        Some { Color = data.CurrentLineHighlight },
+                        None
+                    )
+
+                match selection with
+                | Some selected when index >= selected.Start.Line && index <= selected.End.Line ->
+                    let startColumn =
+                        if index = selected.Start.Line then
+                            selected.Start.Column
+                        else
+                            0
+
+                    let endColumn =
+                        if index = selected.End.Line then
+                            selected.End.Column
+                        else
+                            lineText.Length
+
+                    let startColumn = max 0 (min startColumn lineText.Length)
+                    let endColumn = max startColumn (min endColumn lineText.Length)
+
+                    if endColumn > startColumn then
+                        canvas.DrawRect(
+                            { X = textX + float32 startColumn * measuredCharWidth
+                              Y = top
+                              Width = float32 (endColumn - startColumn) * measuredCharWidth
+                              Height = lineH },
+                            Some { Color = Color.rgba 59uy 130uy 246uy 90uy },
+                            None
+                        )
+                | _ -> ()
+
+                let lineNumber = string (index + 1)
+                let numberMetrics = mt lineNumber lineNumberStyle
+
+                canvas.DrawText(
+                    lineNumber,
+                    { X = contentX + lineNumberWidth - numberMetrics.Width - 8f
+                      Y = TextLayout.lineBaseline top lineH numberMetrics },
+                    lineNumberStyle
+                )
+
+                let tokens =
+                    if index < lineTokens.Length then
+                        lineTokens.[index]
+                    else
+                        [||]
+
+                canvas.PushClip(textArea)
+
+                for token in tokens do
+                    let style =
+                        { monoStyle with
+                            Color = getTokenColor theme token.Kind
+                            Bold = (token.Kind = Keyword)
+                            Italic = (token.Kind = Comment) }
+
+                    let metrics = mt token.Text style
+
+                    canvas.DrawText(
+                        token.Text,
+                        { X = textX + float32 token.StartCol * measuredCharWidth
+                          Y = TextLayout.lineBaseline top lineH metrics },
+                        style
+                    )
+
+                canvas.PopClip()
+
+            if state.Cursor.Line >= startLine && state.Cursor.Line < endLine then
+                let top = contentY + float32 (state.Cursor.Line - startLine) * lineH
+
+                let column =
+                    min state.Cursor.Column (TextBuffer.lineLength state.Cursor.Line state.Buffer)
+
+                let caretX = textX + float32 column * measuredCharWidth
+
+                canvas.PushClip(textArea)
+
+                canvas.DrawLine(
+                    { X = caretX; Y = top + 2f },
+                    { X = caretX; Y = top + lineH - 2f },
+                    { Width = 1.5f
+                      Color = theme.Input.Caret }
+                )
+
+                canvas.PopClip()
+
+            let track =
+                { X = trackX
+                  Y = contentY
+                  Width = scrollbarWidth
+                  Height = contentHeight }
+
+            match scrollbarThumb track lines.Length (endLine - startLine) state.ScrollTopLine with
+            | Some thumb ->
+                canvas.DrawRoundedRect(track, 4f, Some { Color = Color.rgba 255uy 255uy 255uy 10uy }, None)
+
+                canvas.DrawRoundedRect(thumb, 4f, Some { Color = Color.rgba 180uy 190uy 205uy 110uy }, None)
+            | None -> ()
+
+            canvas.PopClip()
+
+        let baseElement =
+            vstack
+                ([ key "codeEditor"
+                   background { Color = Color.rgb 30uy 30uy 30uy }
+                   border
+                       { Width = 1f
+                         Color = Color.rgb 50uy 50uy 50uy }
+                   cornerRadius 4f
+                   padding 4f
+                   overflow Overflow.Scroll ]
+                 @ props)
+                [ textBlock
+                      (Array.toList data.Runs)
+                      [ Props.lineHeight lineH
+                        withLineNumbers (Color.rgb 110uy 110uy 110uy) lineNumberWidth
+                        currentLine state.Cursor.Line (Color.rgba 255uy 255uy 255uy 15uy) ] ]
+
+        let padding = baseElement.Style.Padding
+        let clickKey = baseElement.Key |> Option.defaultValue "codeEditor"
+
+        let positionAt (point: Point) =
+            let origin =
+                match renderedRect with
+                | Some rect ->
+                    { X = rect.X + padding.Left + lineNumberWidth
+                      Y = rect.Y + padding.Top }
+                | None -> { X = 0f; Y = 0f }
+
+            clickPosition state.Buffer charWidth lineH state.ScrollTopLine origin point
+
+        let handlePointerDown (point: Point) =
+            let position = positionAt point
+
+            let tracker =
+                match clickTrackers.TryGetValue clickKey with
+                | true, tracker -> tracker
+                | _ ->
+                    let tracker =
+                        { LastClickTicks = 0L
+                          LastClickPoint = { X = 0f; Y = 0f } }
+
+                    clickTrackers.[clickKey] <- tracker
+                    tracker
+
+            let now = DateTime.UtcNow.Ticks
+
+            let isDoubleClick =
+                tracker.LastClickTicks > 0L
+                && now - tracker.LastClickTicks <= TimeSpan.TicksPerMillisecond * 400L
+                && abs (point.X - tracker.LastClickPoint.X) <= 4f
+                && abs (point.Y - tracker.LastClickPoint.Y) <= 4f
+
+            tracker.LastClickTicks <- (if isDoubleClick then 0L else now)
+            tracker.LastClickPoint <- point
+
+            let selection =
+                if isDoubleClick then
+                    wordSelection state.Buffer position
+                else
+                    None
+
+            match selection with
+            | Some selected ->
+                onChanged
+                    { state with
+                        Cursor = selected.End
+                        Selection = Some selected
+                        IsFocused = true }
+            | None ->
+                onChanged
+                    { state with
+                        Cursor = position
+                        Selection = None
+                        IsFocused = true }
+
+        let handlePointerMove (point: Point) =
+            let position = positionAt point
+
+            let anchor =
+                state.Selection
+                |> Option.map (fun selection -> selection.Start)
+                |> Option.defaultValue state.Cursor
+
+            let selection =
+                if anchor = position then
+                    None
+                else
+                    Some { Start = anchor; End = position }
+
+            if state.Cursor <> position || state.Selection <> selection then
+                onChanged
+                    { state with
+                        Cursor = position
+                        Selection = selection }
+
+        let handleScroll (delta: float32) =
+            let steps =
+                if abs delta >= lineH then int (MathF.Round(delta / lineH))
+                elif abs delta >= 1f then int (MathF.Round delta)
+                elif delta > 0f then 1
+                elif delta < 0f then -1
+                else 0
+
+            let maxTop = max 0 (lines.Length - max 1 visibleCapacity)
+            let top = max 0 (min (state.ScrollTopLine - steps) maxTop)
+
+            if top <> state.ScrollTopLine then
+                onChanged { state with ScrollTopLine = top }
 
         let handleKey key modifiers =
             let newState, action = handleKeyDown key modifiers state
@@ -647,32 +1026,22 @@ module CodeEditor =
         let pasteText value = onChanged (handleTextInput value state)
 
         let editorProps =
-            [ key "codeEditor"
-              onClick (fun () -> ())
+            [ onClick (fun () -> ())
+              onPointerDown handlePointerDown
+              onPointerMove handlePointerMove
+              onPointerUp (fun _ -> ())
+              onScroll handleScroll
               onKeyDown handleKey
               onTextChanged (fun text -> onChanged (handleTextInput text state))
               onCopy copyText
               onCut cutText
               onPaste pasteText
-              onFocus (fun () ->
-                  if not state.IsFocused then
-                      onChanged { state with IsFocused = true })
+              onFocus (fun () -> ())
               onBlur (fun () ->
                   if state.IsFocused then
                       onChanged { state with IsFocused = false }) ]
 
-        vstack
-            ([ background { Color = Color.rgb 30uy 30uy 30uy }
-               border
-                   { Width = 1f
-                     Color = Color.rgb 50uy 50uy 50uy }
-               cornerRadius 4f
-               padding 4f
-               overflow Overflow.Scroll ]
-             @ editorProps
-             @ props)
-            [ textBlock
-                  (Array.toList data.Runs)
-                  [ Props.lineHeight lineH
-                    withLineNumbers (Color.rgb 110uy 110uy 110uy) 48f
-                    currentLine state.Cursor.Line (Color.rgba 255uy 255uy 255uy 15uy) ] ]
+        let elem = List.fold (fun e p -> p e) baseElement editorProps
+
+        { elem with
+            RenderCallback = Some renderCallback }
