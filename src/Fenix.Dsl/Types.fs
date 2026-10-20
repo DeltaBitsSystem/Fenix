@@ -138,6 +138,9 @@ type Element =
       OnMouseEnter: (unit -> unit) option
       OnMouseLeave: (unit -> unit) option
       OnScroll: (float32 -> unit) option
+      OnPointerDown: (Point -> unit) option
+      OnPointerMove: (Point -> unit) option
+      OnPointerUp: (Point -> unit) option
       OnKeyDown: (Fenix.Platform.Key -> Fenix.Platform.KeyModifiers -> unit) option
       OnCopy: (unit -> string) option
       OnCut: (unit -> string) option
@@ -170,6 +173,9 @@ type Element =
           OnMouseEnter = None
           OnMouseLeave = None
           OnScroll = None
+          OnPointerDown = None
+          OnPointerMove = None
+          OnPointerUp = None
           OnKeyDown = None
           OnCopy = None
           OnCut = None

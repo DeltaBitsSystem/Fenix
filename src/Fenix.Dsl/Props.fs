@@ -178,6 +178,15 @@ module Props =
 
     let onScroll (v: float32 -> unit) : Prop = fun e -> { e with OnScroll = Some v }
 
+    let onPointerDown (v: Point -> unit) : Prop =
+        fun e -> { e with OnPointerDown = Some v }
+
+    let onPointerMove (v: Point -> unit) : Prop =
+        fun e -> { e with OnPointerMove = Some v }
+
+    let onPointerUp (v: Point -> unit) : Prop =
+        fun e -> { e with OnPointerUp = Some v }
+
     let onKeyDown (v: Fenix.Platform.Key -> Fenix.Platform.KeyModifiers -> unit) : Prop =
         fun e -> { e with OnKeyDown = Some v }
 

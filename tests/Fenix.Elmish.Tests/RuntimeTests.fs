@@ -811,4 +811,49 @@ let tests =
               Expect.equal enters 1 "Focus enters exactly once"
               Expect.equal leaves 0 "Focus never leaves while the element stays keyed"
               Expect.equal presenter.BeginFrameCount 2 "Focus repaint and model update coalesce into one extra frame"
+          }
+
+          test "pointer capture routes drag move and release to the pressed element" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable downs = []
+              let mutable moves = []
+              let mutable ups = []
+              let mutable clicks = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 200f; Y = 200f } None (Set.singleton Primary))
+                              window.PublishInput(pointerEvent { X = 200f; Y = 200f } (Some Primary) Set.empty))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      []
+                      [ text
+                            "drag"
+                            [ textStyle TextStyle.Default
+                              key "drag"
+                              width 100f
+                              height 40f
+                              onPointerDown (fun point -> downs <- point :: downs)
+                              onPointerMove (fun point -> moves <- point :: moves)
+                              onPointerUp (fun point -> ups <- point :: ups)
+                              onClick (fun () -> clicks <- clicks + 1) ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal downs [ { X = 5f; Y = 5f } ] "Press reports the pointer position"
+              Expect.equal moves [ { X = 200f; Y = 200f } ] "Moves reach the captured element outside its bounds"
+              Expect.equal ups [ { X = 200f; Y = 200f } ] "Release reports the final position"
+              Expect.equal clicks 1 "Press still dispatches the click"
           } ]

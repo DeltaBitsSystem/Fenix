@@ -142,23 +142,41 @@ module Render =
             Focus.focus (fun key -> findElementByKey currentElement key) target focusState
             |> applyFocus
 
-        let routePointerPress (pointer: PointerEvent) =
+        let mutable capturedPointer: string option = None
+
+        let pointerChain (point: Point) =
             match currentResult with
-            | Some result ->
-                match HitTest.findTarget currentElement result pointer.Position with
-                | Some target ->
-                    Logger.verbose
-                        LogArea.HitTest
-                        (obj ())
-                        (sprintf "Hit: %s" (target.Key |> Option.defaultValue "no-key"))
+            | Some result -> HitTest.findChain currentElement result point
+            | None -> []
 
-                    match pointer.ChangedButton with
-                    | Some Primary -> target.OnClick |> Option.iter (fun f -> f ())
-                    | _ -> ()
+        let routePointerPress (pointer: PointerEvent) =
+            let chain = pointerChain pointer.Position
 
-                    focusTarget target
-                | None -> clearFocus ()
-            | None -> ()
+            match chain |> List.tryFind (fun element -> element.OnPointerDown.IsSome) with
+            | Some target ->
+                capturedPointer <- target.Key
+                target.OnPointerDown |> Option.iter (fun handler -> handler pointer.Position)
+            | None -> capturedPointer <- None
+
+            match chain |> List.tryFind (fun element -> element.OnClick.IsSome) with
+            | Some target ->
+                Logger.verbose LogArea.HitTest (obj ()) (sprintf "Hit: %s" (target.Key |> Option.defaultValue "no-key"))
+
+                match pointer.ChangedButton with
+                | Some Primary -> target.OnClick |> Option.iter (fun handler -> handler ())
+                | _ -> ()
+
+                focusTarget target
+            | None -> clearFocus ()
+
+        let routePointerRelease (pointer: PointerEvent) =
+            capturedPointer
+            |> Option.iter (fun key ->
+                findElementByKey currentElement key
+                |> Option.iter (fun element ->
+                    element.OnPointerUp |> Option.iter (fun handler -> handler pointer.Position)))
+
+            capturedPointer <- None
 
         let mutable hoveredTarget: (string option * Element) option = None
 
@@ -189,6 +207,15 @@ module Render =
 
                 candidate
                 |> Option.iter (fun element -> element.OnMouseEnter |> Option.iter (fun f -> f ()))
+
+        let routePointerMove (pointer: PointerEvent) =
+            updateHover pointer.Position
+
+            capturedPointer
+            |> Option.iter (fun key ->
+                findElementByKey currentElement key
+                |> Option.iter (fun element ->
+                    element.OnPointerMove |> Option.iter (fun handler -> handler pointer.Position)))
 
         let scrollAt (pointer: PointerEvent) =
             let delta =
@@ -263,7 +290,9 @@ module Render =
 
                 if pressed then
                     routePointerPress pointer
-            | Pointer pointer -> updateHover pointer.Position
+                else
+                    routePointerRelease pointer
+            | Pointer pointer -> routePointerMove pointer
             | TextCommitted text ->
                 focusedElement ()
                 |> Option.iter (fun element -> element.OnTextChanged |> Option.iter (fun f -> f text))
