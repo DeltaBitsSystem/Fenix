@@ -42,5 +42,7 @@ jobs:
         run: dotnet run --project tests/Fenix.Designer.Tests -c Release --no-build
       - name: Tests Fenix.IDE
         run: dotnet run --project tests/Fenix.IDE.Tests -c Release --no-build
+      - name: Tests Fenix.Platform
+        run: dotnet run --project tests/Fenix.Platform.Tests -c Release --no-build
       - name: Tests Fenix.Ai
         run: dotnet run --project tests/Fenix.Ai.Tests -c Release --no-build

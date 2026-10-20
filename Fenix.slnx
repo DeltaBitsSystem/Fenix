@@ -34,6 +34,7 @@
     <Project Path="tests/Fenix.Controls.Tests/Fenix.Controls.Tests.fsproj" />
     <Project Path="tests/Fenix.Designer.Tests/Fenix.Designer.Tests.fsproj" />
     <Project Path="tests/Fenix.IDE.Tests/Fenix.IDE.Tests.fsproj" />
+    <Project Path="tests/Fenix.Platform.Tests/Fenix.Platform.Tests.fsproj" />
     <Project Path="tests/Fenix.Ai.Tests/Fenix.Ai.Tests.fsproj" />
   </Folder>
 </Solution>

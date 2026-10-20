@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="SdlInputTests.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+    <ProjectReference Include="..\..\src\Platform\Fenix.Platform.Headless\Fenix.Platform.Headless.fsproj" />
+    <ProjectReference Include="..\..\src\Platform\Fenix.Platform.Sdl\Fenix.Platform.Sdl.fsproj" />
+  </ItemGroup>
+</Project>

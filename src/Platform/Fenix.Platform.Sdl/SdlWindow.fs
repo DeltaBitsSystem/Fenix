@@ -135,7 +135,7 @@ type internal SdlEventLoop() =
                             if eventType = SdlNative.EventQuit then
                                 windows |> Array.iter (fun binding -> binding.HandleEvent eventType buffer)
                             else
-                                let windowId = uint32 (Marshal.ReadInt32(buffer, 16))
+                                let windowId = uint32 (Marshal.ReadInt32(buffer, SdlInput.windowIdOffset eventType))
 
                                 let target =
                                     match findByWindowId windowId with
@@ -188,6 +188,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
     let mutable closed = false
     let mutable disposed = false
     let mutable titleValue = title
+    let mutable mouseButtons: Set<PointerButton> = Set.empty
 
     let fallbackMetrics =
         { LogicalSize = size
@@ -267,7 +268,20 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
         windowEvents.Trigger(MetricsChanged metrics)
         requestFrame ()
 
-    let handleEvent (eventType: uint32) (_: nativeint) =
+    let handleEvent (eventType: uint32) (buffer: nativeint) =
+        let readInt offset = Marshal.ReadInt32(buffer, offset)
+        let readUInt32 offset = uint32 (readInt offset)
+
+        let readFloat offset =
+            BitConverter.Int32BitsToSingle(readInt offset)
+
+        let readTimestamp () = Marshal.ReadInt64(buffer, 8)
+
+        let readUtf8 offset =
+            Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(buffer, offset))
+
+        let currentModifiers () = int (SdlNative.SDL_GetModState())
+
         match eventType with
         | SdlNative.EventQuit
         | SdlNative.EventWindowCloseRequested -> closeRequested ()
@@ -294,6 +308,180 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
         | SdlNative.EventWindowFocusLost ->
             appEvents.Trigger Deactivated
             windowEvents.Trigger(FocusChanged false)
+        | SdlNative.EventKeyDown
+        | SdlNative.EventKeyUp ->
+            let scancode = readInt 24
+            let nativeCode = readInt 28
+            let modifiers = Marshal.ReadInt16(buffer, 32) |> int
+            let isRepeat = Marshal.ReadByte(buffer, 37) <> 0uy
+
+            inputEvents.Trigger(Key(SdlInput.mapKeyEvent scancode nativeCode modifiers isRepeat (readTimestamp ())))
+        | SdlNative.EventTextInput ->
+            let text = readUtf8 24
+
+            if not (String.IsNullOrEmpty text) then
+                inputEvents.Trigger(TextCommitted text)
+        | SdlNative.EventTextEditing ->
+            let text = readUtf8 24
+            inputEvents.Trigger(SdlInput.mapComposition text (readInt 32) (readInt 36))
+        | SdlNative.EventMouseMotion ->
+            let which = readUInt32 20
+
+            if not (SdlInput.isSyntheticMouse which) then
+                let buttonState = readUInt32 24
+                mouseButtons <- SdlInput.buttonsFromMask buttonState
+
+                inputEvents.Trigger(
+                    Pointer(
+                        SdlInput.mouseMotion
+                            (readFloat 28)
+                            (readFloat 32)
+                            buttonState
+                            (currentModifiers ())
+                            (readTimestamp ())
+                    )
+                )
+        | SdlNative.EventMouseButtonDown
+        | SdlNative.EventMouseButtonUp ->
+            let which = readUInt32 20
+
+            if not (SdlInput.isSyntheticMouse which) then
+                let button = int (Marshal.ReadByte(buffer, 24))
+                let isDown = eventType = SdlNative.EventMouseButtonDown
+
+                let pointer =
+                    SdlInput.mouseButton
+                        (readFloat 28)
+                        (readFloat 32)
+                        button
+                        isDown
+                        mouseButtons
+                        (currentModifiers ())
+                        (readTimestamp ())
+
+                mouseButtons <- pointer.Buttons
+                inputEvents.Trigger(Pointer pointer)
+        | SdlNative.EventMouseWheel ->
+            let delta = SdlInput.mapWheelDelta (readInt 32) (readFloat 24) (readFloat 28)
+
+            inputEvents.Trigger(
+                Pointer(
+                    SdlInput.mouseWheel
+                        (readFloat 36)
+                        (readFloat 40)
+                        mouseButtons
+                        delta
+                        (currentModifiers ())
+                        (readTimestamp ())
+                )
+            )
+        | SdlNative.EventFingerDown
+        | SdlNative.EventFingerUp
+        | SdlNative.EventFingerMotion
+        | SdlNative.EventFingerCanceled ->
+            let fingerId = Marshal.ReadInt64(buffer, 24)
+            let width = metrics.LogicalSize.Width
+            let height = metrics.LogicalSize.Height
+            let pressure = readFloat 48
+
+            let changedButton, buttons =
+                match eventType with
+                | SdlNative.EventFingerDown -> Some Primary, Set.singleton Primary
+                | SdlNative.EventFingerUp -> Some Primary, Set.empty
+                | SdlNative.EventFingerCanceled -> None, Set.empty
+                | _ -> None, Set.singleton Primary
+
+            inputEvents.Trigger(
+                Pointer(
+                    SdlInput.touchPointer
+                        fingerId
+                        width
+                        height
+                        (readFloat 32)
+                        (readFloat 36)
+                        changedButton
+                        buttons
+                        pressure
+                        (currentModifiers ())
+                        (readTimestamp ())
+                )
+            )
+        | SdlNative.EventPenDown
+        | SdlNative.EventPenUp ->
+            let penId = int64 (readUInt32 20)
+            let buttons = SdlInput.penButtonsFromState (readUInt32 24)
+
+            inputEvents.Trigger(
+                Pointer(
+                    SdlInput.penPointer
+                        penId
+                        (readFloat 28)
+                        (readFloat 32)
+                        buttons
+                        (Some Primary)
+                        None
+                        (currentModifiers ())
+                        (readTimestamp ())
+                )
+            )
+        | SdlNative.EventPenButtonDown
+        | SdlNative.EventPenButtonUp ->
+            let penId = int64 (readUInt32 20)
+            let buttons = SdlInput.penButtonsFromState (readUInt32 24)
+            let button = int (Marshal.ReadByte(buffer, 36))
+
+            inputEvents.Trigger(
+                Pointer(
+                    SdlInput.penPointer
+                        penId
+                        (readFloat 28)
+                        (readFloat 32)
+                        buttons
+                        (Some(SdlInput.penPointerButton button))
+                        None
+                        (currentModifiers ())
+                        (readTimestamp ())
+                )
+            )
+        | SdlNative.EventPenMotion ->
+            let penId = int64 (readUInt32 20)
+            let buttons = SdlInput.penButtonsFromState (readUInt32 24)
+
+            inputEvents.Trigger(
+                Pointer(
+                    SdlInput.penPointer
+                        penId
+                        (readFloat 28)
+                        (readFloat 32)
+                        buttons
+                        None
+                        None
+                        (currentModifiers ())
+                        (readTimestamp ())
+                )
+            )
+        | SdlNative.EventPenAxis ->
+            let penId = int64 (readUInt32 20)
+            let buttons = SdlInput.penButtonsFromState (readUInt32 24)
+            let x = readFloat 28
+            let y = readFloat 32
+
+            match SdlInput.penPressure (readInt 36) (readFloat 40) with
+            | Some pressure ->
+                inputEvents.Trigger(
+                    Pointer(
+                        SdlInput.penPointer
+                            penId
+                            x
+                            y
+                            buttons
+                            None
+                            (Some pressure)
+                            (currentModifiers ())
+                            (readTimestamp ())
+                    )
+                )
+            | None -> ()
         | _ -> ()
 
     let scheduler =

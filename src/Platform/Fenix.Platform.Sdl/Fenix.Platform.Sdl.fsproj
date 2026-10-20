@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
-  <ItemGroup><Compile Include="SdlNative.fs" /><Compile Include="SdlWindow.fs" /><Compile Include="SdlApplication.fs" /></ItemGroup>
+  <ItemGroup><Compile Include="AssemblyInfo.fs" /><Compile Include="SdlNative.fs" /><Compile Include="SdlInput.fs" /><Compile Include="SdlWindow.fs" /><Compile Include="SdlApplication.fs" /></ItemGroup>
   <ItemGroup><ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" /><ProjectReference Include="..\Fenix.Platform\Fenix.Platform.fsproj" /></ItemGroup>
 </Project>

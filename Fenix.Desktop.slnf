@@ -29,6 +29,7 @@
       "tests/Fenix.Controls.Tests/Fenix.Controls.Tests.fsproj",
       "tests/Fenix.Designer.Tests/Fenix.Designer.Tests.fsproj",
       "tests/Fenix.IDE.Tests/Fenix.IDE.Tests.fsproj",
+      "tests/Fenix.Platform.Tests/Fenix.Platform.Tests.fsproj",
       "tests/Fenix.Ai.Tests/Fenix.Ai.Tests.fsproj",
       "benchmarks/Fenix.Benchmarks/Fenix.Benchmarks.fsproj"
     ]

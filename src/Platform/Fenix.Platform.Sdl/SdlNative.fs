@@ -19,6 +19,18 @@ module internal SdlNative =
     let EventQuit = 0x100u
 
     [<Literal>]
+    let EventKeyDown = 0x300u
+
+    [<Literal>]
+    let EventKeyUp = 0x301u
+
+    [<Literal>]
+    let EventTextEditing = 0x302u
+
+    [<Literal>]
+    let EventTextInput = 0x303u
+
+    [<Literal>]
     let EventWindowShown = 0x202u
 
     [<Literal>]
@@ -52,9 +64,57 @@ module internal SdlNative =
     let EventWindowCloseRequested = 0x210u
 
     [<Literal>]
+    let EventMouseMotion = 0x400u
+
+    [<Literal>]
+    let EventMouseButtonDown = 0x401u
+
+    [<Literal>]
+    let EventMouseButtonUp = 0x402u
+
+    [<Literal>]
+    let EventMouseWheel = 0x403u
+
+    [<Literal>]
+    let EventFingerDown = 0x700u
+
+    [<Literal>]
+    let EventFingerUp = 0x701u
+
+    [<Literal>]
+    let EventFingerMotion = 0x702u
+
+    [<Literal>]
+    let EventFingerCanceled = 0x703u
+
+    [<Literal>]
+    let EventPenProximityIn = 0x1300u
+
+    [<Literal>]
+    let EventPenProximityOut = 0x1301u
+
+    [<Literal>]
+    let EventPenDown = 0x1302u
+
+    [<Literal>]
+    let EventPenUp = 0x1303u
+
+    [<Literal>]
+    let EventPenButtonDown = 0x1304u
+
+    [<Literal>]
+    let EventPenButtonUp = 0x1305u
+
+    [<Literal>]
+    let EventPenMotion = 0x1306u
+
+    [<Literal>]
+    let EventPenAxis = 0x1307u
+
+    [<Literal>]
     let EventUser = 0x8000u
 
-    let eventSize = 160
+    let eventSize = 128
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     [<return: MarshalAs(UnmanagedType.I1)>]
@@ -80,6 +140,9 @@ module internal SdlNative =
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern uint64 SDL_GetTicks()
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern uint16 SDL_GetModState()
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern nativeint SDL_CreateWindow(string title, int width, int height, uint64 flags)
