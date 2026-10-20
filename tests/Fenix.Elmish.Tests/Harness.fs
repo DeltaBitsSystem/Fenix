@@ -105,6 +105,18 @@ let pointerEvent position changedButton buttons : InputEvent =
           Modifiers = noModifiers
           Timestamp = 0L }
 
+let wheelEvent position deltaX deltaY : InputEvent =
+    Pointer
+        { Id = 1L
+          Kind = Mouse
+          Position = position
+          ChangedButton = None
+          Buttons = Set.empty
+          Pressure = None
+          WheelDelta = { X = deltaX; Y = deltaY }
+          Modifiers = noModifiers
+          Timestamp = 0L }
+
 let createWindow (app: HeadlessApplicationHost) =
     (app :> IApplicationHost).CreateWindow("test", { Width = 800f; Height = 600f }) :?> HeadlessWindow
 

@@ -185,6 +185,12 @@ module Props =
     let onCut (v: unit -> string) : Prop = fun e -> { e with OnCut = Some v }
     let onPaste (v: string -> unit) : Prop = fun e -> { e with OnPaste = Some v }
 
+    let onCompositionChanged (v: Fenix.Platform.TextComposition -> unit) : Prop =
+        fun e -> { e with OnCompositionChanged = Some v }
+
+    let onCompositionEnded (v: unit -> unit) : Prop =
+        fun e -> { e with OnCompositionEnded = Some v }
+
     let theme (t: ExtendedTheme) : Prop = fun e -> { e with Theme = Some t }
     let gradient (g: LinearGradient) : Prop = fun e -> { e with Gradient = Some g }
     let shadow (s: Shadow) : Prop = fun e -> { e with Shadow = Some s }

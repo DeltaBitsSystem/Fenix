@@ -54,15 +54,10 @@ let tests =
               use presenter =
                   new FakePresenter(
                       onEndFrame =
-                          fun () ->
+                          once (fun () ->
                               window.PublishInput(keyEvent Tab noModifiers)
 
-                              window.PublishInput(
-                                  keyEvent
-                                      KeyC
-                                      { noModifiers with
-                                          Ctrl = true }
-                              )
+                              window.PublishInput(keyEvent KeyC { noModifiers with Ctrl = true }))
                   )
 
               Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
@@ -102,15 +97,10 @@ let tests =
               use presenter =
                   new FakePresenter(
                       onEndFrame =
-                          fun () ->
+                          once (fun () ->
                               window.PublishInput(keyEvent Tab noModifiers)
 
-                              window.PublishInput(
-                                  keyEvent
-                                      KeyV
-                                      { noModifiers with
-                                          Ctrl = true }
-                              )
+                              window.PublishInput(keyEvent KeyV { noModifiers with Ctrl = true }))
                   )
 
               Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program

@@ -1,6 +1,7 @@
 namespace Fenix.Elmish
 
 open System.Diagnostics
+open System.Threading
 open Fenix.Core
 open Fenix.Platform
 open Fenix.Render
@@ -83,42 +84,179 @@ module Render =
             for cmdF in initCmd do
                 cmdF dispatch
 
+        let focusedElement () =
+            focusedElementKey
+            |> Option.bind (fun key -> findElementByKey currentElement key)
+
+        let writeClipboard (text: string) =
+            window.Clipboard
+                .SetText(text, CancellationToken.None)
+                .AsTask()
+                .ContinueWith(fun (completed: System.Threading.Tasks.Task) ->
+                    if completed.IsFaulted then
+                        Logger.warn
+                            LogArea.Platform
+                            (obj ())
+                            (sprintf "Clipboard write failed: %O" completed.Exception))
+            |> ignore
+
+        let pasteFromClipboard (key: string) =
+            let apply (value: string) =
+                if focusedElementKey = Some key then
+                    findElementByKey currentElement key
+                    |> Option.iter (fun el -> el.OnPaste |> Option.iter (fun handler -> handler value))
+
+                    window.RequestFrame()
+
+            let operation = window.Clipboard.GetText(CancellationToken.None)
+
+            if operation.IsCompletedSuccessfully then
+                match operation.Result with
+                | Some value -> apply value
+                | None -> ()
+            else
+                task {
+                    let! text = operation.AsTask()
+
+                    match text with
+                    | Some value -> window.Dispatcher.Post(fun () -> apply value)
+                    | None -> ()
+                }
+                |> ignore
+
+        let clearFocus () =
+            focusedElementKey
+            |> Option.iter (fun oldKey ->
+                findElementByKey currentElement oldKey
+                |> Option.iter (fun old -> old.OnBlur |> Option.iter (fun f -> f ())))
+
+            focusedElementKey <- None
+
+        let focusTarget (target: Element) =
+            let newKey = target.Key
+
+            if newKey <> focusedElementKey then
+                focusedElementKey
+                |> Option.iter (fun oldKey ->
+                    findElementByKey currentElement oldKey
+                    |> Option.iter (fun old -> old.OnBlur |> Option.iter (fun f -> f ())))
+
+                focusedElementKey <- newKey
+                target.OnFocus |> Option.iter (fun f -> f ())
+
+        let routePointerPress (pointer: PointerEvent) =
+            match currentResult with
+            | Some result ->
+                match HitTest.findTarget currentElement result pointer.Position with
+                | Some target ->
+                    Logger.verbose
+                        LogArea.HitTest
+                        (obj ())
+                        (sprintf "Hit: %s" (target.Key |> Option.defaultValue "no-key"))
+
+                    match pointer.ChangedButton with
+                    | Some Primary -> target.OnClick |> Option.iter (fun f -> f ())
+                    | _ -> ()
+
+                    focusTarget target
+                | None -> clearFocus ()
+            | None -> ()
+
+        let mutable hoveredTarget: (string option * Element) option = None
+
+        let sameHoverTarget (previous: Element) (next: Element) =
+            match previous.Key, next.Key with
+            | Some left, Some right -> left = right
+            | _ -> obj.ReferenceEquals(previous, next)
+
+        let updateHover (point: Point) =
+            let candidate =
+                match currentResult with
+                | Some result ->
+                    HitTest.findChain currentElement result point
+                    |> List.tryFind (fun element -> element.OnMouseEnter.IsSome || element.OnMouseLeave.IsSome)
+                | None -> None
+
+            let changed =
+                match hoveredTarget, candidate with
+                | None, None -> false
+                | Some(_, previous), Some next -> not (sameHoverTarget previous next)
+                | _ -> true
+
+            if changed then
+                hoveredTarget
+                |> Option.iter (fun (_, previous) -> previous.OnMouseLeave |> Option.iter (fun f -> f ()))
+
+                hoveredTarget <- candidate |> Option.map (fun element -> element.Key, element)
+
+                candidate
+                |> Option.iter (fun element -> element.OnMouseEnter |> Option.iter (fun f -> f ()))
+
+        let scrollAt (pointer: PointerEvent) =
+            let delta =
+                if abs pointer.WheelDelta.Y >= abs pointer.WheelDelta.X then
+                    pointer.WheelDelta.Y
+                else
+                    pointer.WheelDelta.X
+
+            match currentResult with
+            | Some result ->
+                HitTest.findChain currentElement result pointer.Position
+                |> List.tryFind (fun element -> element.OnScroll.IsSome)
+                |> Option.iter (fun element -> element.OnScroll |> Option.iter (fun f -> f delta))
+            | None -> ()
+
         let handleEvent (evt: InputEvent) =
             Logger.verbose LogArea.Input (obj ()) (sprintf "Input: %A" (evt.GetType().Name))
+            let mutable consumed = false
 
             match evt with
             | Key keyEvent ->
                 let key, modifiers = keyEvent.Key, keyEvent.Modifiers
+                let clipboardModifier = (modifiers.Ctrl || modifiers.Meta) && not modifiers.Alt
 
-                match key with
-                | F3 ->
-                    overlayConfig <-
-                        { overlayConfig with
-                            Enabled = not overlayConfig.Enabled }
+                if clipboardModifier then
+                    match focusedElement (), key with
+                    | Some element, KeyC when element.OnCopy.IsSome ->
+                        element.OnCopy |> Option.iter (fun f -> writeClipboard (f ()))
+                        consumed <- true
+                    | Some element, KeyX when element.OnCut.IsSome ->
+                        element.OnCut |> Option.iter (fun f -> writeClipboard (f ()))
+                        consumed <- true
+                    | Some element, KeyV when element.OnPaste.IsSome ->
+                        element.Key
+                        |> Option.iter (fun focusedKey ->
+                            pasteFromClipboard focusedKey
+                            consumed <- true)
+                    | _ -> ()
 
-                    Logger.info
-                        LogArea.Platform
-                        (obj ())
-                        (sprintf "Debug overlay: %s" (if overlayConfig.Enabled then "ON" else "OFF"))
-                | Tab ->
-                    let focusable = KeyboardNavigation.collectFocusable currentElement
+                if not consumed then
+                    match key with
+                    | F3 ->
+                        overlayConfig <-
+                            { overlayConfig with
+                                Enabled = not overlayConfig.Enabled }
 
-                    let next =
-                        KeyboardNavigation.findNextFocusable focusable focusedElementKey (not modifiers.Shift)
+                        Logger.info
+                            LogArea.Platform
+                            (obj ())
+                            (sprintf "Debug overlay: %s" (if overlayConfig.Enabled then "ON" else "OFF"))
+                    | Tab ->
+                        let focusable = KeyboardNavigation.collectFocusable currentElement
 
-                    next |> Option.iter focusElement
-                | Enter
-                | Space ->
-                    focusedElementKey
-                    |> Option.iter (fun key ->
-                        findElementByKey currentElement key
-                        |> Option.iter (fun el -> el.OnClick |> Option.iter (fun f -> f ())))
-                | _ -> ()
+                        let next =
+                            KeyboardNavigation.findNextFocusable focusable focusedElementKey (not modifiers.Shift)
 
-                focusedElementKey
-                |> Option.iter (fun k ->
-                    findElementByKey currentElement k
-                    |> Option.iter (fun el -> el.OnKeyDown |> Option.iter (fun f -> f key modifiers)))
+                        next |> Option.iter focusTarget
+                    | Enter
+                    | Space ->
+                        focusedElement ()
+                        |> Option.iter (fun element -> element.OnClick |> Option.iter (fun f -> f ()))
+                    | _ -> ()
+
+                    focusedElement ()
+                    |> Option.iter (fun element -> element.OnKeyDown |> Option.iter (fun f -> f key modifiers))
+            | Pointer pointer when pointer.WheelDelta.X <> 0f || pointer.WheelDelta.Y <> 0f -> scrollAt pointer
             | Pointer pointer when pointer.ChangedButton.IsSome ->
                 let pressed =
                     match pointer.ChangedButton with
@@ -126,46 +264,22 @@ module Render =
                     | None -> false
 
                 if pressed then
-                    let point = pointer.Position
-
-                    match currentResult with
-                    | Some result ->
-                        match HitTest.findTarget currentElement result point with
-                        | Some target ->
-                            Logger.verbose
-                                LogArea.HitTest
-                                (obj ())
-                                (sprintf "Hit: %s" (target.Key |> Option.defaultValue "no-key"))
-
-                            target.OnClick |> Option.iter (fun f -> f ())
-                            let newKey = target.Key
-
-                            if newKey <> focusedElementKey then
-                                focusedElementKey
-                                |> Option.iter (fun oldKey ->
-                                    findElementByKey currentElement oldKey
-                                    |> Option.iter (fun old -> old.OnBlur |> Option.iter (fun f -> f ())))
-
-                                focusedElementKey <- newKey
-                                target.OnFocus |> Option.iter (fun f -> f ())
-                        | None ->
-                            focusedElementKey
-                            |> Option.iter (fun oldKey ->
-                                findElementByKey currentElement oldKey
-                                |> Option.iter (fun old -> old.OnBlur |> Option.iter (fun f -> f ())))
-
-                            focusedElementKey <- None
-                    | None -> ()
+                    routePointerPress pointer
+            | Pointer pointer -> updateHover pointer.Position
             | TextCommitted text ->
-                focusedElementKey
-                |> Option.iter (fun key ->
-                    findElementByKey currentElement key
-                    |> Option.iter (fun el -> el.OnTextChanged |> Option.iter (fun f -> f text)))
-            | _ -> ()
+                focusedElement ()
+                |> Option.iter (fun element -> element.OnTextChanged |> Option.iter (fun f -> f text))
+            | CompositionChanged composition ->
+                focusedElement ()
+                |> Option.iter (fun element -> element.OnCompositionChanged |> Option.iter (fun f -> f composition))
+            | CompositionEnded ->
+                focusedElement ()
+                |> Option.iter (fun element -> element.OnCompositionEnded |> Option.iter (fun f -> f ()))
 
-            match mapInputToMsg evt with
-            | Some msg -> dispatch msg
-            | None -> ()
+            if not consumed then
+                match mapInputToMsg evt with
+                | Some msg -> dispatch msg
+                | None -> ()
 
         if window.Dispatcher.CheckAccess() then
             initialize ()

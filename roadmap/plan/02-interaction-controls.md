@@ -1,6 +1,6 @@
 # P2 — Interaction and Controls
 
-> Status: planned. Depends on: P1.
+> Status: in-progress. Depends on: P1.
 
 ## Goal
 
@@ -30,7 +30,7 @@ control in the catalog actually interactive.
 
 | ID | Task | Deliverable and acceptance | Size |
 |---|---|---|---|
-| P2.T1 | Input routing completeness | Dispatch `OnScroll` (wheel, hit-tested under pointer), `OnMouseEnter`/`OnMouseLeave` (enter/leave diff on move), primary vs secondary button semantics, `OnCopy`/`OnCut`/`OnPaste` (Ctrl/Cmd shortcuts routed above Platform), `OnValueChanged`/`OnCheckedChanged`, `CompositionChanged`/`CompositionEnded` to the focused element. Acceptance: runtime tests per event | M |
+| [x] P2.T1 | Input routing completeness | Dispatch `OnScroll` (wheel, hit-tested under pointer), `OnMouseEnter`/`OnMouseLeave` (enter/leave diff on move), primary vs secondary button semantics, `OnCopy`/`OnCut`/`OnPaste` (Ctrl/Cmd shortcuts routed above Platform), `OnValueChanged`/`OnCheckedChanged`, `CompositionChanged`/`CompositionEnded` to the focused element. Acceptance: runtime tests per event. Done 2026-10-19: wheel scroll goes to the nearest `OnScroll` in the hit chain, hover diffs fire enter/leave, secondary press focuses without clicking, Ctrl/Cmd C/X/V reach the focused element's clipboard handlers and are consumed, composition update/end reach the focused element; `Element` gains `OnCompositionChanged`/`OnCompositionEnded` plus props; `HitTest.findChain`. `OnValueChanged`/`OnCheckedChanged` stay control-owned (Checkbox/RadioButton invoke them from their click handlers, drag is P2.T10) and keep their Controls tests. 7 new runtime tests and 2 hit-chain tests. | M |
 | P2.T2 | Focus model | A focus manager owns the focused key: tab order from visual order, Shift+Tab, click-to-focus on focusable elements, focus ring rendering, `OnFocus`/`OnBlur` exact-once, focus preserved across frames and model updates. Acceptance: focus traversal and click tests | M |
 | P2.T3 | State key stability | Fix the `TextInput` state key that includes typed text (breaks focus per keystroke); define how control state keys derive from user `Key` or stable node path. Record decision in ADR-0006 together with state ownership. Acceptance: focus survives typing test | S |
 | [x] P2.T4 | Keyboard navigation hardening | Replace the O(n²) list append in `KeyboardNavigation`; cover skip-disabled and wrap behavior. Acceptance: unit tests. Done 2026-10-19: `collectFocusable` accumulates in a `ResizeArray`, skips `controls.isEnabled = false` elements, and 5 new tests cover disabled skipping plus forward/backward/single-element wrap. | S |

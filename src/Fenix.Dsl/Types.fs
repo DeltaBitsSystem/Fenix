@@ -142,6 +142,8 @@ type Element =
       OnCopy: (unit -> string) option
       OnCut: (unit -> string) option
       OnPaste: (string -> unit) option
+      OnCompositionChanged: (Fenix.Platform.TextComposition -> unit) option
+      OnCompositionEnded: (unit -> unit) option
       Children: Element list
       Key: string option
       Extra: Map<string, obj>
@@ -172,6 +174,8 @@ type Element =
           OnCopy = None
           OnCut = None
           OnPaste = None
+          OnCompositionChanged = None
+          OnCompositionEnded = None
           Children = []
           Key = None
           Extra = Map.empty

@@ -1,5 +1,6 @@
 module Fenix.Elmish.Tests.RuntimeTests
 
+open System.Threading
 open Expecto
 open Fenix.Core
 open Fenix.Dsl
@@ -523,4 +524,242 @@ let tests =
               Expect.equal modelB 0 "Window B model is untouched"
               Expect.equal viewCallsB 1 "Window B renders once"
               Expect.equal presenterB.BeginFrameCount 1 "Window B has no extra frames"
+          }
+
+          test "secondary press focuses without clicking" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable clicks = 0
+              let mutable focused = false
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Secondary) (Set.singleton Secondary)
+                              ))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  text
+                      "target"
+                      [ textStyle TextStyle.Default
+                        key "target"
+                        onClick (fun () -> clicks <- clicks + 1)
+                        onFocus (fun () -> focused <- true) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal clicks 0 "Secondary press must not click"
+              Expect.isTrue focused "Secondary press should still focus"
+          }
+
+          test "hover enter and leave follow pointer motion" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable firstEnters = 0
+              let mutable firstLeaves = 0
+              let mutable secondEnters = 0
+              let mutable secondLeaves = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } None Set.empty)
+                              window.PublishInput(pointerEvent { X = 5f; Y = 25f } None Set.empty)
+                              window.PublishInput(pointerEvent { X = 500f; Y = 500f } None Set.empty))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      []
+                      [ text
+                            "first"
+                            [ textStyle TextStyle.Default
+                              key "first"
+                              onMouseEnter (fun () -> firstEnters <- firstEnters + 1)
+                              onMouseLeave (fun () -> firstLeaves <- firstLeaves + 1) ]
+                        text
+                            "second"
+                            [ textStyle TextStyle.Default
+                              key "second"
+                              onMouseEnter (fun () -> secondEnters <- secondEnters + 1)
+                              onMouseLeave (fun () -> secondLeaves <- secondLeaves + 1) ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal firstEnters 1 "First element entered once"
+              Expect.equal firstLeaves 1 "First element left once"
+              Expect.equal secondEnters 1 "Second element entered once"
+              Expect.equal secondLeaves 1 "Second element left when the pointer exits"
+          }
+
+          test "wheel scrolls the nearest handler in the hit chain" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable scrollDeltas = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(wheelEvent { X = 5f; Y = 5f } 0f 2.5f)
+                              window.PublishInput(wheelEvent { X = 5f; Y = 5f } 4f 0f))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      [ onScroll (fun delta -> scrollDeltas <- delta :: scrollDeltas) ]
+                      [ text "child" [ textStyle TextStyle.Default; key "child" ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal scrollDeltas [ 4f; 2.5f ] "Vertical then horizontal deltas reach the scroll handler"
+          }
+
+          test "clipboard shortcuts route through the focused element" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable pasted = []
+              let mutable seenKeys = []
+              let mutable clipboardSnapshots = []
+
+              let snapshot () =
+                  clipboardSnapshots <-
+                      (window :> IWindow).Clipboard.GetText(CancellationToken.None).Result
+                      :: clipboardSnapshots
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(keyEvent Tab noModifiers)
+                              window.PublishInput(keyEvent KeyC { noModifiers with Ctrl = true })
+                              snapshot ()
+                              window.PublishInput(keyEvent KeyX { noModifiers with Ctrl = true })
+                              snapshot ()
+
+                              (window :> IWindow)
+                                  .Clipboard.SetText("pasted", CancellationToken.None)
+                                  .AsTask()
+                                  .Wait()
+
+                              window.PublishInput(keyEvent KeyV { noModifiers with Ctrl = true }))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  text
+                      "editor"
+                      [ textStyle TextStyle.Default
+                        key "editor"
+                        onFocus (fun () -> ())
+                        onKeyDown (fun key _ -> seenKeys <- key :: seenKeys)
+                        onCopy (fun () -> "copied")
+                        onCut (fun () -> "cut")
+                        onPaste (fun value -> pasted <- value :: pasted) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              app.Drain()
+
+              Expect.equal
+                  (List.rev clipboardSnapshots)
+                  [ Some "copied"; Some "cut" ]
+                  "Copy and cut write the focused element payload"
+
+              Expect.equal pasted [ "pasted" ] "Paste delivers clipboard text to the focused element"
+              Expect.equal seenKeys [ Tab ] "Handled clipboard shortcuts are consumed before OnKeyDown"
+          }
+
+          test "clipboard shortcuts without handlers reach OnKeyDown and the mapper" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable seenKeys = []
+              let mutable mapped = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(keyEvent Tab noModifiers)
+                              window.PublishInput(keyEvent KeyC { noModifiers with Ctrl = true }))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  text
+                      "editor"
+                      [ textStyle TextStyle.Default
+                        key "editor"
+                        onFocus (fun () -> ())
+                        onKeyDown (fun key _ -> seenKeys <- key :: seenKeys) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              let mapInput (evt: InputEvent) =
+                  match evt with
+                  | Key keyEvent -> mapped <- keyEvent.Key :: mapped
+                  | _ -> ()
+
+                  None
+
+              Render.run window presenter Color.Black ExtendedTheme.Default mapInput view program
+
+              Expect.equal seenKeys [ KeyC; Tab ] "Unhandled shortcut still reaches OnKeyDown"
+              Expect.equal mapped [ KeyC; Tab ] "Unhandled shortcut still reaches the mapper"
+          }
+
+          test "composition events reach the focused control" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable compositions = []
+              let mutable ended = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(keyEvent Tab noModifiers)
+
+                              window.PublishInput(
+                                  CompositionChanged
+                                      { Text = "に"
+                                        SelectionStart = 0
+                                        SelectionLength = 1
+                                        ReplacementStart = 0
+                                        ReplacementLength = 1 }
+                              )
+
+                              window.PublishInput CompositionEnded)
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  text
+                      "editor"
+                      [ textStyle TextStyle.Default
+                        key "editor"
+                        onFocus (fun () -> ())
+                        onCompositionChanged (fun composition -> compositions <- composition.Text :: compositions)
+                        onCompositionEnded (fun () -> ended <- ended + 1) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal compositions [ "に" ] "Composition updates reach the focused element"
+              Expect.equal ended 1 "Composition end reaches the focused element"
           } ]
