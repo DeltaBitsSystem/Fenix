@@ -186,6 +186,10 @@ type Element =
 
 type Prop = Element -> Element
 
+module ElementKeys =
+    [<Literal>]
+    let IsFocused = "element.isFocused"
+
 [<RequireQualifiedAccess>]
 type Node =
     | Node of Element

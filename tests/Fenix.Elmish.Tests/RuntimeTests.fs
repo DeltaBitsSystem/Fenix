@@ -762,4 +762,53 @@ let tests =
 
               Expect.equal compositions [ "に" ] "Composition updates reach the focused element"
               Expect.equal ended 1 "Composition end reaches the focused element"
+          }
+
+          test "focus is stable across repeated requests and model updates" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable enters = 0
+              let mutable leaves = 0
+              let mutable clicks = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(keyEvent Tab noModifiers)
+                              window.PublishInput(keyEvent Tab noModifiers)
+
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } (Some Primary) Set.empty)
+                              window.PublishInput(keyEvent KeyA noModifiers))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      []
+                      [ text
+                            "target"
+                            [ textStyle TextStyle.Default
+                              key "target"
+                              onFocus (fun () -> enters <- enters + 1)
+                              onBlur (fun () -> leaves <- leaves + 1)
+                              onClick (fun () -> clicks <- clicks + 1) ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              let mapInput (evt: InputEvent) =
+                  match evt with
+                  | Key keyEvent when keyEvent.Key = KeyA -> Some 1
+                  | _ -> None
+
+              Render.run window presenter Color.Black ExtendedTheme.Default mapInput view program
+
+              Expect.equal clicks 1 "Click fires once"
+              Expect.equal enters 1 "Focus enters exactly once"
+              Expect.equal leaves 0 "Focus never leaves while the element stays keyed"
+              Expect.equal presenter.BeginFrameCount 2 "Focus repaint and model update coalesce into one extra frame"
           } ]

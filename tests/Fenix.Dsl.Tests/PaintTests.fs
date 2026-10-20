@@ -27,7 +27,11 @@ type RecordingCanvas(calls: RecordedCall list ref) =
         member _.DrawText(txt, pt, ts) =
             calls := RecordedCall.DrawText(txt, pt, ts) :: !calls
 
-        member _.MeasureText(_txt: string, _ts: TextStyle) = { Width = 80f; Height = 16f; Baseline = 13f }
+        member _.MeasureText(_txt: string, _ts: TextStyle) =
+            { Width = 80f
+              Height = 16f
+              Baseline = 13f }
+
         member _.DrawImage(_h: ImageHandle, _r: Rect) = ()
         member _.PushClip _ = ()
         member _.PopClip() = ()
@@ -69,7 +73,16 @@ let tests =
                       Background = Some { Color = Color.rgb 255uy 0uy 0uy } }
 
               let result = makeResult (10f, 10f, 100f, 50f)
-              Fenix.Dsl.Paint.paint (fun _ _ -> { Width = 80f; Height = 16f; Baseline = 13f }) canvas elem result
+
+              Fenix.Dsl.Paint.paint
+                  (fun _ _ ->
+                      { Width = 80f
+                        Height = 16f
+                        Baseline = 13f })
+                  canvas
+                  elem
+                  result
+
               Expect.equal calls.Value.Length 1 "Should have 1 draw call"
 
               match calls.Value.Head with
@@ -93,7 +106,15 @@ let tests =
                       TextStyle = Some ts }
 
               let result = makeResult (0f, 0f, 100f, 40f)
-              Fenix.Dsl.Paint.paint (fun _ _ -> { Width = 80f; Height = 16f; Baseline = 13f }) canvas elem result
+
+              Fenix.Dsl.Paint.paint
+                  (fun _ _ ->
+                      { Width = 80f
+                        Height = 16f
+                        Baseline = 13f })
+                  canvas
+                  elem
+                  result
 
               let textCalls =
                   calls.Value
@@ -102,4 +123,46 @@ let tests =
                       | _ -> false)
 
               Expect.equal textCalls.Length 1 "Should have 1 text draw call"
+          }
+          test "paint draws a focus ring for the marked element" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let elem =
+                  { Element.Default with
+                      Key = Some "target"
+                      Background = Some { Color = Color.rgb 10uy 10uy 10uy }
+                      Extra = Map.ofList [ ElementKeys.IsFocused, box true ] }
+
+              let result = makeResult (10f, 10f, 100f, 50f)
+
+              Fenix.Dsl.Paint.paint
+                  (fun _ _ ->
+                      { Width = 80f
+                        Height = 16f
+                        Baseline = 13f })
+                  canvas
+                  elem
+                  result
+
+              let rings =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawRect(rect, None, Some stroke) -> Some(rect, stroke)
+                      | _ -> None)
+
+              Expect.equal rings.Length 1 "Focused element gets exactly one stroked rect"
+
+              let ring, stroke = rings.Head
+
+              Expect.equal stroke.Color ExtendedTheme.Default.Accent.Primary "Ring uses the accent color"
+              Expect.equal stroke.Width 2f "Ring is 2 logical pixels"
+
+              Expect.equal
+                  ring
+                  { X = 11f
+                    Y = 11f
+                    Width = 98f
+                    Height = 48f }
+                  "Ring is inset by one pixel"
           } ]

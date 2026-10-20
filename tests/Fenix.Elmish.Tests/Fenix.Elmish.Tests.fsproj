@@ -2,6 +2,7 @@
   <ItemGroup>
     <Compile Include="CmdTests.fs" />
     <Compile Include="KeyboardNavigationTests.fs" />
+    <Compile Include="FocusTests.fs" />
     <Compile Include="ProgramTests.fs" />
     <Compile Include="Harness.fs" />
     <Compile Include="RuntimeTests.fs" />

@@ -16,6 +16,20 @@ module Render =
         { elem with
             Children = elem.Children |> List.map (injectTheme theme) }
 
+    let rec markFocus (focusedKey: string option) (element: Element) : Element =
+        let focused =
+            match element.Key, focusedKey with
+            | Some key, Some target -> key = target
+            | _ -> false
+
+        { element with
+            Extra =
+                if focused then
+                    element.Extra.Add(ElementKeys.IsFocused, box true)
+                else
+                    element.Extra.Remove ElementKeys.IsFocused
+            Children = element.Children |> List.map (markFocus focusedKey) }
+
     let run
         (window: IWindow)
         (presenter: IPresenter)
@@ -34,7 +48,7 @@ module Render =
         let mutable cachedLayoutNode: LayoutNode option = None
         let mutable cachedResult: LayoutResult option = None
         let mutable cachedMetrics: WindowMetrics option = None
-        let mutable focusedElementKey: string option = None
+        let mutable focusState = Focus.initial
 
         let mutable stateModel = Unchecked.defaultof<'model>
         let mutable stateView = Unchecked.defaultof<Element>
@@ -61,18 +75,6 @@ module Render =
             else
                 element.Children |> List.tryPick (fun child -> findElementByKey child key)
 
-        let focusElement (el: Element) =
-            let newKey = el.Key
-
-            if newKey <> focusedElementKey then
-                focusedElementKey
-                |> Option.iter (fun oldKey ->
-                    findElementByKey currentElement oldKey
-                    |> Option.iter (fun old -> old.OnBlur |> Option.iter (fun f -> f ())))
-
-                focusedElementKey <- newKey
-                el.OnFocus |> Option.iter (fun f -> f ())
-
         let initialize () =
             let initModel, initCmd = program.Init()
             stateModel <- initModel
@@ -85,7 +87,7 @@ module Render =
                 cmdF dispatch
 
         let focusedElement () =
-            focusedElementKey
+            focusState.FocusedKey
             |> Option.bind (fun key -> findElementByKey currentElement key)
 
         let writeClipboard (text: string) =
@@ -102,7 +104,7 @@ module Render =
 
         let pasteFromClipboard (key: string) =
             let apply (value: string) =
-                if focusedElementKey = Some key then
+                if focusState.FocusedKey = Some key then
                     findElementByKey currentElement key
                     |> Option.iter (fun el -> el.OnPaste |> Option.iter (fun handler -> handler value))
 
@@ -124,25 +126,21 @@ module Render =
                 }
                 |> ignore
 
-        let clearFocus () =
-            focusedElementKey
-            |> Option.iter (fun oldKey ->
-                findElementByKey currentElement oldKey
-                |> Option.iter (fun old -> old.OnBlur |> Option.iter (fun f -> f ())))
+        let applyFocus (next: Focus.State, actions: Focus.Action list) =
+            let changed = next <> focusState
+            focusState <- next
+            List.iter Focus.apply actions
 
-            focusedElementKey <- None
+            if changed then
+                window.RequestFrame()
+
+        let clearFocus () =
+            Focus.blur (fun key -> findElementByKey currentElement key) focusState
+            |> applyFocus
 
         let focusTarget (target: Element) =
-            let newKey = target.Key
-
-            if newKey <> focusedElementKey then
-                focusedElementKey
-                |> Option.iter (fun oldKey ->
-                    findElementByKey currentElement oldKey
-                    |> Option.iter (fun old -> old.OnBlur |> Option.iter (fun f -> f ())))
-
-                focusedElementKey <- newKey
-                target.OnFocus |> Option.iter (fun f -> f ())
+            Focus.focus (fun key -> findElementByKey currentElement key) target focusState
+            |> applyFocus
 
         let routePointerPress (pointer: PointerEvent) =
             match currentResult with
@@ -245,7 +243,7 @@ module Render =
                         let focusable = KeyboardNavigation.collectFocusable currentElement
 
                         let next =
-                            KeyboardNavigation.findNextFocusable focusable focusedElementKey (not modifiers.Shift)
+                            KeyboardNavigation.findNextFocusable focusable focusState.FocusedKey (not modifiers.Shift)
 
                         next |> Option.iter focusTarget
                     | Enter
@@ -367,7 +365,13 @@ module Render =
                             currentElement <- stateView
                             currentResult <- Some result
                             let mt txt ts = canvas.MeasureText(txt, ts)
-                            Paint.paint mt canvas (injectTheme theme stateView) result
+
+                            Paint.paint
+                                mt
+                                canvas
+                                (markFocus focusState.FocusedKey (injectTheme theme stateView))
+                                result
+
                             DebugOverlay.update overlayState layoutMs result
                             DebugOverlay.render canvas overlayConfig overlayState size
 

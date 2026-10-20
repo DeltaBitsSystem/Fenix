@@ -236,3 +236,25 @@ module Paint =
                     childElems <- rest
                     i <- i + 1
                 | _ -> ()
+
+        let focused =
+            match element.Extra.TryFind ElementKeys.IsFocused with
+            | Some(:? bool as value) -> value
+            | _ -> false
+
+        if focused then
+            let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+
+            let ring =
+                { X = result.Rect.X + 1f
+                  Y = result.Rect.Y + 1f
+                  Width = max 0f (result.Rect.Width - 2f)
+                  Height = max 0f (result.Rect.Height - 2f) }
+
+            canvas.DrawRect(
+                ring,
+                None,
+                Some
+                    { Width = 2f
+                      Color = theme.Accent.Primary }
+            )
