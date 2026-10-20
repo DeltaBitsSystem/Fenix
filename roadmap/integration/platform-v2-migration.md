@@ -1,6 +1,7 @@
 # Platform Architecture V2 Atomic Migration
 
 > Approved: 2026-09-13
+> Status: complete on desktop, 2026-10-19. Mobile heads remain planned work (P6).
 > Execution mode: one pass, no backward compatibility
 
 This is the implementation checklist for the normative design in [`../architecture.md`](../architecture.md). When this checklist and the architecture document differ, the architecture document wins. Do not redesign the architecture while implementing it.
@@ -165,13 +166,11 @@ Search the complete repository after validation. Production source, project file
 
 ## Completion Report
 
-The implementation is complete only after code, tests, project files, samples, docs and dependency cleanup agree. Report:
+Completed 2026-10-19.
 
-- Final project/dependency structure.
-- SDL3 binding and graphics path selected, with rationale.
-- Contract and runtime behavior implemented.
-- Desktop and mobile backend status by platform.
-- Exact build, test and smoke commands with outcomes.
-- Any gate impossible solely because a required external SDK/workload or operating system is unavailable.
-
-Do not stop after planning, scaffolding, contract creation or partial migration. Do not ask for approval between steps. Make the smallest durable implementation satisfying the complete document in one pass.
+- Project/dependency structure: `Fenix.Render` and `Fenix.Platform` are independent contracts; `Fenix.Presentation` composes them; `Fenix.Platform.Sdl` and `Fenix.Platform.Headless` implement the platform contracts; `Fenix.Render.Skia` implements `ICanvas`; `Fenix.Presentation.Skia.Sdl` is the only project that composes a platform backend with a renderer backend. No Silk references or packages remain in source, project files or package management.
+- SDL3 binding and graphics path: direct minimal P/Invoke against the system `libSDL3` (ADR-0002); software raster presentation through a persistent N32 Skia surface blitted into the SDL window surface (ADR-0004). The GL path stays the verified fallback for P7.
+- Contracts and runtime: dispatcher with UI-thread affinity, invalidation-driven frame scheduler with coalescing, logical/pixel metrics with scale and safe area, unified pointer model (mouse/touch/pen), physical keys plus committed text and IME composition, async clipboard, cursor and text-input services, cancellable close requests. The Elmish runtime initializes on the dispatcher, rebuilds the view only on model change and layout only on element or size/scale change, pairs `BeginFrame`/`EndFrame`, propagates frame errors after cleanup and disposes subscriptions deterministically.
+- Desktop backend status: Linux verified (XWayland on the dev machine); Windows, macOS and mobile backends are unimplemented roadmap work (P6), not regressions.
+- Commands: `dotnet build Fenix.slnx`; all Expecto suites via `dotnet run --project tests/<Project>`; `timeout 20s dotnet run --project src/Fenix.IDE` exits 124 with idle CPU at zero; `scripts/gates.sh` runs the full gate. On-screen validation and screenshots are recorded in `roadmap/plan/01-platform-runtime.md`.
+- Environment-dependent gates: Android/iOS heads require .NET workloads that are not installed on this host; they are deferred with the mobile phases. Repository-wide fantomas normalization is tracked as the P0 close-out commit (pre-existing format drift, not introduced by the migration).

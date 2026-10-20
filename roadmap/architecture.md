@@ -1,7 +1,7 @@
 # Fenix Architecture
 
-> Last updated: 2026-09-13
-> Status: platform architecture v2 approved for implementation
+> Last updated: 2026-10-19
+> Status: platform architecture v2 implemented on desktop (SDL3 windows plus Skia software presentation); mobile heads and GPU presentation remain planned work
 
 Single source of truth for all architectural information. Do not duplicate this content in other files.
 
@@ -104,7 +104,7 @@ Android and iOS use the official .NET workloads and native application/view life
 
 Mobile application heads must account for suspend/resume, surface loss/restoration, safe areas, density changes, orientation, touch and native text composition. iOS code must be trimming and Native AOT compatible: no runtime code generation, assembly scanning as required behavior, dynamic plugin loading or unbounded reflection. IDE features requiring process creation or arbitrary compilation are desktop capabilities and must not contaminate the shared runtime.
 
-Silk.NET is not part of the target architecture. Once the SDL path reaches feature parity for the existing desktop samples and IDE smoke run, all Silk projects, references, package versions, source files and names are deleted in the same migration. No `IWindowHost` facade or compatibility namespace remains.
+Silk.NET is not part of the architecture. The v2 migration deleted all Silk projects, references, package versions, source files and names. No `IWindowHost` facade, `ISurface`, `IRenderBackend`, `SkiaBridge` or compatibility namespace remains.
 
 ## Backend Abstraction
 
@@ -144,12 +144,11 @@ Headless fakes implement the same contracts for deterministic tests without a na
 
 | Weakness | Severity | Fix Phase | Fix Effort |
 |---|---|---|---|
-| Platform architecture v2 is not implemented yet | Critical | Immediate | High |
-| No DPI/scale types | Critical | Production | Medium |
+| Mobile heads (Android/iOS) not implemented | High | P6 | High |
 | Text wrapping/truncation missing | Critical | Layout follow-up | Medium |
 | `Extra: Map<string, obj>` type-unsafe | High | Layout follow-up | High |
 | No animation framework | High | Future | High |
-| No render/platform project tests | High | Production | Medium |
+| No renderer/presentation project tests | Medium | Production | Medium |
 | Designer and IDE are prototypes | Medium | Designer/IDE | High |
 | No database or persistence layer | Medium | Future | High |
 
