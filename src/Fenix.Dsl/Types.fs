@@ -202,6 +202,9 @@ module ElementKeys =
     [<Literal>]
     let TextMaxLines = "text.maxLines"
 
+    [<Literal>]
+    let Cursor = "element.cursor"
+
 [<RequireQualifiedAccess>]
 type Node =
     | Node of Element

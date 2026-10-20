@@ -165,6 +165,11 @@ module Props =
             { e with
                 Extra = e.Extra.Add(ElementKeys.TextMaxLines, box v) }
 
+    let cursor (v: Fenix.Platform.Cursor) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.Cursor, box v) }
+
     // Events
     let onClick (v: unit -> unit) : Prop = fun e -> { e with OnClick = Some v }
 

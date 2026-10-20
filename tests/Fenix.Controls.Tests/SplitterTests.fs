@@ -1,5 +1,6 @@
 module Fenix.Controls.Tests.SplitterTests
 
+open System.Numerics
 open Expecto
 open Fenix.Core
 open Fenix.Render
@@ -7,8 +8,96 @@ open Fenix.Layout
 open Fenix.Dsl
 open Fenix.Dsl.Props
 open Fenix.Controls
+open Fenix.Platform
 
 let theme = ExtendedTheme.Default
+
+type private NullCanvas() =
+    interface ICanvas with
+        member _.Clear _ = ()
+        member _.DrawRect(_, _, _) = ()
+        member _.DrawRoundedRect(_, _, _, _) = ()
+        member _.DrawLine(_, _, _) = ()
+        member _.DrawText(_, _, _) = ()
+
+        member _.MeasureText(text, _) =
+            { Width = 8f * float32 text.Length
+              Height = 18f
+              Baseline = 14f }
+
+        member _.DrawImage(_, _) = ()
+        member _.PushClip _ = ()
+        member _.PopClip() = ()
+        member _.PushTransform(_: Matrix3x2) = ()
+        member _.PopTransform() = ()
+        member _.Save() = 0
+        member _.RestoreTo _ = ()
+        member _.DrawRectGradient(_, _, _) = ()
+        member _.DrawRoundedRectGradient(_, _, _, _) = ()
+        member _.DrawRectShadow(_, _, _, _) = ()
+        member _.DrawRoundedRectShadow(_, _, _, _, _) = ()
+
+let private emptyNode =
+    { Layout = LayoutProps.Default
+      Children = [||]
+      MeasureContent = None
+      TextBlockData = None
+      Parent = None
+      CachedConstraint = None
+      CachedMeasure = None
+      CachedArrange = None
+      IsMeasureValid = true
+      IsArrangeValid = true }
+
+let private childResult (x, y, w, h) =
+    { Node = emptyNode
+      Rect = { X = x; Y = y; Width = w; Height = h }
+      Children = [||] }
+
+let private render (element: Element) (rect: Rect) (children: LayoutResult array) =
+    match element.RenderCallback with
+    | Some callback ->
+        let canvas = NullCanvas() :> ICanvas
+
+        let result =
+            { Node = emptyNode
+              Rect = rect
+              Children = children }
+
+        callback canvas element result (fun text _ ->
+            { Width = 8f * float32 text.Length
+              Height = 18f
+              Baseline = 14f })
+    | None -> failtest "Splitter must expose a render callback"
+
+let private renderHorizontal (element: Element) =
+    render
+        element
+        { X = 0f
+          Y = 0f
+          Width = 1000f
+          Height = 100f }
+        [| childResult (0f, 0f, 498f, 100f)
+           childResult (498f, 0f, 4f, 100f)
+           childResult (502f, 0f, 498f, 100f) |]
+
+let private renderVertical (element: Element) =
+    render
+        element
+        { X = 0f
+          Y = 0f
+          Width = 100f
+          Height = 1000f }
+        [| childResult (0f, 0f, 100f, 498f)
+           childResult (0f, 498f, 100f, 4f)
+           childResult (0f, 502f, 100f, 498f) |]
+
+let private pane (minWidth: float32) (minHeight: float32) =
+    { Element.Default with
+        Style =
+            { LayoutProps.Default with
+                MinWidth = Some minWidth
+                MinHeight = Some minHeight } }
 
 let tests =
     testList
@@ -60,4 +149,114 @@ let tests =
           test "Splitter.create with Vertical direction" {
               let elem = Splitter.create theme Vertical 0.3f [] Element.Default Element.Default
               Expect.equal elem.Kind Box "Kind should be Box for vertical"
+          }
+          test "divider gets a stable key derived from the splitter key" {
+              let elem =
+                  Splitter.create theme Horizontal 0.5f [ key "workspace" ] Element.Default Element.Default
+
+              Expect.equal elem.Key (Some "workspace") "Container keeps the user key"
+              Expect.equal elem.Children.[1].Key (Some "workspace.divider") "Divider derives from the container key"
+          }
+          test "horizontal drag reports the ratio delta over the container width" {
+              let mutable reported = []
+
+              let splitter =
+                  Splitter.create
+                      theme
+                      Horizontal
+                      0.5f
+                      [ key "drag-width"
+                        onValueChanged (fun value -> reported <- value :: reported) ]
+                      Element.Default
+                      Element.Default
+
+              renderHorizontal splitter
+              let divider = splitter.Children.[1]
+
+              divider.OnPointerDown.Value { X = 500f; Y = 50f }
+              divider.OnPointerMove.Value { X = 600f; Y = 50f }
+              divider.OnPointerUp.Value { X = 600f; Y = 50f }
+
+              Expect.equal (List.head reported) 0.6f "A hundred pixels over a thousand is ten percent"
+          }
+          test "horizontal drag clamps against the first pane minimum" {
+              let mutable reported = []
+
+              let splitter =
+                  Splitter.create
+                      theme
+                      Horizontal
+                      0.5f
+                      [ key "drag-min"; onValueChanged (fun value -> reported <- value :: reported) ]
+                      (pane 400f 0f)
+                      Element.Default
+
+              renderHorizontal splitter
+              let divider = splitter.Children.[1]
+
+              divider.OnPointerDown.Value { X = 500f; Y = 50f }
+              divider.OnPointerMove.Value { X = 0f; Y = 50f }
+
+              Expect.equal (List.head reported) 0.4f "The first pane never goes below its minimum width"
+          }
+          test "vertical drag uses the y axis and the container height" {
+              let mutable reported = []
+
+              let splitter =
+                  Splitter.create
+                      theme
+                      Vertical
+                      0.5f
+                      [ key "drag-height"
+                        onValueChanged (fun value -> reported <- value :: reported) ]
+                      Element.Default
+                      Element.Default
+
+              renderVertical splitter
+              let divider = splitter.Children.[1]
+
+              divider.OnPointerDown.Value { X = 50f; Y = 500f }
+              divider.OnPointerMove.Value { X = 50f; Y = 700f }
+
+              Expect.equal (List.head reported) 0.7f "Vertical drag measures y over height"
+          }
+          test "divider requests the resize cursor" {
+              let horizontal =
+                  Splitter.create theme Horizontal 0.5f [] Element.Default Element.Default
+
+              let vertical =
+                  Splitter.create theme Vertical 0.5f [] Element.Default Element.Default
+
+              Expect.equal
+                  (horizontal.Children.[1].Extra.TryFind ElementKeys.Cursor)
+                  (Some(box Cursor.ResizeHorizontal))
+                  "Horizontal splitter shows the horizontal resize cursor"
+
+              Expect.equal
+                  (vertical.Children.[1].Extra.TryFind ElementKeys.Cursor)
+                  (Some(box Cursor.ResizeVertical))
+                  "Vertical splitter shows the vertical resize cursor"
+          }
+          test "release ends the drag so later moves stop reporting" {
+              let mutable reported = []
+
+              let splitter =
+                  Splitter.create
+                      theme
+                      Horizontal
+                      0.5f
+                      [ key "drag-width"
+                        onValueChanged (fun value -> reported <- value :: reported) ]
+                      Element.Default
+                      Element.Default
+
+              renderHorizontal splitter
+              let divider = splitter.Children.[1]
+
+              divider.OnPointerDown.Value { X = 500f; Y = 50f }
+              divider.OnPointerMove.Value { X = 600f; Y = 50f }
+              divider.OnPointerUp.Value { X = 600f; Y = 50f }
+              divider.OnPointerMove.Value { X = 700f; Y = 50f }
+
+              Expect.equal reported.Length 2 "Only the dragged move and the release report"
           } ]

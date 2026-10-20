@@ -179,6 +179,7 @@ module Render =
             capturedPointer <- None
 
         let mutable hoveredTarget: (string option * Element) option = None
+        let mutable hoveredCursor: Cursor option = None
 
         let sameHoverTarget (previous: Element) (next: Element) =
             match previous.Key, next.Key with
@@ -207,6 +208,17 @@ module Render =
 
                 candidate
                 |> Option.iter (fun element -> element.OnMouseEnter |> Option.iter (fun f -> f ()))
+
+            let cursor =
+                pointerChain point
+                |> List.tryPick (fun element ->
+                    match element.Extra.TryFind ElementKeys.Cursor with
+                    | Some(:? Cursor as value) -> Some value
+                    | _ -> None)
+
+            if cursor <> hoveredCursor then
+                hoveredCursor <- cursor
+                window.Cursor.SetCursor(cursor |> Option.defaultValue Cursor.Default)
 
         let routePointerMove (pointer: PointerEvent) =
             updateHover pointer.Position

@@ -856,4 +856,32 @@ let tests =
               Expect.equal moves [ { X = 200f; Y = 200f } ] "Moves reach the captured element outside its bounds"
               Expect.equal ups [ { X = 200f; Y = 200f } ] "Release reports the final position"
               Expect.equal clicks 1 "Press still dispatches the click"
+          }
+
+          test "pointer hover applies the cursor declared by the deepest element" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame = once (fun () -> window.PublishInput(pointerEvent { X = 5f; Y = 5f } None Set.empty))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      []
+                      [ text
+                            "resize"
+                            [ textStyle TextStyle.Default
+                              key "resize"
+                              width 100f
+                              height 40f
+                              cursor Cursor.ResizeHorizontal ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal window.CursorService.Cursor Cursor.ResizeHorizontal "Hover sets the element cursor"
           } ]
