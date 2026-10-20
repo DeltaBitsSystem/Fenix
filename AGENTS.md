@@ -19,6 +19,7 @@ dotnet run --project tests/Fenix.Dsl.Tests
 dotnet run --project tests/Fenix.Elmish.Tests
 dotnet run --project tests/Fenix.Designer.Tests
 dotnet run --project tests/Fenix.IDE.Tests
+dotnet run --project tests/Fenix.Ai.Tests
 
 # WRONG — this produces NO output and exits silently
 dotnet test tests/Fenix.Layout.Tests   # DO NOT DO THIS
@@ -61,6 +62,7 @@ dotnet run --project tests/Fenix.Dsl.Tests
 dotnet run --project tests/Fenix.Elmish.Tests
 dotnet run --project tests/Fenix.Designer.Tests
 dotnet run --project tests/Fenix.IDE.Tests
+dotnet run --project tests/Fenix.Ai.Tests
 
 # DO NOT use `dotnet test` with Expecto — it produces no output and exits silently.
 # Expecto tests are console apps with [<EntryPoint>]. Use `dotnet run` instead.

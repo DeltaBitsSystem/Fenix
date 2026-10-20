@@ -19,7 +19,7 @@ if grep -ri "silk" src/ tests/ samples/ --exclude-dir=bin --exclude-dir=obj; the
   exit 1
 fi
 
-for project in Core Layout Dsl Elmish Controls Designer IDE; do
+for project in Core Layout Dsl Elmish Controls Designer IDE Ai; do
   step "Tests (Fenix.$project.Tests)"
   dotnet run --project "tests/Fenix.$project.Tests"
 done
