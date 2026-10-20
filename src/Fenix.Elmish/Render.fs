@@ -1,7 +1,6 @@
 namespace Fenix.Elmish
 
 open System.Diagnostics
-open System
 open Fenix.Core
 open Fenix.Platform
 open Fenix.Render
@@ -33,16 +32,12 @@ module Render =
         let mutable cachedElement: Element option = None
         let mutable cachedLayoutNode: LayoutNode option = None
         let mutable cachedResult: LayoutResult option = None
-        let mutable cachedWindowSize: Size = Unchecked.defaultof<Size>
+        let mutable cachedMetrics: WindowMetrics option = None
         let mutable focusedElementKey: string option = None
 
         let mutable stateModel = Unchecked.defaultof<'model>
-        let mutable stateCmds: Cmd<'msg> = []
         let mutable stateView = Unchecked.defaultof<Element>
-        let mutable prevView = Unchecked.defaultof<Element>
         let mutable viewDirty = false
-
-        let sw = Stopwatch.StartNew()
 
         let overlayState = DebugOverlayState.create ()
         let mutable overlayConfig = DebugOverlayConfig.defaults
@@ -51,7 +46,6 @@ module Render =
             let oldModel = stateModel
             let newModel, newCmd = program.Update msg stateModel
             stateModel <- newModel
-            stateCmds <- newCmd
 
             if not (Unchecked.equals oldModel newModel) then
                 viewDirty <- true
@@ -78,17 +72,16 @@ module Render =
                 focusedElementKey <- newKey
                 el.OnFocus |> Option.iter (fun f -> f ())
 
-        let initModel, initCmd = program.Init()
-        stateModel <- initModel
-        stateCmds <- initCmd
-        stateView <- program.View initModel dispatch
-        prevView <- stateView
-        viewDirty <- false
+        let initialize () =
+            let initModel, initCmd = program.Init()
+            stateModel <- initModel
+            stateView <- program.View initModel dispatch
+            viewDirty <- false
 
-        Logger.info LogArea.Elmish (obj ()) (sprintf "Model initialized, %d commands" initCmd.Length)
+            Logger.info LogArea.Elmish (obj ()) (sprintf "Model initialized, %d commands" initCmd.Length)
 
-        for cmdF in initCmd do
-            cmdF dispatch
+            for cmdF in initCmd do
+                cmdF dispatch
 
         let handleEvent (evt: InputEvent) =
             Logger.verbose LogArea.Input (obj ()) (sprintf "Input: %A" (evt.GetType().Name))
@@ -168,86 +161,102 @@ module Render =
             | Some msg -> dispatch msg
             | None -> ()
 
+        if window.Dispatcher.CheckAccess() then
+            initialize ()
+        else
+            window.Dispatcher.Post initialize
+
         use inputSubscription = window.InputEvents.Subscribe(handleEvent)
 
         let mutable frameCount = 0
 
         use frameSubscription =
             window.Scheduler.FrameRequested.Subscribe(fun (timestamp, elapsed) ->
+                let metrics = window.Metrics
+
                 let frameInfo =
                     { Timestamp = timestamp
                       Elapsed = elapsed
-                      Metrics = window.Metrics }
+                      Metrics = metrics }
 
                 match presenter.BeginFrame frameInfo with
                 | None -> ()
                 | Some canvas ->
                     try
-                        frameCount <- frameCount + 1
-                        Logger.debug LogArea.Render (obj ()) (sprintf "Render callback entry (frame %d)" frameCount)
-                        let size = window.Metrics.LogicalSize
+                        try
+                            frameCount <- frameCount + 1
 
-                        if viewDirty then
-                            Logger.debug LogArea.Elmish (obj ()) (sprintf "View recomputed (frame %d)" frameCount)
-                            stateView <- program.View stateModel dispatch
-                            prevView <- stateView
-                            viewDirty <- false
+                            Logger.debug
+                                LogArea.Render
+                                (obj ())
+                                (sprintf "Render callback entry (frame %d)" frameCount)
 
-                        canvas.Clear clearColor
-                        Logger.debug LogArea.Render (obj ()) (sprintf "Canvas cleared (frame %d)" frameCount)
-                        let windowChanged = size <> cachedWindowSize
+                            let size = metrics.LogicalSize
 
-                        let elementChanged =
-                            match cachedElement with
-                            | Some prev -> not (obj.ReferenceEquals(prev, stateView))
-                            | None -> true
+                            if viewDirty then
+                                Logger.debug LogArea.Elmish (obj ()) (sprintf "View recomputed (frame %d)" frameCount)
+                                stateView <- program.View stateModel dispatch
+                                viewDirty <- false
 
-                        let layoutMs =
+                            canvas.Clear clearColor
+                            Logger.debug LogArea.Render (obj ()) (sprintf "Canvas cleared (frame %d)" frameCount)
+
+                            let elementChanged =
+                                match cachedElement with
+                                | Some prev -> not (obj.ReferenceEquals(prev, stateView))
+                                | None -> true
+
+                            let metricsChanged =
+                                match cachedMetrics with
+                                | Some prev -> prev.LogicalSize <> size || prev.ScaleFactor <> metrics.ScaleFactor
+                                | None -> true
+
                             if elementChanged then
                                 Measure.resetStats ()
                                 let mt txt ts = canvas.MeasureText(txt, ts)
-                                let layoutNode = ToLayout.toLayoutNode mt stateView
-                                cachedLayoutNode <- Some layoutNode
+                                cachedLayoutNode <- Some(ToLayout.toLayoutNode mt stateView)
                                 cachedElement <- Some stateView
 
-                            if windowChanged || elementChanged then
-                                Logger.debug
-                                    LogArea.Layout
-                                    (obj ())
-                                    (sprintf
-                                        "Starting layout (frame %d, windowChanged=%b, elementChanged=%b)"
-                                        frameCount
-                                        windowChanged
-                                        elementChanged)
+                            let layoutMs =
+                                if metricsChanged || elementChanged then
+                                    Logger.debug
+                                        LogArea.Layout
+                                        (obj ())
+                                        (sprintf
+                                            "Starting layout (frame %d, metricsChanged=%b, elementChanged=%b)"
+                                            frameCount
+                                            metricsChanged
+                                            elementChanged)
 
-                                let sw2 = Stopwatch.StartNew()
-                                let layoutNode = cachedLayoutNode.Value
-                                let r = LayoutCompute.compute size layoutNode
-                                sw2.Stop()
-                                let ms = float sw2.ElapsedMilliseconds
+                                    let sw = Stopwatch.StartNew()
+                                    let r = LayoutCompute.compute size cachedLayoutNode.Value
+                                    sw.Stop()
+                                    cachedResult <- Some r
+                                    cachedMetrics <- Some metrics
 
-                                Logger.debug
-                                    LogArea.Layout
-                                    (obj ())
-                                    (sprintf "Layout total: %dms (frame %d)" sw2.ElapsedMilliseconds frameCount)
+                                    Logger.debug
+                                        LogArea.Layout
+                                        (obj ())
+                                        (sprintf "Layout total: %dms (frame %d)" sw.ElapsedMilliseconds frameCount)
 
-                                cachedResult <- Some r
-                                cachedWindowSize <- size
-                                ms
-                            else
-                                0.0
+                                    float sw.ElapsedMilliseconds
+                                else
+                                    0.0
 
-                        let result = cachedResult.Value
-                        currentElement <- stateView
-                        currentResult <- Some result
-                        let mt txt ts = canvas.MeasureText(txt, ts)
-                        let rootWithTheme = injectTheme theme stateView
-                        Paint.paint mt canvas rootWithTheme result
-                        DebugOverlay.update overlayState layoutMs result
-                        DebugOverlay.render canvas overlayConfig overlayState size
+                            let result = cachedResult.Value
+                            currentElement <- stateView
+                            currentResult <- Some result
+                            let mt txt ts = canvas.MeasureText(txt, ts)
+                            Paint.paint mt canvas (injectTheme theme stateView) result
+                            DebugOverlay.update overlayState layoutMs result
+                            DebugOverlay.render canvas overlayConfig overlayState size
 
-                        if frameCount = 1 then
-                            Logger.info LogArea.Render (obj ()) (sprintf "First frame rendered successfully")
+                            if frameCount = 1 then
+                                Logger.info LogArea.Render (obj ()) (sprintf "First frame rendered successfully")
+                        with ex ->
+                            Logger.error LogArea.Render (obj ()) (sprintf "Frame %d failed: %O" frameCount ex)
+
+                            reraise ()
                     finally
                         presenter.EndFrame())
 
