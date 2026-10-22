@@ -28,7 +28,7 @@ action is available headlessly.
 
 | ID | Task | Deliverable and acceptance | Size |
 |---|---|---|---|
-| P3.T1 | Designer geometry | A module that maps the current document, the preview constraint and the layout result to `nodeId -> Rect` (including nested containers), reusing the existing Element/Layout pipeline. Acceptance: unit tests with a nested document | M |
+| [x] P3.T1 | Designer geometry | A module that maps the current document, the preview constraint and the layout result to `nodeId -> Rect` (including nested containers), reusing the existing Element/Layout pipeline. Acceptance: unit tests with a nested document. Done 2026-10-21: `DesignerGeometry.compute`/`computeWithMeasure` render the existing `DesignerCanvas` preview through `ToLayout.toLayoutNode` and `LayoutCompute.compute`; `tryFind`, `nodeAt` and `containerAt` cover lookup, deepest hit testing and drop containers; preview keys centralized in `DesignerCanvas.nodeKey`/`tryNodeId`; 5 new tests cover nested containers, constraint resizing, hit testing, drop containers and determinism. | M |
 | P3.T2 | Real drop targets | Rewrite `findDropTarget` against P3.T1 geometry: nearest containing container, insertion index from child rects, no zero-size rects, deterministic result. Acceptance: tests for overlap, nesting and edges | M |
 | P3.T3 | Hover | Assign `HoveredId` from pointer-over geometry; paint hover border; clear on leave. Acceptance: tests plus screenshot | S |
 | P3.T4 | Drag from toolbox | Press-drag from palette with in-canvas preview; drop inserts via a single `InsertNode` transaction; keep click-to-insert. Acceptance: gesture test producing one undo entry | M |

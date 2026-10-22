@@ -10,6 +10,7 @@
     <Compile Include="DragDrop.fs" />
     <Compile Include="CodeGenerator.fs" />
     <Compile Include="DesignerCanvas.fs" />
+    <Compile Include="DesignerGeometry.fs" />
     <Compile Include="PropertyInspector.fs" />
     <Compile Include="ToolboxPalette.fs" />
     <Compile Include="ComponentTree.fs" />

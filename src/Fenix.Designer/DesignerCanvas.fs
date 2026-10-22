@@ -10,6 +10,17 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 
 module DesignerCanvas =
+    [<Literal>]
+    let nodeKeyPrefix = "designer."
+
+    let nodeKey (nodeId: string) = nodeKeyPrefix + nodeId
+
+    let tryNodeId (key: string) =
+        if key.StartsWith(nodeKeyPrefix, StringComparison.Ordinal) then
+            Some(key.Substring(nodeKeyPrefix.Length))
+        else
+            None
+
     let private number (value: string) =
         Single.Parse(value, CultureInfo.InvariantCulture)
 
@@ -19,7 +30,7 @@ module DesignerCanvas =
 
         Color.rgb (channel 1) (channel 3) (channel 5)
 
-    let private visualProps (node: DesignerNode) =
+    let private visualProps (theme: ExtendedTheme) (node: DesignerNode) =
         let layout =
             node.Properties
             |> Map.toList
@@ -37,7 +48,7 @@ module DesignerCanvas =
                 Map.containsKey "FontSize" node.Properties
                 || Map.containsKey "Color" node.Properties
             then
-                let primary = ExtendedTheme.Default.Text.Primary
+                let primary = theme.Text.Primary
 
                 [ textStyle (
                       toTextStyle
@@ -56,35 +67,41 @@ module DesignerCanvas =
 
         layout @ style
 
-    let rec renderDesignerNode (state: DesignerState) dispatch (node: DesignerNode) =
-        let theme = ExtendedTheme.Default
-
+    let rec renderDesignerNodeWith (activeTheme: ExtendedTheme) (state: DesignerState) dispatch (node: DesignerNode) =
         let property name fallback =
             Map.tryFind name node.Properties |> Option.defaultValue fallback
 
         let props =
-            [ key ("designer." + node.Id); onClick (fun () -> dispatch node.Id) ]
-            @ visualProps node
+            [ key (nodeKey node.Id)
+              theme activeTheme
+              onClick (fun () -> dispatch node.Id) ]
+            @ visualProps activeTheme node
 
         let label = property "Text" node.Name
 
         let element =
             match node.Kind with
-            | Box -> vstack props (node.Children |> List.map (renderDesignerNode state dispatch))
+            | Box -> vstack props (node.Children |> List.map (renderDesignerNodeWith activeTheme state dispatch))
             | ScrollContainer ->
-                ScrollContainer.create theme props (node.Children |> List.map (renderDesignerNode state dispatch))
+                ScrollContainer.create
+                    activeTheme
+                    props
+                    (node.Children |> List.map (renderDesignerNodeWith activeTheme state dispatch))
             | Text -> text label props
             | Button -> button label props
             | TextInput ->
-                TextInput.create theme (property "Text" "") (property "Placeholder" "") props (fun _ ->
+                TextInput.create activeTheme (property "Text" "") (property "Placeholder" "") props (fun _ ->
                     dispatch node.Id)
             | Checkbox ->
-                Checkbox.create theme (property "Checked" "false" = "true") label props (fun _ -> dispatch node.Id)
+                Checkbox.create activeTheme (property "Checked" "false" = "true") label props (fun _ ->
+                    dispatch node.Id)
             | RadioButton ->
-                RadioButton.create theme (property "Selected" "false" = "true") label props (fun _ -> dispatch node.Id)
-            | Slider -> Slider.create theme (property "Value" "50" |> number) 0f 100f props (fun _ -> dispatch node.Id)
+                RadioButton.create activeTheme (property "Selected" "false" = "true") label props (fun _ ->
+                    dispatch node.Id)
+            | Slider ->
+                Slider.create activeTheme (property "Value" "50" |> number) 0f 100f props (fun _ -> dispatch node.Id)
             | ComboBox ->
-                ComboBox.create theme [ "Opcion 1"; "Opcion 2"; "Opcion 3" ] 0 props (fun _ -> dispatch node.Id)
+                ComboBox.create activeTheme [ "Opcion 1"; "Opcion 2"; "Opcion 3" ] 0 props (fun _ -> dispatch node.Id)
             | _ ->
                 vstack
                     props
@@ -102,10 +119,13 @@ module DesignerCanvas =
         | Some color -> element |> border { Width = 1f; Color = color }
         | None -> element
 
-    let create state onSelectNode props =
+    let renderDesignerNode state dispatch node =
+        renderDesignerNodeWith ExtendedTheme.Default state dispatch node
+
+    let createWith theme state onSelectNode props =
         let content =
             match DesignerDocument.validate state.RootNode with
-            | Ok() -> renderDesignerNode state onSelectNode state.RootNode
+            | Ok() -> renderDesignerNodeWith theme state onSelectNode state.RootNode
             | Result.Error message -> text message []
 
         vstack
@@ -114,3 +134,6 @@ module DesignerCanvas =
                overflow Overflow.Scroll ]
              @ props)
             [ content ]
+
+    let create state onSelectNode props =
+        createWith ExtendedTheme.Default state onSelectNode props

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="DesignerGeometryTests.fs" />
     <Compile Include="DesignerTests.fs" />
   </ItemGroup>
   <ItemGroup>

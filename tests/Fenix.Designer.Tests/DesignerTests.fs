@@ -284,7 +284,9 @@ let designerTests =
 
               Expect.isError
                   (CodeGenerator.generateViewModule "Injected\nCode" (root ()))
-                  "Module names must be validated" ]
+                  "Module names must be validated"
+
+          GeometryTests.tests ]
 
 [<EntryPoint>]
 let main args =
