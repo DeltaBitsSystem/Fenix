@@ -32,6 +32,11 @@ dotnet run --project tests/Fenix.Controls.Tests
 dotnet run --project tests/Fenix.Elmish.Tests
 dotnet run --project tests/Fenix.Designer.Tests
 dotnet run --project tests/Fenix.IDE.Tests
+dotnet run --project tests/Fenix.Platform.Tests
+dotnet run --project tests/Fenix.Ai.Tests
+
+# Run every suite in order
+scripts/gates.sh
 
 # Filter tests (Expecto arguments)
 dotnet run --project tests/Fenix.Layout.Tests -- --filter "test name"
@@ -57,13 +62,28 @@ Use descriptive prefixes:
 3. **Build before committing** — Run `dotnet build Fenix.slnx` to check for type errors.
 4. **Test before committing** — Run `dotnet run --project <test-project>` for the affected test project(s).
 5. **Format with fantomas** — Run `dotnet fantomas src/ tests/ samples/` on changed files.
-6. **Run the gates** — `scripts/gates.sh` runs the format check, build, all seven test suites, and the smoke runs in order, failing on the first error.
+6. **Run the gates** — `scripts/gates.sh` runs the format check, build, all nine test suites, and the smoke runs in order, failing on the first error.
 
 ### Commit Messages
 
 - Use the imperative mood: "Add feature", not "Added feature".
 - Keep the subject line under 72 characters.
 - Reference the task or issue when applicable: `Fix layout overflow #42`.
+- For roadmap work, start the subject with the task ID: `P3.T2 Add real drop targets`.
+
+### Roadmap Work
+
+[ROADMAP.md](ROADMAP.md) is the phase index and `roadmap/plan/` holds the task
+rows. Before starting work:
+
+1. Read `AGENTS.md`, `ROADMAP.md`, the current phase plan, and the relevant ADRs.
+2. Pick one task. One task is one commit; do not mix unrelated cleanup.
+3. Keep the phase row updated: mark `[x]` and append a short `Done <date>:` note,
+   or leave the box open and add a `Blocked:` note that names the blocker.
+4. Open a draft PR for large tasks so the architecture can be challenged early.
+5. Do not claim a suite, screenshot, or manual flow you did not verify.
+
+The task ID in the commit subject is how a change is traced back to the plan.
 
 ### Code Conventions
 
@@ -116,15 +136,32 @@ Strict dependency direction — a lower layer must never reference a higher laye
 - Prefer `test "description" { ... }` with descriptive names.
 - Use `Expect.equal`, `Expect.isTrue`, `Expect.hasLength` for assertions.
 
+## AI-Assisted Contributions
+
+AI agents are first-class contributors, but a human owns every change.
+
+- Give the agent `AGENTS.md` and the phase plan, not just the immediate file.
+- Require the agent to build and test the projects it touched.
+- Review the diff for invented APIs, missing tests, dead code, and secrets.
+- Disclose substantial agent involvement in the PR description.
+- Never let an agent commit credentials, tokens, or generated build output.
+
+The same review and verification rules apply to agent-authored and human-authored
+work.
+
 ## Pull Request Process
+
+Use the pull request template. It mirrors the checklist below.
 
 ### Before Submitting
 
 - [ ] Code compiles without warnings (`TreatWarningsAsErrors=true` is on)
-- [ ] All tests pass (`scripts/gates.sh`)
+- [ ] All nine suites pass (`scripts/gates.sh`)
 - [ ] Code is formatted with fantomas
 - [ ] New features have tests
+- [ ] The roadmap row is updated when this completes a task
 - [ ] Breaking changes are documented
+- [ ] No build artifacts, secrets, or tokens are committed
 
 ### PR Description Template
 
@@ -172,14 +209,22 @@ src/
 
 ## Reporting Issues
 
-- Use GitHub issues.
-- Include steps to reproduce.
-- Include .NET version and OS.
-- Include error messages and stack traces.
+- Use the issue templates: bug report or feature request.
+- Include steps to reproduce, the Fenix commit, .NET SDK version, and OS.
+- Include error messages and stack traces; redact tokens and private paths.
+- Check `ROADMAP.md` and the phase plans before filing a feature request.
+- Report vulnerabilities privately through the Security tab, following
+  [SECURITY.md](SECURITY.md). Do not open a public issue.
+
+Label conventions for maintainers are in [docs/labels.md](docs/labels.md).
 
 ## Additional Resources
 
-For AI-assisted development workflows, see `AGENTS.md` in the project root.
+- [AGENTS.md](AGENTS.md) — code conventions, architecture rules, AI workflow
+- [ROADMAP.md](ROADMAP.md) — phase index and exit criteria
+- [docs/async.md](docs/async.md) — cancellable async commands and HTTP
+- [docs/labels.md](docs/labels.md) — issue and roadmap label conventions
+- [SECURITY.md](SECURITY.md) — private vulnerability reporting
 
 ## License
 

@@ -268,7 +268,7 @@ The roadmap documents planned work; it is not a claim that those features are pr
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, testing, and pull request conventions, and [AGENTS.md](AGENTS.md) for development conventions, code style, testing workflow, and AI-assisted contribution guidelines.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, testing, and pull request conventions, and [AGENTS.md](AGENTS.md) for development conventions, code style, testing workflow, and AI-assisted contribution guidelines. Report vulnerabilities privately through [SECURITY.md](SECURITY.md); never open a public security issue.
 
 Key points:
 

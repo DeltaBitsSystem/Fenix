@@ -1,0 +1,66 @@
+name: Feature request
+description: Propose a capability for the toolkit, designer, Studio, or AI layer
+title: "[Feature]: "
+labels:
+  - enhancement
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check ROADMAP.md and the phase plans under roadmap/plan/ first. Most
+        work is planned by numbered task; link the task when one exists.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you unable to do today, and for whom does it matter?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the API, UI, or workflow you expect. Keep it concrete.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing ecosystem tools, workarounds, or simpler options.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Fenix.Core
+        - Fenix.Layout
+        - Fenix.Dsl
+        - Fenix.Controls
+        - Fenix.Elmish
+        - Fenix.Designer
+        - Fenix Studio (IDE)
+        - Fenix.Ai
+        - Fenix.Platform / rendering backend
+        - Samples and documentation
+        - Ecosystem integration
+    validations:
+      required: true
+  - type: input
+    id: roadmap
+    attributes:
+      label: Roadmap task
+      description: Phase and task ID if this is already planned, for example P3.T2.
+      placeholder: P3.T2
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How should a reviewer verify that this is done?
+    validations:
+      required: false
