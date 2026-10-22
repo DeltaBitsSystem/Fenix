@@ -13,4 +13,6 @@ let main argv =
               SseTests.tests
               OpenAiCompatibleTests.tests
               AnthropicTests.tests
-              AgentAdapterTests.tests ])
+              AgentAdapterTests.tests
+              ChatGptAuthTests.tests
+              ChatGptProviderTests.tests ])

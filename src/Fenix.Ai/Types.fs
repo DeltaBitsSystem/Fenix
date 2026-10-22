@@ -90,6 +90,7 @@ type AiError =
     | ServerError of string
     | NetworkError of string
     | ProtocolError of string
+    | ProviderFailure of provider: string * code: string * message: string
 
 module AiError =
     let message error =
@@ -100,12 +101,16 @@ module AiError =
         | ServerError value -> value
         | NetworkError value -> value
         | ProtocolError value -> value
+        | ProviderFailure(_, _, value) -> value
 
     let isTransient error =
         match error with
         | RateLimited _
         | ServerError _
         | NetworkError _ -> true
+        | ProviderFailure(_, code, _) ->
+            code = "subscription_sharing_usage_unavailable"
+            || code = "subscription_sharing_user_unavailable"
         | AuthenticationFailure _
         | InvalidRequest _
         | ProtocolError _ -> false

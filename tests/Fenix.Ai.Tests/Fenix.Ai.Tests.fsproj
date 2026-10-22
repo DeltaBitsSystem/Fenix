@@ -6,6 +6,8 @@
     <Compile Include="OpenAiCompatibleTests.fs" />
     <Compile Include="AnthropicTests.fs" />
     <Compile Include="AgentAdapterTests.fs" />
+    <Compile Include="ChatGptAuthTests.fs" />
+    <Compile Include="ChatGptProviderTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

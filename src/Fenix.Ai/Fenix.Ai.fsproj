@@ -5,9 +5,12 @@
   <ItemGroup>
     <Compile Include="Types.fs" />
     <Compile Include="AgentAdapters.fs" />
+    <Compile Include="TokenStore.fs" />
     <Compile Include="Provider.fs" />
     <Compile Include="Sse.fs" />
+    <Compile Include="ChatGptAuth.fs" />
     <Compile Include="OpenAiCompatible.fs" />
     <Compile Include="Anthropic.fs" />
+    <Compile Include="ChatGptProvider.fs" />
   </ItemGroup>
 </Project>
