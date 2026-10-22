@@ -8,6 +8,9 @@
     <Compile Include="Commands.fs" />
     <Compile Include="FSharpCompiler.fs" />
     <Compile Include="ErrorList.fs" />
+    <Compile Include="Model.fs" />
+    <Compile Include="Update.fs" />
+    <Compile Include="View.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

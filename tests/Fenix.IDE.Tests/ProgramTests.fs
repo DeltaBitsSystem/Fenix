@@ -35,7 +35,44 @@ let private noModifiers =
 let tests =
     testList
         "Fenix IDE documents"
-        [ testCase "editing a document marks its project file dirty"
+        [ testCase "menu bar exposes only implemented actions"
+          <| fun () ->
+              let initial = state ()
+              let menu = (IdeView.view initial ignore).Children |> List.head
+
+              let items =
+                  menu.Children |> List.filter (fun element -> element.Kind = ElementKind.Button)
+
+              Expect.isTrue (not items.IsEmpty) "The menu bar must expose its actions"
+
+              for item in items do
+                  Expect.isSome
+                      item.OnClick
+                      (sprintf "Menu item '%s' must have an action" (item.Text |> Option.defaultValue "?"))
+
+              for removed in [ "Archivo"; "Editar"; "Ver" ] do
+                  Expect.isFalse
+                      (menu.Children |> List.exists (fun element -> element.Text = Some removed))
+                      (sprintf "Menu item '%s' must be absent while it has no action" removed)
+
+              let mutable dispatched = None
+
+              let menu =
+                  (IdeView.view initial (fun message -> dispatched <- Some message)).Children
+                  |> List.head
+
+              let executeButton =
+                  menu.Children |> List.find (fun element -> element.Text = Some "Ejecutar")
+
+              executeButton.OnClick.Value()
+
+              match dispatched with
+              | Some Compile -> ()
+              | _ -> failtest "The Execute menu item must dispatch Compile"
+
+              let compiling, _ = Ide.update Compile initial
+              Expect.isTrue compiling.IsCompiling "The menu action must be handled"
+          testCase "editing a document marks its project file dirty"
           <| fun () ->
               let initial = state ()
               let changed = CodeEditorState.ofUnsavedText "let changed = true"
