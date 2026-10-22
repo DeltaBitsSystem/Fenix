@@ -1,0 +1,505 @@
+module Fenix.Elmish.Tests.InteractionTests
+
+open Expecto
+open Fenix.Core
+open Fenix.Dsl
+open Fenix.Dsl.Props
+open Fenix.Platform
+open Fenix.Platform.Headless
+open Fenix.Presentation
+open Fenix.Render
+open Fenix.Elmish
+open Fenix.Elmish.Tests.Harness
+open Fenix.Controls
+
+let theme = ExtendedTheme.Default
+
+let tests =
+    testList
+        "Interaction"
+        [ test "typing keeps focus on a TextInput across model updates" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable changes = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } (Some Primary) Set.empty)
+                              window.PublishInput(TextCommitted "hello")
+                              window.PublishInput(TextCommitted "!"))
+                  )
+
+              let view (text: string) (dispatch: string -> unit) =
+                  vstack
+                      []
+                      [ TextInput.create theme text "Name" [ key "name"; width 200f; height 32f ] (fun value ->
+                            changes <- value :: changes
+                            dispatch value) ]
+
+              let program =
+                  Program.mkProgram (fun () -> "", Cmd.none) (fun (value: string) _ -> value, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal
+                  (List.rev changes)
+                  [ "hello"; "hello!" ]
+                  "The same control keeps the text stream after the model update"
+          }
+
+          test "slider drag reports values through the model" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable values = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 100f; Y = 10f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 150f; Y = 10f } None (Set.singleton Primary))
+                              window.PublishInput(pointerEvent { X = 150f; Y = 10f } (Some Primary) Set.empty))
+                  )
+
+              let view (value: float32) (dispatch: float32 -> unit) =
+                  vstack
+                      []
+                      [ Slider.create theme value 0f 100f [ key "slider"; width 200f; height 20f ] (fun next ->
+                            values <- next :: values
+                            dispatch next) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 50f, Cmd.none) (fun (value: float32) _ -> value, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              let last = List.head values
+              Expect.isTrue (last > 50f) "Dragging right increases the value"
+              Expect.isTrue (abs (last - 75f) <= 10f) "The value follows the pointer over the track"
+          }
+
+          test "checkbox click toggles through the model" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable toggles = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } (Some Primary) Set.empty))
+                  )
+
+              let view (checked': bool) (dispatch: bool -> unit) =
+                  vstack
+                      []
+                      [ Checkbox.create theme checked' "Enable" [ key "check"; width 200f; height 32f ] (fun value ->
+                            toggles <- value :: toggles
+                            dispatch value) ]
+
+              let program =
+                  Program.mkProgram (fun () -> false, Cmd.none) (fun (value: bool) _ -> value, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.rev toggles) [ true ] "One press toggles the checkbox once"
+          }
+
+          test "combo keyboard selection commits the highlighted index" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable picks = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } (Some Primary) Set.empty)
+                              window.PublishInput(keyEvent ArrowDown noModifiers)
+                              window.PublishInput(keyEvent Enter noModifiers))
+                  )
+
+              let view (index: int) (dispatch: int -> unit) =
+                  vstack
+                      []
+                      [ ComboBox.create
+                            theme
+                            [ "One"; "Two"; "Three" ]
+                            index
+                            [ key "combo"; width 200f; height 32f ]
+                            (fun next ->
+                                picks <- next :: picks
+                                dispatch next) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (value: int) _ -> value, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.head picks) 1 "Down then Enter selects the second item"
+          }
+
+          test "tab header click changes the active tab through the runtime" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable tabs = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 240f; Y = 18f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 240f; Y = 18f } (Some Primary) Set.empty))
+                  )
+
+              let view (active: int) (dispatch: int -> unit) =
+                  vstack
+                      []
+                      [ TabControl.create
+                            theme
+                            [ "One", text "one" []; "Two", text "two" [] ]
+                            active
+                            [ key "tabs"; width 320f; height 120f ]
+                            (fun next ->
+                                tabs <- next :: tabs
+                                dispatch next) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (value: int) _ -> value, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.rev tabs) [ 1 ] "The second header selects the second tab once"
+          }
+
+          test "tree toggle expands a collapsed node through the runtime" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable toggles = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 12f; Y = 19f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 12f; Y = 19f } (Some Primary) Set.empty))
+                  )
+
+              let nodes =
+                  [ { Label = "Root"
+                      Children = [ { Label = "Child"; Children = [] } ] } ]
+
+              let view (expanded: Set<string>) (dispatch: string -> unit) =
+                  vstack
+                      []
+                      [ TreeView.create theme nodes expanded [ key "tree"; width 300f; height 200f ] (fun label ->
+                            toggles <- label :: toggles
+                            dispatch label) ]
+
+              let program =
+                  Program.mkProgram
+                      (fun () -> Set.empty, Cmd.none)
+                      (fun (label: string) (expanded: Set<string>) ->
+                          if expanded.Contains label then
+                              expanded.Remove label, Cmd.none
+                          else
+                              expanded.Add label, Cmd.none)
+                      view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.rev toggles) [ "Root" ] "The toggle area expands the root once"
+          }
+
+          test "tree row click selects a visible node through the runtime" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable selections = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 60f; Y = 41f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 60f; Y = 41f } (Some Primary) Set.empty))
+                  )
+
+              let nodes =
+                  [ { Label = "Root"
+                      Children = [ { Label = "Child"; Children = [] } ] } ]
+
+              let view (selected: string option) (dispatch: string -> unit) =
+                  vstack
+                      []
+                      [ TreeView.create
+                            theme
+                            nodes
+                            (Set.singleton "Root")
+                            [ key "tree-selection"
+                              width 300f
+                              height 200f
+                              TreeView.onSelect (fun label ->
+                                  selections <- label :: selections
+                                  dispatch label) ]
+                            ignore ]
+
+              let program =
+                  Program.mkProgram
+                      (fun () -> None, Cmd.none)
+                      (fun (label: string) (_: string option) -> Some label, Cmd.none)
+                      view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.rev selections) [ "Child" ] "Clicking the child row selects it"
+          }
+
+          test "list row click selects an item through the runtime" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable selected = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 50f; Y = 48f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 50f; Y = 48f } (Some Primary) Set.empty))
+                  )
+
+              let view (index: int) (dispatch: int -> unit) =
+                  vstack
+                      []
+                      [ ListView.create
+                            theme
+                            [ "Alpha"; "Beta"; "Gamma" ]
+                            index
+                            [ key "list"; width 200f; height 200f ]
+                            (fun next ->
+                                selected <- next :: selected
+                                dispatch next) ]
+
+              let program =
+                  Program.mkProgram (fun () -> -1, Cmd.none) (fun (value: int) _ -> value, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.rev selected) [ 1 ] "The second row reports its index"
+          }
+
+          test "data grid cell click selects its row through the runtime" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable rows = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 60f; Y = 46f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 60f; Y = 46f } (Some Primary) Set.empty))
+                  )
+
+              let columns =
+                  [ { Header = "Name"
+                      Width = 120f
+                      accessor = fun row -> string row } ]
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      []
+                      [ DataGrid.create
+                            theme
+                            columns
+                            [ box "Alpha"; box "Beta" ]
+                            [ key "grid"
+                              width 300f
+                              height 200f
+                              DataGrid.onRowSelected (fun index -> rows <- index :: rows) ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> -1, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.rev rows) [ 0 ] "The first data row reports index zero"
+          }
+
+          test "splitter drag reports the new ratio through the runtime" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable ratios = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 200f; Y = 50f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 300f; Y = 50f } None (Set.singleton Primary))
+                              window.PublishInput(pointerEvent { X = 300f; Y = 50f } (Some Primary) Set.empty))
+                  )
+
+              let view (ratio: float32) (dispatch: float32 -> unit) =
+                  vstack
+                      []
+                      [ Splitter.create
+                            theme
+                            Horizontal
+                            ratio
+                            [ key "split"
+                              width 400f
+                              height 100f
+                              onValueChanged (fun value ->
+                                  ratios <- value :: ratios
+                                  dispatch value) ]
+                            (text "left" [])
+                            (text "right" []) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0.5f, Cmd.none) (fun (value: float32) _ -> value, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              let last = List.head ratios
+              Expect.isTrue (abs (last - 0.75f) <= 0.05f) "A hundred pixels over four hundred is about a quarter"
+          }
+
+          test "button click dispatches through the runtime" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable clicks = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } (Some Primary) Set.empty))
+                  )
+
+              let view (count: int) (dispatch: unit -> unit) =
+                  vstack
+                      []
+                      [ button
+                            "Go"
+                            [ key "go"
+                              width 100f
+                              height 32f
+                              onClick (fun () ->
+                                  clicks <- clicks + 1
+                                  dispatch ()) ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun () (count: int) -> count + 1, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal clicks 1 "One press dispatches one click"
+          }
+
+          test "radio button click reports the selected state" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable selections = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } (Some Primary) Set.empty))
+                  )
+
+              let view (selected: bool) (dispatch: bool -> unit) =
+                  vstack
+                      []
+                      [ RadioButton.create theme selected "Option" [ key "radio"; width 160f; height 32f ] (fun next ->
+                            selections <- next :: selections
+                            dispatch next) ]
+
+              let program =
+                  Program.mkProgram (fun () -> false, Cmd.none) (fun (value: bool) _ -> value, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.rev selections) [ true ] "Clicking an unselected radio reports true"
+          }
+
+          test "code editor typing updates the buffer through the runtime" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable texts = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 100f; Y = 40f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 100f; Y = 40f } (Some Primary) Set.empty)
+                              window.PublishInput(TextCommitted "a"))
+                  )
+
+              let view (state: CodeEditorState) (dispatch: CodeEditorState -> unit) =
+                  vstack
+                      []
+                      [ CodeEditor.create
+                            state
+                            (fun next ->
+                                texts <- CodeEditorState.text next :: texts
+                                dispatch next)
+                            [ key "code"; width 400f; height 200f ] ]
+
+              let program =
+                  Program.mkProgram
+                      (fun () -> CodeEditorState.ofText "", Cmd.none)
+                      (fun (next: CodeEditorState) _ -> next, Cmd.none)
+                      view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.head texts) "a" "Typing inserts into the editor buffer"
+          } ]

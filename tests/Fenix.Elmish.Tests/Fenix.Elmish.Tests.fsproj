@@ -7,6 +7,7 @@
     <Compile Include="Harness.fs" />
     <Compile Include="RuntimeTests.fs" />
     <Compile Include="ClipboardTests.fs" />
+    <Compile Include="InteractionTests.fs" />
     <Compile Include="Tests.fs" />
   </ItemGroup>
   <ItemGroup>
