@@ -4,9 +4,13 @@ open Fenix.Core
 open Fenix.Render
 open Fenix.Layout
 open Fenix.Dsl
+open Fenix.Dsl.Props
+open Fenix.Platform
 
 module Dialog =
 
+    [<Literal>]
+    let ModalKey = "controls.modal"
 
     let create
         (theme: ExtendedTheme)
@@ -16,101 +20,130 @@ module Dialog =
         (onClose: unit -> unit)
         (content: Element)
         : Element =
-        let elem =
+        let baseElem =
             { Element.Default with
                 Kind = Dialog
-                Children = [ content ]
-                Key = Some "dialog" }
+                Key = Some "dialog"
+                Style =
+                    { LayoutProps.Default with
+                        Direction = Direction.Row
+                        Justify = Justify.Center
+                        Align = Align.Center
+                        Width = Some Dim.Fill
+                        Height = Some Dim.Fill } }
 
-        let elem = List.fold (fun e p -> p e) elem props
-        let extra = elem.Extra.Add(Keys.dialogOpen, box isOpen)
+        let configured = List.fold (fun e p -> p e) baseElem props
+        let rootKey = configured.Key |> Option.defaultValue "dialog"
+        let surfaceKey = rootKey + ".surface"
+
+        let titleElement =
+            text
+                title
+                [ key (surfaceKey + ".title")
+                  textStyle
+                      { (toTextStyle theme.Text.Primary) with
+                          Bold = true }
+                  grow 1f ]
+
+        let closeButton =
+            button
+                "x"
+                [ key (surfaceKey + ".close")
+                  width 24f
+                  height 24f
+                  background { Color = theme.Danger }
+                  textStyle
+                      { (toTextStyle theme.Text.Primary) with
+                          Size = 14f }
+                  onFocus (fun () -> ())
+                  onClick onClose ]
+
+        let header =
+            { Element.Default with
+                Kind = Box
+                Key = Some(surfaceKey + ".header")
+                Style =
+                    { LayoutProps.Default with
+                        Direction = Direction.Row
+                        Height = Some(Dim.Px 40f)
+                        Align = Align.Center
+                        Padding =
+                            { Left = 16f
+                              Top = 0f
+                              Right = 8f
+                              Bottom = 0f } }
+                Background = Some { Color = theme.Surface }
+                Children = [ titleElement; closeButton ] }
+
+        let contentBox =
+            { Element.Default with
+                Kind = Box
+                Key = Some(surfaceKey + ".content")
+                Style =
+                    { LayoutProps.Default with
+                        Direction = Direction.Column
+                        Grow = 1f
+                        Padding = Edges.Uniform 16f }
+                Children = [ content ] }
+
+        let surface =
+            { Element.Default with
+                Kind = Box
+                Key = Some surfaceKey
+                Theme = Some theme
+                Style =
+                    { LayoutProps.Default with
+                        Direction = Direction.Column
+                        Width = Some Dim.Fill
+                        Height = Some Dim.Fill
+                        MaxWidth = Some 720f
+                        MaxHeight = Some 560f
+                        Margin = Edges.Uniform 48f
+                        Overflow = Overflow.Hidden }
+                Background = Some { Color = theme.SurfaceRaised }
+                Border =
+                    Some
+                        { Width = theme.BorderWidth
+                          Color = theme.Border.Default }
+                CornerRadius = Some theme.CornerRadius
+                Children = [ header; contentBox ] }
 
         let renderCallback
             (canvas: ICanvas)
             (element: Element)
             (result: LayoutResult)
-            (mt: string -> TextStyle -> TextMetrics)
+            (measureText: string -> TextStyle -> TextMetrics)
             =
-            if not isOpen then
-                ()
+            if isOpen then
+                canvas.DrawRect(result.Rect, Some { Color = Color.rgba 0uy 0uy 0uy 160uy }, None)
+
+                if element.Children.Length > 0 && result.Children.Length > 0 then
+                    Paint.paint measureText canvas element.Children.[0] result.Children.[0]
+
+        let style =
+            if isOpen then
+                configured.Style
             else
-                canvas.DrawRect(
-                    { X = 0f
-                      Y = 0f
-                      Width = 2000f
-                      Height = 2000f },
-                    Some { Color = Color.rgba 0uy 0uy 0uy 128uy },
-                    None
-                )
+                { configured.Style with
+                    Width = Some(Dim.Px 0f)
+                    Height = Some(Dim.Px 0f) }
 
-                let dialogWidth = 400f
-                let dialogHeight = 300f
-                let dialogX = (result.Rect.Width - dialogWidth) / 2f
-                let dialogY = (result.Rect.Height - dialogHeight) / 2f
+        let extra =
+            let withOpen = configured.Extra.Add(Keys.dialogOpen, box isOpen)
 
-                let dialogRect =
-                    { X = dialogX
-                      Y = dialogY
-                      Width = dialogWidth
-                      Height = dialogHeight }
+            if isOpen then
+                withOpen.Add(ModalKey, box true)
+            else
+                withOpen
 
-                canvas.DrawRoundedRect(
-                    dialogRect,
-                    theme.CornerRadius,
-                    Some { Color = theme.SurfaceRaised },
-                    Some
-                        { Width = theme.BorderWidth
-                          Color = theme.Border.Default }
-                )
-
-                let titleBarRect =
-                    { X = dialogX
-                      Y = dialogY
-                      Width = dialogWidth
-                      Height = 40f }
-
-                canvas.DrawRoundedRect(titleBarRect, theme.CornerRadius, Some { Color = theme.Surface }, None)
-
-                let ts =
-                    element.TextStyle
-                    |> Option.defaultValue
-                        { (toTextStyle theme.Text.Primary) with
-                            Bold = true }
-
-                let titleMetrics = mt title ts
-
-                canvas.DrawText(
-                    title,
-                    { X = dialogX + 16f
-                      Y = TextLayout.lineBaseline dialogY 40f titleMetrics },
-                    ts
-                )
-
-                let closeBtnRect =
-                    { X = dialogX + dialogWidth - 36f
-                      Y = dialogY + 8f
-                      Width = 24f
-                      Height = 24f }
-
-                canvas.DrawRoundedRect(closeBtnRect, 4f, Some { Color = theme.Danger }, None)
-                let closeTs = { ts with Size = 14f }
-                let closeMetrics = mt "x" closeTs
-
-                canvas.DrawText(
-                    "x",
-                    { X = closeBtnRect.X + 6f
-                      Y = TextLayout.centeredBaseline closeBtnRect closeMetrics },
-                    closeTs
-                )
-
-                if element.Children.Length > 0 then
-                    Paint.paint mt canvas element.Children.[0] result.Children.[0]
-
-        { elem with
+        { configured with
+            Style = style
             Extra = extra
             Theme = Some theme
+            Children = [ surface ]
             RenderCallback = Some renderCallback
-            OnClick =
-                Some(fun () ->
-                    if isOpen then
+            OnClick = None
+            OnKeyDown =
+                Some(fun key _ ->
+                    if isOpen && key = Escape then
                         onClose ()) }

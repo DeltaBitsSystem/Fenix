@@ -30,6 +30,32 @@ module Render =
                     element.Extra.Remove ElementKeys.IsFocused
             Children = element.Children |> List.map (markFocus focusedKey) }
 
+    let rec markInteraction (hoveredKeys: Set<string>) (pressedKey: string option) (element: Element) : Element =
+        let keyedHover =
+            match element.Key with
+            | Some key -> hoveredKeys.Contains key
+            | None -> false
+
+        let pressed =
+            match element.Key, pressedKey with
+            | Some key, Some target -> key = target
+            | _ -> false
+
+        { element with
+            Extra =
+                element.Extra
+                |> fun value ->
+                    if keyedHover then
+                        value.Add(ElementKeys.IsHovered, box true)
+                    else
+                        value.Remove ElementKeys.IsHovered
+                |> fun value ->
+                    if pressed then
+                        value.Add(ElementKeys.IsPressed, box true)
+                    else
+                        value.Remove ElementKeys.IsPressed
+            Children = element.Children |> List.map (markInteraction hoveredKeys pressedKey) }
+
     let run
         (window: IWindow)
         (presenter: IPresenter)
@@ -143,6 +169,12 @@ module Render =
             |> applyFocus
 
         let mutable capturedPointer: string option = None
+        let mutable activeModalKey: string option = None
+
+        let rec findModalRoot (element: Element) =
+            match element.Extra.TryFind Fenix.Controls.Dialog.ModalKey with
+            | Some _ -> Some element
+            | None -> element.Children |> List.tryPick findModalRoot
 
         let pointerChain (point: Point) =
             match currentResult with
@@ -194,6 +226,7 @@ module Render =
             handled
 
         let mutable hoveredTarget: (string option * Element) option = None
+        let mutable hoveredKeys: Set<string> = Set.empty
         let mutable hoveredCursor: Cursor option = None
 
         let sameHoverTarget (previous: Element) (next: Element) =
@@ -202,6 +235,10 @@ module Render =
             | _ -> obj.ReferenceEquals(previous, next)
 
         let updateHover (point: Point) =
+            let previousKeys = hoveredKeys
+
+            hoveredKeys <- pointerChain point |> List.choose (fun element -> element.Key) |> Set.ofList
+
             let candidate =
                 match currentResult with
                 | Some result ->
@@ -237,7 +274,7 @@ module Render =
                 hoveredCursor <- cursor
                 window.Cursor.SetCursor(cursor |> Option.defaultValue Cursor.Default)
 
-            changed || cursorChanged
+            changed || cursorChanged || previousKeys <> hoveredKeys
 
         let routePointerMove (pointer: PointerEvent) =
             let hoverChanged = updateHover pointer.Position
@@ -308,7 +345,9 @@ module Render =
                             (obj ())
                             (sprintf "Debug overlay: %s" (if overlayConfig.Enabled then "ON" else "OFF"))
                     | Tab ->
-                        let focusable = KeyboardNavigation.collectFocusable currentElement
+                        let scope = findModalRoot currentElement |> Option.defaultValue currentElement
+
+                        let focusable = KeyboardNavigation.collectFocusable scope
 
                         let next =
                             KeyboardNavigation.findNextFocusable focusable focusState.FocusedKey (not modifiers.Shift)
@@ -322,11 +361,17 @@ module Render =
                             repaint <- element.OnClick.IsSome)
                     | _ -> ()
 
-                    match focusedElement () with
-                    | Some element ->
-                        element.OnKeyDown |> Option.iter (fun f -> f key modifiers)
-                        repaint <- repaint || element.OnKeyDown.IsSome
-                    | None -> ()
+                    match findModalRoot currentElement, key with
+                    | Some modal, Escape ->
+                        modal.OnKeyDown |> Option.iter (fun handler -> handler key modifiers)
+                        consumed <- modal.OnKeyDown.IsSome
+                        repaint <- repaint || modal.OnKeyDown.IsSome
+                    | _ ->
+                        match focusedElement () with
+                        | Some element ->
+                            element.OnKeyDown |> Option.iter (fun f -> f key modifiers)
+                            repaint <- repaint || element.OnKeyDown.IsSome
+                        | None -> ()
             | Pointer pointer when pointer.WheelDelta.X <> 0f || pointer.WheelDelta.Y <> 0f ->
                 repaint <- scrollAt pointer
             | Pointer pointer when pointer.ChangedButton.IsSome ->
@@ -455,9 +500,28 @@ module Render =
                             let result = cachedResult.Value
                             currentElement <- stateView
                             currentResult <- Some result
+
+                            let modalRoot = findModalRoot currentElement
+                            let modalKey = modalRoot |> Option.bind (fun element -> element.Key)
+
+                            if modalKey <> activeModalKey then
+                                activeModalKey <- modalKey
+
+                                match modalRoot with
+                                | Some root ->
+                                    KeyboardNavigation.collectFocusable root
+                                    |> List.tryHead
+                                    |> Option.iter focusTarget
+                                | None -> ()
+
                             let mt txt ts = canvas.MeasureText(txt, ts)
 
-                            Paint.paint mt canvas (markFocus focusState.FocusedKey themedView) result
+                            let painted =
+                                themedView
+                                |> markInteraction hoveredKeys capturedPointer
+                                |> markFocus focusState.FocusedKey
+
+                            Paint.paint mt canvas painted result
 
                             DebugOverlay.update overlayState layoutMs result
                             DebugOverlay.render canvas overlayConfig overlayState size

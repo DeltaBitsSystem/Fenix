@@ -10,6 +10,7 @@ open Fenix.Platform.Headless
 open Fenix.Presentation
 open Fenix.Elmish
 open Fenix.Elmish.Tests.Harness
+open Fenix.Controls
 
 let private metrics logicalWidth logicalHeight pixelWidth pixelHeight scale =
     { LogicalSize =
@@ -920,4 +921,113 @@ let tests =
               Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
 
               Expect.equal window.CursorService.Cursor Cursor.ResizeHorizontal "Hover sets the element cursor"
+          }
+
+          test "paint injects hover and pressed markers for the pointer chain" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable snapshots = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } None Set.empty)
+
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              ))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  { text "probe" [ key "probe"; width 100f; height 40f; onPointerDown ignore ] with
+                      RenderCallback =
+                          Some(fun _ element _ _ ->
+                              snapshots <-
+                                  (element.Extra.ContainsKey ElementKeys.IsHovered,
+                                   element.Extra.ContainsKey ElementKeys.IsPressed)
+                                  :: snapshots) }
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal
+                  (List.head snapshots)
+                  (true, true)
+                  "The pressed element is marked hovered and pressed during the requested repaint"
+          }
+
+          test "open modal traps Tab focus inside the dialog" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable focused = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(keyEvent Tab noModifiers)
+                              window.PublishInput(keyEvent Tab noModifiers))
+                  )
+
+              let focusableButton label keyName =
+                  button
+                      label
+                      [ key keyName
+                        width 80f
+                        height 32f
+                        onFocus (fun () -> focused <- keyName :: focused)
+                        onClick ignore ]
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      []
+                      [ focusableButton "Outside" "outside"
+                        Dialog.create
+                            ExtendedTheme.Default
+                            "T"
+                            true
+                            []
+                            ignore
+                            (vstack [] [ focusableButton "A" "inside.a"; focusableButton "B" "inside.b" ]) ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal focused [ "inside.b"; "inside.a" ] "Tab moves between dialog buttons"
+              Expect.isFalse (List.contains "outside" focused) "Focus never escapes the modal"
+          }
+
+          test "Escape closes the open dialog through its modal root" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable closed = false
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(keyEvent KeyA noModifiers)
+                              window.PublishInput(keyEvent Escape noModifiers))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  Dialog.create
+                      ExtendedTheme.Default
+                      "T"
+                      true
+                      []
+                      (fun () -> closed <- true)
+                      (button "Ok" [ key "dialog.ok"; onClick ignore ])
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.isTrue closed "Escape closes the dialog; other keys do not"
           } ]
