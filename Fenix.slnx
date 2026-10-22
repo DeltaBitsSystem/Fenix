@@ -8,6 +8,7 @@
     <Project Path="samples/Sample.Dashboard/Sample.Dashboard.fsproj" />
     <Project Path="samples/Sample.TodoApp/Sample.TodoApp.fsproj" />
     <Project Path="samples/Sample.TaskTracker/Sample.TaskTracker.fsproj" />
+    <Project Path="samples/Sample.Http/Sample.Http.fsproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Fenix.Core/Fenix.Core.fsproj" />

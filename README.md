@@ -233,6 +233,7 @@ Fenix.slnx
 | `Sample.TodoApp` | Todo list on the real TextInput -- caret, selection, clipboard and Enter to add |
 | `Sample.Dashboard` | Layout-engine demo -- computes a dashboard layout and prints it (console output, no window) |
 | `Sample.TaskTracker` | Interactive controls showcase -- TextInput, ComboBox, Slider, TabControl, ListView and Checkbox rows |
+| `Sample.Http` | Async HTTP fetch -- cancellable `Cmd` work, dispatcher delivery and a Stop button |
 
 Run any sample with:
 
@@ -240,6 +241,7 @@ Run any sample with:
 dotnet run --project samples/Sample.Counter
 dotnet run --project samples/Sample.TodoApp
 dotnet run --project samples/Sample.TaskTracker
+dotnet run --project samples/Sample.Http
 ```
 
 On Wayland sessions, prefix SDL samples with `SDL_VIDEODRIVER=x11` until the
