@@ -2,6 +2,7 @@
   <ItemGroup>
     <Compile Include="DesignerGeometryTests.fs" />
     <Compile Include="DesignerDropTargetTests.fs" />
+    <Compile Include="DesignerHoverTests.fs" />
     <Compile Include="DesignerTests.fs" />
   </ItemGroup>
   <ItemGroup>

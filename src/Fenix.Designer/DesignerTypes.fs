@@ -217,6 +217,11 @@ module SelectionState =
           DragState = None
           ResizeState = None }
 
+    let isInteracting (selection: SelectionState) =
+        selection.IsDragging
+        || selection.DragState.IsSome
+        || selection.ResizeState.IsSome
+
 type DesignerClipboard =
     { Nodes: DesignerNode list
       IsCut: bool }

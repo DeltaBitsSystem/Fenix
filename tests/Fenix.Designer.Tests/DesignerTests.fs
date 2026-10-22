@@ -287,7 +287,8 @@ let designerTests =
                   "Module names must be validated"
 
           GeometryTests.tests
-          DropTargetTests.tests ]
+          DropTargetTests.tests
+          HoverTests.tests ]
 
 [<EntryPoint>]
 let main args =
