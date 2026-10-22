@@ -238,15 +238,52 @@
 
 ## ADR-0010 — Ecosystem integration and package naming
 
-- Status: proposed; owned by P6.T8.
-- Context: Fenix must not reinvent NuGet, builds, web servers, databases or
-  serialization, but published package names and the runtime dependency graph
-  must be decided once.
-- Decision: TBD. Constraints: libraries integrate ecosystem packages behind
-  thin F# seams; no new package manager, build system or database; published
-  names follow `Fenix.*` with stable meaning per package.
-- Consequences: templates and samples depend on this for clean-directory
-  consumption (P7.T3).
+- Status: accepted; implemented by P6.T8, used by P7.T2/P7.T3.
+- Context: templates and samples must consume Fenix from a clean directory
+  instead of project references. Published names, the runtime dependency graph
+  and the meaning of each package must stay stable across releases.
+- Decision:
+  - Every first-party library publishes under the `Fenix.*` prefix with the
+    same name as its assembly and root namespace. There is no second brand or
+    `Fenix.Core.Abstractions` split.
+  - The published graph is layered and acyclic:
+    | Package | Depends on |
+    |---|---|
+    | `Fenix.Core` | none |
+    | `Fenix.Layout` | Core |
+    | `Fenix.Render` | Core |
+    | `Fenix.Platform` | Core |
+    | `Fenix.Presentation` | Core, Render, Platform |
+    | `Fenix.Dsl` | Core, Layout, Render, Platform |
+    | `Fenix.Controls` | Core, Layout, Render, Platform, Dsl |
+    | `Fenix.Elmish` | Core, Layout, Render, Platform, Presentation, Dsl, Controls |
+    | `Fenix.Designer` | Core, Layout, Render, Dsl, Controls |
+    | `Fenix.Ai` | none (BCL only; BYOK providers are optional) |
+  - Backends publish separately: `Fenix.Render.Skia`,
+    `Fenix.Platform.Sdl`, `Fenix.Presentation.Skia.Sdl`. The test fake
+    `Fenix.Platform.Headless` is published so downstream apps can test without
+    a display.
+  - Two convenience packages carry no code:
+    `Fenix` references the abstraction stack (Core, Layout, Render, Platform,
+    Presentation, Dsl, Controls, Elmish); `Fenix.Desktop` references `Fenix`
+    plus the Skia/SDL backends. Apps that need a custom backend reference the
+    abstractions, not `Fenix.Desktop`.
+  - `Fenix.IDE` is the Studio application, not a library. It ships as a release
+    artifact; it is not a NuGet dependency of user apps. Templates ship as
+    `Fenix.Templates`. Samples and tests are never published.
+  - All Fenix libraries use `net10.0`, MIT, symbols and source-link metadata,
+    and lockstep versions during 0.x. Semver applies after 1.0; a breaking
+    change to a package contract requires an ADR and a major version.
+  - Native assets belong to the backend packages that own the dependency
+    (SkiaSharp, SDL3). Fenix packages do not duplicate native binaries, and the
+    `Fenix.Desktop` meta-package must not add assets of its own.
+  - No core package may reference `Fenix.IDE`, templates, samples, or a
+    database/web/serialization framework. Ecosystem integrations live in
+    samples or thin optional packages, as recorded in `docs/ecosystem.md`.
+- Consequences: templates consume package IDs rather than project paths;
+  P7.T3 proves clean-directory restore. The meta-packages are convenience
+  only, so backend swaps stay possible. Package naming changes now require an
+  ADR amendment.
 
 ## ADR-0011 — No telemetry by default
 
