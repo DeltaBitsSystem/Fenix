@@ -235,6 +235,8 @@ Fenix.slnx
 | `Sample.TaskTracker` | Interactive controls showcase -- TextInput, ComboBox, Slider, TabControl, ListView and Checkbox rows |
 | `Sample.Http` | Async HTTP fetch -- cancellable `Cmd` work, dispatcher delivery and a Stop button |
 
+See [docs/samples.md](docs/samples.md) for screenshots, what each sample demonstrates, and the exact run commands.
+
 Run any sample with:
 
 ```bash
