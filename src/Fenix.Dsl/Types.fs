@@ -35,6 +35,14 @@ type ThemeSlider =
       Fill: Color
       Thumb: Color }
 
+type ThemeInteractive =
+    { HoverBackground: Color
+      PressedBackground: Color
+      HoverBorder: Color
+      PressedBorder: Color
+      DisabledBackground: Color
+      DisabledForeground: Color }
+
 type ExtendedTheme =
     { Background: Color
       Surface: Color
@@ -49,7 +57,8 @@ type ExtendedTheme =
       CornerRadius: float32
       Gap: float32
       Input: ThemeInput
-      Slider: ThemeSlider }
+      Slider: ThemeSlider
+      Interactive: ThemeInteractive }
 
     static member Default =
         { Background = Color.rgb 15uy 23uy 42uy
@@ -96,7 +105,14 @@ type ExtendedTheme =
           Slider =
             { Track = Color.rgb 51uy 65uy 85uy
               Fill = Color.rgb 59uy 130uy 246uy
-              Thumb = Color.rgb 255uy 255uy 255uy } }
+              Thumb = Color.rgb 255uy 255uy 255uy }
+          Interactive =
+            { HoverBackground = Color.rgb 51uy 65uy 85uy
+              PressedBackground = Color.rgb 30uy 41uy 59uy
+              HoverBorder = Color.rgb 96uy 165uy 250uy
+              PressedBorder = Color.rgb 37uy 99uy 235uy
+              DisabledBackground = Color.rgb 24uy 33uy 48uy
+              DisabledForeground = Color.rgb 100uy 116uy 139uy } }
 
 type ElementKind =
     | Box
@@ -195,6 +211,12 @@ type Prop = Element -> Element
 module ElementKeys =
     [<Literal>]
     let IsFocused = "element.isFocused"
+
+    [<Literal>]
+    let IsHovered = "element.isHovered"
+
+    [<Literal>]
+    let IsPressed = "element.isPressed"
 
     [<Literal>]
     let TextWrap = "text.wrap"

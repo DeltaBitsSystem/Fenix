@@ -33,14 +33,22 @@ let disabled: Prop =
 
 type RecordingCanvas() =
     let texts = ResizeArray<string>()
+    let textStyles = ResizeArray<TextStyle>()
+    let rounded = ResizeArray<FillStyle option * StrokeStyle option>()
+
     member _.Texts = List.ofSeq texts
+    member _.TextStyles = List.ofSeq textStyles
+    member _.Rounded = List.ofSeq rounded
 
     interface ICanvas with
         member _.Clear _ = ()
         member _.DrawRect(_, _, _) = ()
-        member _.DrawRoundedRect(_, _, _, _) = ()
+        member _.DrawRoundedRect(_, _, fill, stroke) = rounded.Add(fill, stroke)
         member _.DrawLine(_, _, _) = ()
-        member _.DrawText(text, _, _) = texts.Add text
+
+        member _.DrawText(text, _, style) =
+            texts.Add text
+            textStyles.Add style
 
         member _.MeasureText(text, style) =
             { Width = float32 text.Length * style.Size * 0.6f
@@ -64,14 +72,26 @@ let layoutResult rect : LayoutResult =
       Rect = rect
       Children = [||] }
 
-let render (element: Element) (rect: Rect) =
+let renderCanvas (element: Element) (rect: Rect) =
     let canvas = RecordingCanvas()
 
     let measure text style =
         (canvas :> ICanvas).MeasureText(text, style)
 
     element.RenderCallback.Value (canvas :> ICanvas) element (layoutResult rect) measure
-    canvas.Texts
+    canvas
+
+let render (element: Element) (rect: Rect) = (renderCanvas element rect).Texts
+
+let private hovered: Prop =
+    fun element ->
+        { element with
+            Extra = element.Extra.Add(ElementKeys.IsHovered, box true) }
+
+let private pressed: Prop =
+    fun element ->
+        { element with
+            Extra = element.Extra.Add(ElementKeys.IsPressed, box true) }
 
 let tests =
     testList
@@ -426,4 +446,97 @@ let tests =
 
               pointerUp elem 10f 74f
               Expect.equal (render elem rect) [ "Beta"; "v" ] "Selected label should update after selection"
+          }
+
+          test "ComboBox advertises the text cursor" {
+              let elem = ComboBox.create theme [ "Alpha" ] 0 [] ignore
+
+              let cursor =
+                  elem.Extra.TryFind ElementKeys.Cursor
+                  |> Option.map (fun value -> value :?> Cursor)
+
+              Expect.equal cursor (Some Cursor.Text) "Enabled combos use Cursor.Text"
+          }
+
+          test "ComboBox hover accents the background and border" {
+              let elem =
+                  ComboBox.create theme [ "Alpha" ] 0 [ width 200f; height 32f; hovered ] ignore
+
+              let canvas =
+                  renderCanvas
+                      elem
+                      { X = 0f
+                        Y = 0f
+                        Width = 200f
+                        Height = 32f }
+
+              let fill, stroke = canvas.Rounded.Head
+
+              Expect.equal fill (Some { Color = theme.Interactive.HoverBackground }) "Hover uses the hover background"
+
+              Expect.equal
+                  stroke
+                  (Some
+                      { Width = theme.BorderWidth
+                        Color = theme.Interactive.HoverBorder })
+                  "Hover uses the hover border"
+          }
+
+          test "ComboBox pressed uses the pressed background and border" {
+              let elem =
+                  ComboBox.create theme [ "Alpha" ] 0 [ width 200f; height 32f; pressed ] ignore
+
+              let canvas =
+                  renderCanvas
+                      elem
+                      { X = 0f
+                        Y = 0f
+                        Width = 200f
+                        Height = 32f }
+
+              let fill, stroke = canvas.Rounded.Head
+
+              Expect.equal
+                  fill
+                  (Some { Color = theme.Interactive.PressedBackground })
+                  "Press uses the pressed background"
+
+              Expect.equal
+                  stroke
+                  (Some
+                      { Width = theme.BorderWidth
+                        Color = theme.Interactive.PressedBorder })
+                  "Press uses the pressed border"
+          }
+
+          test "disabled ComboBox paints muted colors and cursor" {
+              let elem =
+                  ComboBox.create theme [ "Alpha" ] 0 [ width 200f; height 32f; disabled ] ignore
+
+              let canvas =
+                  renderCanvas
+                      elem
+                      { X = 0f
+                        Y = 0f
+                        Width = 200f
+                        Height = 32f }
+
+              let fill, stroke = canvas.Rounded.Head
+
+              Expect.equal fill (Some { Color = theme.Interactive.DisabledBackground }) "Disabled background is muted"
+
+              Expect.equal
+                  stroke
+                  (Some
+                      { Width = theme.BorderWidth
+                        Color = theme.Interactive.DisabledForeground })
+                  "Disabled border is muted"
+
+              Expect.equal (canvas.TextStyles.Head).Color theme.Interactive.DisabledForeground "Disabled label is muted"
+
+              let cursor =
+                  elem.Extra.TryFind ElementKeys.Cursor
+                  |> Option.map (fun value -> value :?> Cursor)
+
+              Expect.equal cursor (Some Cursor.Default) "Disabled combos do not advertise the text cursor"
           } ]

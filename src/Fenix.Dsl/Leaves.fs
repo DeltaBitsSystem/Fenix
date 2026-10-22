@@ -28,7 +28,8 @@ module Leaves =
         let elem =
             { Element.Default with
                 Kind = Button
-                Text = Some label }
+                Text = Some label
+                Extra = Map.ofList [ ElementKeys.Cursor, box Fenix.Platform.Cursor.Hand ] }
 
         List.fold (fun e p -> p e) elem props
 

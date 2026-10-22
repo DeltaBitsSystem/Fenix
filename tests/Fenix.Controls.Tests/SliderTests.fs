@@ -11,6 +11,57 @@ open Fenix.Platform
 
 let theme = ExtendedTheme.Default
 
+type private CanvasCall = RoundedRect of Rect * FillStyle option
+
+type private RecordingCanvas() =
+    let calls = ResizeArray<CanvasCall>()
+
+    member _.Calls = List.ofSeq calls
+
+    interface ICanvas with
+        member _.Clear _ = ()
+        member _.DrawRect(_, _, _) = ()
+        member _.DrawRoundedRect(rect, _, fill, _) = calls.Add(RoundedRect(rect, fill))
+        member _.DrawLine(_, _, _) = ()
+        member _.DrawText(_, _, _) = ()
+
+        member _.MeasureText(_, style) =
+            { Width = 0f
+              Height = style.Size
+              Baseline = style.Size * 0.8f }
+
+        member _.DrawImage(_, _) = ()
+        member _.PushClip _ = ()
+        member _.PopClip() = ()
+        member _.PushTransform _ = ()
+        member _.PopTransform() = ()
+        member _.Save() = 0
+        member _.RestoreTo _ = ()
+        member _.DrawRectGradient(_, _, _) = ()
+        member _.DrawRoundedRectGradient(_, _, _, _) = ()
+        member _.DrawRectShadow(_, _, _, _) = ()
+        member _.DrawRoundedRectShadow(_, _, _, _, _) = ()
+
+let private render (element: Element) =
+    let canvas = RecordingCanvas()
+
+    element.RenderCallback.Value
+        (canvas :> ICanvas)
+        element
+        { Node = Unchecked.defaultof<LayoutNode>
+          Rect =
+            { X = 0f
+              Y = 0f
+              Width = 200f
+              Height = 20f }
+          Children = [||] }
+        (fun _ style -> (canvas :> ICanvas).MeasureText("", style))
+
+    canvas.Calls
+    |> List.choose (function
+        | RoundedRect(_, Some fill) -> Some fill.Color
+        | _ -> None)
+
 let noModifiers =
     { Ctrl = false
       Shift = false
@@ -30,6 +81,16 @@ let disabled: Prop =
     fun element ->
         { element with
             Extra = element.Extra.Add("controls.isEnabled", box false) }
+
+let private hovered: Prop =
+    fun element ->
+        { element with
+            Extra = element.Extra.Add(ElementKeys.IsHovered, box true) }
+
+let private pressed: Prop =
+    fun element ->
+        { element with
+            Extra = element.Extra.Add(ElementKeys.IsPressed, box true) }
 
 let tests =
     testList
@@ -237,4 +298,46 @@ let tests =
 
               pointerDown elem 100f
               Expect.equal (List.ofSeq values) [ 50f ] "onValueChanged should receive the new value"
+          }
+
+          test "Slider advertises the hand cursor" {
+              let elem = Slider.create theme 0.5f 0f 1f [] ignore
+
+              let cursor =
+                  elem.Extra.TryFind ElementKeys.Cursor
+                  |> Option.map (fun value -> value :?> Cursor)
+
+              Expect.equal cursor (Some Cursor.Hand) "Enabled sliders use Cursor.Hand"
+          }
+
+          test "Slider hover accents the fill and thumb" {
+              let elem = Slider.create theme 0.5f 0f 1f [ width 200f; hovered ] ignore
+              let fills = render elem
+              Expect.equal fills.Length 3 "The slider paints track, fill and thumb"
+
+              Expect.equal (List.item 1 fills) theme.Accent.Hover "Hover uses the accent hover fill"
+
+              Expect.equal (List.item 2 fills) theme.Interactive.HoverBorder "Hover uses the interactive hover thumb"
+          }
+
+          test "Slider pressed uses the interactive pressed colors" {
+              let elem = Slider.create theme 0.5f 0f 1f [ width 200f; pressed ] ignore
+              let fills = render elem
+              Expect.equal (List.item 0 fills) theme.Interactive.PressedBackground "Press uses the pressed track"
+              Expect.equal (List.item 1 fills) theme.Interactive.PressedBorder "Press uses the pressed fill"
+              Expect.equal (List.item 2 fills) theme.Interactive.PressedBorder "Press uses the pressed thumb"
+          }
+
+          test "disabled Slider paints muted track, fill and thumb" {
+              let elem = Slider.create theme 0.5f 0f 1f [ width 200f; disabled ] ignore
+              let fills = render elem
+              Expect.equal (List.item 0 fills) theme.Interactive.DisabledBackground "Disabled track is muted"
+              Expect.equal (List.item 1 fills) theme.Interactive.DisabledForeground "Disabled fill is muted"
+              Expect.equal (List.item 2 fills) theme.Interactive.DisabledForeground "Disabled thumb is muted"
+
+              let cursor =
+                  elem.Extra.TryFind ElementKeys.Cursor
+                  |> Option.map (fun value -> value :?> Cursor)
+
+              Expect.equal cursor (Some Cursor.Default) "Disabled sliders do not advertise a hand cursor"
           } ]

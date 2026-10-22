@@ -4,9 +4,20 @@ open Fenix.Core
 open Fenix.Render
 open Fenix.Layout
 open Fenix.Dsl
+open Fenix.Platform
 
 module RadioButton =
 
+
+    let private isEnabled (element: Element) =
+        match element.Extra.TryFind "controls.isEnabled" with
+        | Some(:? bool as enabled) -> enabled
+        | _ -> true
+
+    let private flag key (element: Element) =
+        match element.Extra.TryFind key with
+        | Some(:? bool as value) -> value
+        | _ -> false
 
     let create
         (theme: ExtendedTheme)
@@ -22,7 +33,15 @@ module RadioButton =
                 Key = Some("rb." + label) }
 
         let elem = List.fold (fun e p -> p e) elem props
-        let extra = elem.Extra.Add(Keys.isChecked, box isSelected)
+        let enabled = isEnabled elem
+
+        let extra =
+            let stateful = elem.Extra.Add(Keys.isChecked, box isSelected)
+
+            if stateful.ContainsKey ElementKeys.Cursor then
+                stateful
+            else
+                stateful.Add(ElementKeys.Cursor, box (if enabled then Cursor.Hand else Cursor.Default))
 
         let renderCallback
             (canvas: ICanvas)
@@ -30,16 +49,20 @@ module RadioButton =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
+            let enabled = isEnabled element
+            let hovered = enabled && flag ElementKeys.IsHovered element
+            let pressed = enabled && flag ElementKeys.IsPressed element
             let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
             let circleR = 8f
             let circleX = result.Rect.X + 4f + circleR
             let circleY = result.Rect.Y + result.Rect.Height / 2f
 
             let borderColor =
-                if isSelected then
-                    theme.Accent.Primary
-                else
-                    theme.Border.Default
+                if not enabled then theme.Interactive.DisabledForeground
+                elif pressed then theme.Interactive.PressedBorder
+                elif hovered then theme.Interactive.HoverBorder
+                elif isSelected then theme.Accent.Primary
+                else theme.Border.Default
 
             canvas.DrawRoundedRect(
                 { X = circleX - circleR
@@ -52,27 +75,44 @@ module RadioButton =
             )
 
             if isSelected then
+                let dotColor =
+                    if not enabled then theme.Interactive.DisabledForeground
+                    elif pressed then theme.Interactive.PressedBorder
+                    elif hovered then theme.Accent.Hover
+                    else theme.Accent.Primary
+
                 canvas.DrawRoundedRect(
                     { X = circleX - 4f
                       Y = circleY - 4f
                       Width = 8f
                       Height = 8f },
                     4f,
-                    Some { Color = theme.Accent.Primary },
+                    Some { Color = dotColor },
                     None
                 )
 
-            let textSize = mt label ts
+            let labelStyle =
+                if enabled then
+                    ts
+                else
+                    { ts with
+                        Color = theme.Interactive.DisabledForeground }
+
+            let textSize = mt label labelStyle
 
             canvas.DrawText(
                 label,
                 { X = circleX + circleR + 8f
                   Y = TextLayout.centeredBaseline result.Rect textSize },
-                ts
+                labelStyle
             )
 
         { elem with
             Extra = extra
             Theme = Some theme
             RenderCallback = Some renderCallback
-            OnClick = Some(fun () -> onChanged (not isSelected)) }
+            OnClick =
+                if enabled then
+                    Some(fun () -> onChanged (not isSelected))
+                else
+                    None }

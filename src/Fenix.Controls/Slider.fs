@@ -48,6 +48,11 @@ module Slider =
         | Some(:? bool as enabled) -> enabled
         | _ -> true
 
+    let private flag key (element: Element) =
+        match element.Extra.TryFind key with
+        | Some(:? bool as value) -> value
+        | _ -> false
+
     let private dimensionOr (fallback: float32) (dimension: Dim option) =
         match dimension with
         | Some(Dim.Px value) when value > 0f -> value
@@ -77,7 +82,14 @@ module Slider =
                 Key = Some "slider" }
 
         let elem = List.fold (fun e p -> p e) elem props
-        let extra = elem.Extra.Add(Keys.sliderValue, box initialValue)
+
+        let extra =
+            let stateful = elem.Extra.Add(Keys.sliderValue, box initialValue)
+
+            if stateful.ContainsKey ElementKeys.Cursor then
+                stateful
+            else
+                stateful.Add(ElementKeys.Cursor, box (if isEnabled elem then Cursor.Hand else Cursor.Default))
 
         let emit (next: float32) =
             if next <> currentValue then
@@ -99,6 +111,9 @@ module Slider =
             (_mt: string -> TextStyle -> TextMetrics)
             =
             renderedRect <- Some result.Rect
+            let enabled = isEnabled element
+            let hovered = enabled && flag ElementKeys.IsHovered element
+            let pressed = enabled && flag ElementKeys.IsPressed element
             let trackHeight = 4f
             let trackY = result.Rect.Y + (result.Rect.Height - trackHeight) / 2f
 
@@ -108,7 +123,13 @@ module Slider =
                   Width = result.Rect.Width
                   Height = trackHeight }
 
-            canvas.DrawRoundedRect(trackRect, 2f, Some { Color = theme.Slider.Track }, None)
+            let trackColor =
+                if not enabled then theme.Interactive.DisabledBackground
+                elif pressed then theme.Interactive.PressedBackground
+                elif hovered then theme.Interactive.HoverBackground
+                else theme.Slider.Track
+
+            canvas.DrawRoundedRect(trackRect, 2f, Some { Color = trackColor }, None)
 
             let normalized = normalizeValue minVal maxVal currentValue
             let filledWidth = result.Rect.Width * normalized
@@ -119,10 +140,22 @@ module Slider =
                   Width = filledWidth
                   Height = trackHeight }
 
-            canvas.DrawRoundedRect(filledRect, 2f, Some { Color = theme.Slider.Fill }, None)
+            let fillColor =
+                if not enabled then theme.Interactive.DisabledForeground
+                elif pressed then theme.Interactive.PressedBorder
+                elif hovered then theme.Accent.Hover
+                else theme.Slider.Fill
+
+            canvas.DrawRoundedRect(filledRect, 2f, Some { Color = fillColor }, None)
             let thumbR = 8f
             let thumbX = result.Rect.X + filledWidth
             let thumbY = trackY + trackHeight / 2f
+
+            let thumbColor =
+                if not enabled then theme.Interactive.DisabledForeground
+                elif pressed then theme.Interactive.PressedBorder
+                elif hovered then theme.Interactive.HoverBorder
+                else theme.Slider.Thumb
 
             canvas.DrawRoundedRect(
                 { X = thumbX - thumbR
@@ -130,7 +163,7 @@ module Slider =
                   Width = thumbR * 2f
                   Height = thumbR * 2f },
                 thumbR,
-                Some { Color = theme.Slider.Thumb },
+                Some { Color = thumbColor },
                 None
             )
 

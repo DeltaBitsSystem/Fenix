@@ -91,6 +91,11 @@ module ComboBox =
         | Some(:? bool as enabled) -> enabled
         | _ -> true
 
+    let private flag key (element: Element) =
+        match element.Extra.TryFind key with
+        | Some(:? bool as value) -> value
+        | _ -> false
+
     let private dimensionOr (fallback: float32) (dimension: Dim option) =
         match dimension with
         | Some(Dim.Px value) when value > 0f -> value
@@ -122,9 +127,15 @@ module ComboBox =
         let elem = List.fold (fun e p -> p e) elem props
 
         let extra =
-            elem.Extra
-            |> fun m -> m.Add(Keys.selectedindex, box selectedIndex)
-            |> fun m -> m.Add(Keys.isOpen, box false)
+            let stateful =
+                elem.Extra
+                |> fun m -> m.Add(Keys.selectedindex, box selectedIndex)
+                |> fun m -> m.Add(Keys.isOpen, box false)
+
+            if stateful.ContainsKey ElementKeys.Cursor then
+                stateful
+            else
+                stateful.Add(ElementKeys.Cursor, box (if isEnabled elem then Cursor.Text else Cursor.Default))
 
         let bounds () =
             renderedRect |> Option.defaultValue (defaultRect elem)
@@ -153,7 +164,19 @@ module ComboBox =
             (mt: string -> TextStyle -> TextMetrics)
             =
             renderedRect <- Some result.Rect
-            let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
+            let enabled = isEnabled element
+            let hovered = enabled && flag ElementKeys.IsHovered element
+            let pressed = enabled && flag ElementKeys.IsPressed element
+
+            let ts =
+                let baseStyle =
+                    element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
+
+                if enabled then
+                    baseStyle
+                else
+                    { baseStyle with
+                        Color = theme.Interactive.DisabledForeground }
 
             let displayText =
                 if displayIndex >= 0 && displayIndex < items.Length then
@@ -161,13 +184,25 @@ module ComboBox =
                 else
                     ""
 
+            let backgroundColor =
+                if not enabled then theme.Interactive.DisabledBackground
+                elif pressed then theme.Interactive.PressedBackground
+                elif hovered then theme.Interactive.HoverBackground
+                else theme.Input.Background
+
+            let borderColor =
+                if not enabled then theme.Interactive.DisabledForeground
+                elif pressed then theme.Interactive.PressedBorder
+                elif hovered then theme.Interactive.HoverBorder
+                else theme.Border.Default
+
             canvas.DrawRoundedRect(
                 result.Rect,
                 theme.CornerRadius,
-                Some { Color = theme.Input.Background },
+                Some { Color = backgroundColor },
                 Some
                     { Width = theme.BorderWidth
-                      Color = theme.Border.Default }
+                      Color = borderColor }
             )
 
             let textSize = mt displayText ts

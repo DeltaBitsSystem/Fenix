@@ -15,6 +15,7 @@ type private CanvasCall =
     | DrawnText of string * Point * TextStyle
     | DrawnLine of Point * Point * StrokeStyle
     | DrawnRect of Rect * FillStyle option * StrokeStyle option
+    | DrawnRoundedRect of Rect * FillStyle option * StrokeStyle option
     | Clipped of Rect
 
 type private RecordingCanvas() =
@@ -28,7 +29,8 @@ type private RecordingCanvas() =
         member _.DrawRect(rect, fill, stroke) =
             calls.Add(DrawnRect(rect, fill, stroke))
 
-        member _.DrawRoundedRect(_, _, _, _) = ()
+        member _.DrawRoundedRect(rect, _, fill, stroke) =
+            calls.Add(DrawnRoundedRect(rect, fill, stroke))
 
         member _.DrawLine(start', finish, stroke) =
             calls.Add(DrawnLine(start', finish, stroke))
@@ -115,6 +117,27 @@ let private drawnTexts (canvas: RecordingCanvas) =
     |> List.choose (function
         | DrawnText(text, point, style) -> Some(text, point, style)
         | _ -> None)
+
+let private roundedRects (canvas: RecordingCanvas) =
+    canvas.Calls
+    |> List.choose (function
+        | DrawnRoundedRect(rect, fill, stroke) -> Some(rect, fill, stroke)
+        | _ -> None)
+
+let private hovered: Prop =
+    fun element ->
+        { element with
+            Extra = element.Extra.Add(ElementKeys.IsHovered, box true) }
+
+let private pressed: Prop =
+    fun element ->
+        { element with
+            Extra = element.Extra.Add(ElementKeys.IsPressed, box true) }
+
+let private disabled: Prop =
+    fun element ->
+        { element with
+            Extra = element.Extra.Add("controls.isEnabled", box false) }
 
 let private noModifiers =
     { Ctrl = false
@@ -372,4 +395,75 @@ let tests =
 
               Expect.isLessThan scrolled.X 100f "Focused long text should scroll inside the box"
               Expect.equal caret.X 192f "Caret should stay at the visible right edge"
+          }
+
+          test "TextInput advertises the text cursor" {
+              let elem = TextInput.create theme "hello" "" [] ignore
+
+              let cursor =
+                  elem.Extra.TryFind ElementKeys.Cursor
+                  |> Option.map (fun value -> value :?> Cursor)
+
+              Expect.equal cursor (Some Cursor.Text) "Enabled text inputs use Cursor.Text"
+          }
+
+          test "TextInput hover accents the border" {
+              let elem = TextInput.create theme "hello" "" [ hovered ] ignore
+              let _, _, stroke = render elem false |> roundedRects |> List.head
+
+              Expect.equal
+                  stroke
+                  (Some
+                      { Width = theme.BorderWidth
+                        Color = theme.Interactive.HoverBorder })
+                  "Hover uses the interactive hover border"
+          }
+
+          test "TextInput pressed uses the pressed border" {
+              let elem = TextInput.create theme "hello" "" [ pressed ] ignore
+              let _, _, stroke = render elem false |> roundedRects |> List.head
+
+              Expect.equal
+                  stroke
+                  (Some
+                      { Width = theme.BorderWidth
+                        Color = theme.Interactive.PressedBorder })
+                  "Press uses the interactive pressed border"
+          }
+
+          test "disabled TextInput paints muted colors without a caret" {
+              let elem = TextInput.create theme "hello" "" [ disabled ] ignore
+              let canvas = render elem true
+              let _, fill, stroke = roundedRects canvas |> List.head
+
+              Expect.equal fill (Some { Color = theme.Interactive.DisabledBackground }) "Disabled background is muted"
+
+              Expect.equal
+                  stroke
+                  (Some
+                      { Width = theme.BorderWidth
+                        Color = theme.Interactive.DisabledForeground })
+                  "Disabled border is muted"
+
+              Expect.equal
+                  (drawnTexts canvas |> List.last |> (fun (_, _, style) -> style.Color))
+                  theme.Interactive.DisabledForeground
+                  "Disabled text is muted"
+
+              Expect.isEmpty (caretLines canvas) "Disabled inputs do not paint a caret"
+              Expect.isNone elem.OnClick "Disabled inputs are not clickable"
+              Expect.isNone elem.OnFocus "Disabled inputs do not take focus"
+          }
+
+          test "disabled TextInput ignores keyboard and text input" {
+              let mutable changes = []
+
+              let elem =
+                  TextInput.create theme "hello" "" [ disabled ] (fun value -> changes <- changes @ [ value ])
+
+              press Key.Backspace noModifiers elem
+              elem.OnTextChanged.Value "x"
+              elem.OnPaste.Value "y"
+
+              Expect.isEmpty changes "Disabled inputs do not change their text"
           } ]

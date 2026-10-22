@@ -4,9 +4,20 @@ open Fenix.Core
 open Fenix.Render
 open Fenix.Layout
 open Fenix.Dsl
+open Fenix.Platform
 
 module Checkbox =
 
+
+    let private isEnabled (element: Element) =
+        match element.Extra.TryFind "controls.isEnabled" with
+        | Some(:? bool as enabled) -> enabled
+        | _ -> true
+
+    let private flag key (element: Element) =
+        match element.Extra.TryFind key with
+        | Some(:? bool as value) -> value
+        | _ -> false
 
     let create
         (theme: ExtendedTheme)
@@ -22,7 +33,15 @@ module Checkbox =
                 Key = Some("cb." + label) }
 
         let elem = List.fold (fun e p -> p e) elem props
-        let extra = elem.Extra.Add(Keys.isChecked, box isChecked)
+        let enabled = isEnabled elem
+
+        let extra =
+            let stateful = elem.Extra.Add(Keys.isChecked, box isChecked)
+
+            if stateful.ContainsKey ElementKeys.Cursor then
+                stateful
+            else
+                stateful.Add(ElementKeys.Cursor, box (if enabled then Cursor.Hand else Cursor.Default))
 
         let renderCallback
             (canvas: ICanvas)
@@ -30,6 +49,9 @@ module Checkbox =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
+            let enabled = isEnabled element
+            let hovered = enabled && flag ElementKeys.IsHovered element
+            let pressed = enabled && flag ElementKeys.IsPressed element
             let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
             let boxSize = 16f
             let boxY = result.Rect.Y + (result.Rect.Height - boxSize) / 2f
@@ -41,10 +63,25 @@ module Checkbox =
                   Height = boxSize }
 
             let bgColor =
-                if isChecked then
-                    { Color = theme.Accent.Primary }
+                if not enabled then
+                    { Color = theme.Interactive.DisabledBackground }
+                elif isChecked then
+                    if pressed then { Color = theme.Interactive.PressedBorder }
+                    elif hovered then { Color = theme.Accent.Hover }
+                    else { Color = theme.Accent.Primary }
+                elif pressed then
+                    { Color = theme.Interactive.PressedBackground }
+                elif hovered then
+                    { Color = theme.Interactive.HoverBackground }
                 else
                     { Color = theme.SurfaceRaised }
+
+            let borderColor =
+                if not enabled then theme.Interactive.DisabledForeground
+                elif pressed then theme.Interactive.PressedBorder
+                elif hovered then theme.Interactive.HoverBorder
+                elif isChecked then theme.Accent.Primary
+                else theme.Border.Default
 
             canvas.DrawRoundedRect(
                 boxRect,
@@ -52,36 +89,51 @@ module Checkbox =
                 Some bgColor,
                 Some
                     { Width = theme.BorderWidth
-                      Color = theme.Border.Default }
+                      Color = borderColor }
             )
 
-            if isChecked then
-                let ts2 =
+            let labelStyle =
+                if enabled then
+                    ts
+                else
                     { ts with
+                        Color = theme.Interactive.DisabledForeground }
+
+            if isChecked then
+                let markStyle =
+                    { labelStyle with
                         Size = 12f
                         Bold = true
-                        Color = theme.Text.OnAccent.Color }
+                        Color =
+                            if enabled then
+                                theme.Text.OnAccent.Color
+                            else
+                                theme.Interactive.DisabledForeground }
 
-                let checkMetrics = mt "x" ts2
+                let checkMetrics = mt "x" markStyle
 
                 canvas.DrawText(
                     "x",
                     { X = boxRect.X + 3f
                       Y = TextLayout.centeredBaseline boxRect checkMetrics },
-                    ts2
+                    markStyle
                 )
 
-            let textSize = mt label ts
+            let textSize = mt label labelStyle
 
             canvas.DrawText(
                 label,
                 { X = boxRect.X + boxSize + 8f
                   Y = TextLayout.centeredBaseline result.Rect textSize },
-                ts
+                labelStyle
             )
 
         { elem with
             Extra = extra
             Theme = Some theme
             RenderCallback = Some renderCallback
-            OnClick = Some(fun () -> let cur = isChecked in onChanged (not cur)) }
+            OnClick =
+                if enabled then
+                    Some(fun () -> onChanged (not isChecked))
+                else
+                    None }

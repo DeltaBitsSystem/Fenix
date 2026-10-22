@@ -6,6 +6,27 @@ open Fenix.Render
 
 module Paint =
 
+    let private flag key (element: Element) =
+        match element.Extra.TryFind key with
+        | Some(:? bool as value) -> value
+        | _ -> false
+
+    let private isEnabled (element: Element) =
+        match element.Extra.TryFind "controls.isEnabled" with
+        | Some(:? bool as enabled) -> enabled
+        | _ -> true
+
+    let private mix (overlay: Color) (weight: float32) (baseColor: Color) =
+        let weight = max 0f (min 1f weight)
+
+        let channel (start': byte) (finish: byte) =
+            byte (float32 start' + (float32 finish - float32 start') * weight + 0.5f)
+
+        { R = channel baseColor.R overlay.R
+          G = channel baseColor.G overlay.G
+          B = channel baseColor.B overlay.B
+          A = channel baseColor.A overlay.A }
+
     let private paintTextBlock
         (measureText: string -> TextStyle -> TextMetrics)
         (canvas: ICanvas)
@@ -163,6 +184,72 @@ module Paint =
         | Some render -> render canvas element result measureText
         | None ->
             let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+            let isButton = element.Kind = Button
+            let enabled = isEnabled element
+            let hovered = enabled && flag ElementKeys.IsHovered element
+            let pressed = enabled && flag ElementKeys.IsPressed element
+
+            let tint color =
+                if pressed then
+                    mix theme.Interactive.PressedBackground 0.45f color
+                elif hovered then
+                    mix theme.Interactive.HoverBackground 0.3f color
+                else
+                    color
+
+            let gradient =
+                if isButton && not enabled then
+                    None
+                elif isButton then
+                    element.Gradient
+                    |> Option.map (fun value ->
+                        { value with
+                            Stops = value.Stops |> Array.map (fun stop -> { stop with Color = tint stop.Color }) })
+                else
+                    element.Gradient
+
+            let background =
+                if isButton then
+                    if not enabled then
+                        Some { Color = theme.Interactive.DisabledBackground }
+                    elif element.Gradient.IsNone && element.Background.IsNone then
+                        if pressed then
+                            Some { Color = theme.Interactive.PressedBackground }
+                        elif hovered then
+                            Some { Color = theme.Interactive.HoverBackground }
+                        else
+                            None
+                    else
+                        element.Background
+                        |> Option.map (fun value -> { value with Color = tint value.Color })
+                else
+                    element.Background
+
+            let border =
+                if isButton then
+                    if not enabled then
+                        element.Border
+                        |> Option.map (fun value ->
+                            { value with
+                                Color = theme.Interactive.DisabledForeground })
+                    elif pressed then
+                        Some
+                            { Width =
+                                element.Border
+                                |> Option.map (fun value -> value.Width)
+                                |> Option.defaultValue theme.BorderWidth
+                              Color = theme.Interactive.PressedBorder }
+                    elif hovered then
+                        Some
+                            { Width =
+                                element.Border
+                                |> Option.map (fun value -> value.Width)
+                                |> Option.defaultValue theme.BorderWidth
+                              Color = theme.Interactive.HoverBorder }
+                    else
+                        element.Border
+                else
+                    element.Border
 
             element.Shadow
             |> Option.iter (fun shadow ->
@@ -170,20 +257,20 @@ module Paint =
                 | Some r -> canvas.DrawRoundedRectShadow(result.Rect, r, shadow, None, None)
                 | None -> canvas.DrawRectShadow(result.Rect, shadow, None, None))
 
-            match element.Gradient, element.Background with
-            | Some gradient, _ ->
+            match gradient, background with
+            | Some value, _ ->
                 match element.CornerRadius with
-                | Some r -> canvas.DrawRoundedRectGradient(result.Rect, r, gradient, element.Border)
-                | None -> canvas.DrawRectGradient(result.Rect, gradient, element.Border)
+                | Some r -> canvas.DrawRoundedRectGradient(result.Rect, r, value, border)
+                | None -> canvas.DrawRectGradient(result.Rect, value, border)
             | _, Some bg ->
                 match element.CornerRadius with
-                | Some r -> canvas.DrawRoundedRect(result.Rect, r, Some bg, element.Border)
-                | None -> canvas.DrawRect(result.Rect, Some bg, element.Border)
+                | Some r -> canvas.DrawRoundedRect(result.Rect, r, Some bg, border)
+                | None -> canvas.DrawRect(result.Rect, Some bg, border)
             | None, None -> ()
 
-            element.Border
+            border
             |> Option.iter (fun br ->
-                if element.Background.IsNone && element.Gradient.IsNone then
+                if background.IsNone && gradient.IsNone then
                     match element.CornerRadius with
                     | Some r -> canvas.DrawRoundedRect(result.Rect, r, None, Some br)
                     | None -> canvas.DrawRect(result.Rect, None, Some br))
@@ -193,7 +280,14 @@ module Paint =
             | _ ->
 
                 let textStyle =
-                    element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
+                    let baseStyle =
+                        element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
+
+                    if isButton && not enabled then
+                        { baseStyle with
+                            Color = theme.Interactive.DisabledForeground }
+                    else
+                        baseStyle
 
                 match element.Text with
                 | Some txt ->

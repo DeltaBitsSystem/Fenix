@@ -5,6 +5,9 @@ open Fenix.Core
 open Fenix.Render
 open Fenix.Layout
 open Fenix.Dsl
+open Fenix.Platform
+
+let private theme = ExtendedTheme.Default
 
 [<RequireQualifiedAccess>]
 type RecordedCall =
@@ -219,4 +222,149 @@ let tests =
 
               Expect.equal texts.Length 1 "Only maxLines lines paint"
               Expect.isTrue (texts.Head.EndsWith("...")) "The last visible line ends with an ellipsis"
+          }
+          test "button hover paints the interactive hover background" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let elem =
+                  { Element.Default with
+                      Kind = Button
+                      Text = Some "Go"
+                      Extra = Map.ofList [ ElementKeys.IsHovered, box true ] }
+
+              let result = makeResult (0f, 0f, 80f, 32f)
+
+              Fenix.Dsl.Paint.paint
+                  (fun _ _ ->
+                      { Width = 20f
+                        Height = 16f
+                        Baseline = 13f })
+                  canvas
+                  elem
+                  result
+
+              let fills =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawRect(_, Some fill, _) -> Some fill.Color
+                      | _ -> None)
+
+              Expect.sequenceEqual fills [ theme.Interactive.HoverBackground ] "Hover paints the theme hover background"
+          }
+          test "button pressed paints the interactive pressed background" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let elem =
+                  { Element.Default with
+                      Kind = Button
+                      Text = Some "Go"
+                      Extra = Map.ofList [ ElementKeys.IsPressed, box true ] }
+
+              let result = makeResult (0f, 0f, 80f, 32f)
+
+              Fenix.Dsl.Paint.paint
+                  (fun _ _ ->
+                      { Width = 20f
+                        Height = 16f
+                        Baseline = 13f })
+                  canvas
+                  elem
+                  result
+
+              let fills =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawRect(_, Some fill, _) -> Some fill.Color
+                      | _ -> None)
+
+              Expect.sequenceEqual
+                  fills
+                  [ theme.Interactive.PressedBackground ]
+                  "Pressed paints the theme pressed background"
+          }
+          test "button hover tints the border with the interactive hover border" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let elem =
+                  { Element.Default with
+                      Kind = Button
+                      Text = Some "Go"
+                      Border =
+                          Some
+                              { Width = 1f
+                                Color = theme.Border.Default }
+                      Extra = Map.ofList [ ElementKeys.IsHovered, box true ] }
+
+              let result = makeResult (0f, 0f, 80f, 32f)
+
+              Fenix.Dsl.Paint.paint
+                  (fun _ _ ->
+                      { Width = 20f
+                        Height = 16f
+                        Baseline = 13f })
+                  canvas
+                  elem
+                  result
+
+              let strokes =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawRect(_, _, Some stroke) -> Some stroke.Color
+                      | _ -> None)
+
+              Expect.sequenceEqual strokes [ theme.Interactive.HoverBorder ] "Hover paints the theme hover border"
+          }
+          test "disabled button paints muted background, border and text" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let elem =
+                  { Element.Default with
+                      Kind = Button
+                      Text = Some "Go"
+                      Background = Some { Color = Color.rgb 255uy 0uy 0uy }
+                      Border =
+                          Some
+                              { Width = 1f
+                                Color = theme.Border.Default }
+                      Extra = Map.ofList [ "controls.isEnabled", box false ] }
+
+              let result = makeResult (0f, 0f, 80f, 32f)
+
+              Fenix.Dsl.Paint.paint
+                  (fun _ _ ->
+                      { Width = 20f
+                        Height = 16f
+                        Baseline = 13f })
+                  canvas
+                  elem
+                  result
+
+              let fill, stroke =
+                  calls.Value
+                  |> List.pick (function
+                      | RecordedCall.DrawRect(_, Some fill, Some stroke) -> Some(fill.Color, stroke.Color)
+                      | _ -> None)
+
+              let text =
+                  calls.Value
+                  |> List.pick (function
+                      | RecordedCall.DrawText(_, _, style) -> Some style
+                      | _ -> None)
+
+              Expect.equal fill theme.Interactive.DisabledBackground "Disabled background is muted"
+              Expect.equal stroke theme.Interactive.DisabledForeground "Disabled border is muted"
+              Expect.equal text.Color theme.Interactive.DisabledForeground "Disabled text is muted"
+          }
+          test "button builder declares the hand cursor" {
+              let elem = button "Go" []
+
+              let cursor =
+                  elem.Extra.TryFind ElementKeys.Cursor
+                  |> Option.map (fun value -> value :?> Cursor)
+
+              Expect.equal cursor (Some Cursor.Hand) "Buttons advertise Cursor.Hand"
           } ]
