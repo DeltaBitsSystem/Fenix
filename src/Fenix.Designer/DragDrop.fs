@@ -6,38 +6,48 @@ open Fenix.Dsl
 type DropTarget = { ParentId: string; Index: int }
 
 module DragDrop =
-    let findDropTarget (position: Point) (root: DesignerNode) : DropTarget option =
-        let rec walk (node: DesignerNode) =
-            node.Children
-            |> List.tryFindIndex (fun child ->
-                match child.Kind with
-                | ElementKind.Box
-                | ElementKind.ScrollContainer
-                | ElementKind.TabControl ->
-                    let childRect =
-                        { X = position.X
-                          Y = position.Y
-                          Width = 0f
-                          Height = 0f }
+    let private isVisible (rect: Rect) = rect.Width > 0f && rect.Height > 0f
 
-                    childRect.Contains position
-                | _ -> false)
-            |> Option.bind (fun idx ->
-                let child = node.Children.[idx]
+    let private directChildRects (container: DesignerNode) (geometry: Map<string, Rect>) =
+        container.Children
+        |> List.indexed
+        |> List.choose (fun (index, child) ->
+            geometry
+            |> Map.tryFind child.Id
+            |> Option.filter isVisible
+            |> Option.map (fun rect -> index, rect))
 
-                match child.Kind with
-                | ElementKind.Box
-                | ElementKind.ScrollContainer
-                | ElementKind.TabControl ->
-                    match walk child with
-                    | Some target -> Some target
-                    | None -> Some { ParentId = child.Id; Index = 0 }
-                | _ -> Some { ParentId = child.Id; Index = 0 })
-            |> Option.orElse (
-                Some
-                    { ParentId = root.Id
-                      Index = root.Children.Length }
-            )
+    let private direction (children: (int * Rect) list) =
+        match children with
+        | (_, first) :: (_, second) :: _ when abs (first.X - second.X) > abs (first.Y - second.Y) -> Direction.Row
+        | _ -> Direction.Column
 
-        match root.Children |> List.tryFindIndex (fun c -> c.Id = root.Id) with
-        | _ -> walk root
+    let private midpoint axis (rect: Rect) =
+        match axis with
+        | Direction.Row -> rect.X + rect.Width / 2f
+        | Direction.Column -> rect.Y + rect.Height / 2f
+
+    let private insertionIndex (container: DesignerNode) (geometry: Map<string, Rect>) (position: Point) =
+        let children = directChildRects container geometry
+        let axis = direction children
+
+        let coordinate =
+            match axis with
+            | Direction.Row -> position.X
+            | Direction.Column -> position.Y
+
+        match children with
+        | [] -> 0
+        | _ ->
+            children
+            |> List.tryFind (fun (_, rect) -> coordinate <= midpoint axis rect)
+            |> Option.map fst
+            |> Option.defaultValue container.Children.Length
+
+    let find (root: DesignerNode) (geometry: Map<string, Rect>) (position: Point) : DropTarget option =
+        DesignerGeometry.containerAt root geometry position
+        |> Option.bind (fun parentId ->
+            DesignerNode.findById parentId root
+            |> Option.map (fun parent ->
+                { ParentId = parentId
+                  Index = insertionIndex parent geometry position }))
