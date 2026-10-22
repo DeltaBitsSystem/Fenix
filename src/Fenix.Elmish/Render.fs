@@ -30,22 +30,20 @@ module Render =
                     element.Extra.Remove ElementKeys.IsFocused
             Children = element.Children |> List.map (markFocus focusedKey) }
 
-    let rec markInteraction (hoveredKeys: Set<string>) (pressedKey: string option) (element: Element) : Element =
-        let keyedHover =
-            match element.Key with
-            | Some key -> hoveredKeys.Contains key
-            | None -> false
-
-        let pressed =
-            match element.Key, pressedKey with
-            | Some key, Some target -> key = target
-            | _ -> false
+    let rec markInteraction
+        (hoveredPaths: Set<int list>)
+        (pressedPaths: Set<int list>)
+        (path: int list)
+        (element: Element)
+        : Element =
+        let hovered = hoveredPaths.Contains path
+        let pressed = pressedPaths.Contains path
 
         { element with
             Extra =
                 element.Extra
                 |> fun value ->
-                    if keyedHover then
+                    if hovered then
                         value.Add(ElementKeys.IsHovered, box true)
                     else
                         value.Remove ElementKeys.IsHovered
@@ -54,7 +52,9 @@ module Render =
                         value.Add(ElementKeys.IsPressed, box true)
                     else
                         value.Remove ElementKeys.IsPressed
-            Children = element.Children |> List.map (markInteraction hoveredKeys pressedKey) }
+            Children =
+                element.Children
+                |> List.mapi (fun index child -> markInteraction hoveredPaths pressedPaths (path @ [ index ]) child) }
 
     let run
         (window: IWindow)
@@ -152,12 +152,19 @@ module Render =
                 }
                 |> ignore
 
+        let syncTextInput () =
+            match focusedElement () with
+            | Some element when element.OnTextChanged.IsSome ->
+                window.TextInput.Start(element.Text |> Option.defaultValue "")
+            | _ -> window.TextInput.Stop()
+
         let applyFocus (next: Focus.State, actions: Focus.Action list) =
             let changed = next <> focusState
             focusState <- next
             List.iter Focus.apply actions
 
             if changed then
+                syncTextInput ()
                 window.RequestFrame()
 
         let clearFocus () =
@@ -169,6 +176,7 @@ module Render =
             |> applyFocus
 
         let mutable capturedPointer: string option = None
+        let mutable pressedPath: int list option = None
         let mutable activeModalKey: string option = None
 
         let rec findModalRoot (element: Element) =
@@ -181,11 +189,43 @@ module Render =
             | Some result -> HitTest.findChain currentElement result point
             | None -> []
 
+        let pointerPathChain (point: Point) =
+            match currentResult with
+            | None -> []
+            | Some result ->
+                let rec walk (current: LayoutResult) (path: int list) =
+                    if not (current.Rect.Contains point) then
+                        []
+                    else
+                        let childChain =
+                            current.Children
+                            |> Array.mapi (fun index child -> index, child)
+                            |> Array.rev
+                            |> Array.tryPick (fun (index, child) ->
+                                let chain = walk child (path @ [ index ])
+
+                                if List.isEmpty chain then None else Some chain)
+                            |> Option.defaultValue []
+
+                        childChain @ [ path ]
+
+                walk result []
+
         let routePointerPress (pointer: PointerEvent) =
             let chain = pointerChain pointer.Position
+            let paths = pointerPathChain pointer.Position
+
+
+            let pathOf (target: Element) =
+                chain
+                |> List.tryFindIndex (fun element -> obj.ReferenceEquals(element, target))
+                |> Option.bind (fun index -> List.tryItem index paths)
+
+            let pointerTarget =
+                chain |> List.tryFind (fun element -> element.OnPointerDown.IsSome)
 
             let pointerHandled =
-                match chain |> List.tryFind (fun element -> element.OnPointerDown.IsSome) with
+                match pointerTarget with
                 | Some target ->
                     capturedPointer <- target.Key
                     target.OnPointerDown |> Option.iter (fun handler -> handler pointer.Position)
@@ -194,8 +234,10 @@ module Render =
                     capturedPointer <- None
                     false
 
+            let clickTarget = chain |> List.tryFind (fun element -> element.OnClick.IsSome)
+
             let clickHandled =
-                match chain |> List.tryFind (fun element -> element.OnClick.IsSome) with
+                match clickTarget with
                 | Some target ->
                     Logger.verbose
                         LogArea.HitTest
@@ -212,6 +254,8 @@ module Render =
                     clearFocus ()
                     false
 
+            pressedPath <- clickTarget |> Option.orElse pointerTarget |> Option.bind pathOf
+
             pointerHandled || clickHandled
 
         let routePointerRelease (pointer: PointerEvent) =
@@ -223,10 +267,11 @@ module Render =
                 | None -> false
 
             capturedPointer <- None
+            pressedPath <- None
             handled
 
         let mutable hoveredTarget: (string option * Element) option = None
-        let mutable hoveredKeys: Set<string> = Set.empty
+        let mutable hoveredPaths: Set<int list> = Set.empty
         let mutable hoveredCursor: Cursor option = None
 
         let sameHoverTarget (previous: Element) (next: Element) =
@@ -235,9 +280,9 @@ module Render =
             | _ -> obj.ReferenceEquals(previous, next)
 
         let updateHover (point: Point) =
-            let previousKeys = hoveredKeys
+            let previousPaths = hoveredPaths
 
-            hoveredKeys <- pointerChain point |> List.choose (fun element -> element.Key) |> Set.ofList
+            hoveredPaths <- pointerPathChain point |> Set.ofList
 
             let candidate =
                 match currentResult with
@@ -274,7 +319,7 @@ module Render =
                 hoveredCursor <- cursor
                 window.Cursor.SetCursor(cursor |> Option.defaultValue Cursor.Default)
 
-            changed || cursorChanged || previousKeys <> hoveredKeys
+            changed || cursorChanged || previousPaths <> hoveredPaths
 
         let routePointerMove (pointer: PointerEvent) =
             let hoverChanged = updateHover pointer.Position
@@ -393,6 +438,8 @@ module Render =
                     repaint <- element.OnTextChanged.IsSome
                 | None -> ()
             | CompositionChanged composition ->
+                window.TextInput.Update composition
+
                 match focusedElement () with
                 | Some element ->
                     element.OnCompositionChanged |> Option.iter (fun f -> f composition)
@@ -516,9 +563,12 @@ module Render =
 
                             let mt txt ts = canvas.MeasureText(txt, ts)
 
+                            let pressedPaths =
+                                pressedPath |> Option.map Set.singleton |> Option.defaultValue Set.empty
+
                             let painted =
                                 themedView
-                                |> markInteraction hoveredKeys capturedPointer
+                                |> markInteraction hoveredPaths pressedPaths []
                                 |> markFocus focusState.FocusedKey
 
                             Paint.paint mt canvas painted result

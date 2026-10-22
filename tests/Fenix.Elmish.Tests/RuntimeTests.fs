@@ -959,6 +959,36 @@ let tests =
                   "The pressed element is marked hovered and pressed during the requested repaint"
           }
 
+          test "hover markers reach elements without a key" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable snapshots = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame = once (fun () -> window.PublishInput(pointerEvent { X = 5f; Y = 5f } None Set.empty))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  { text "probe" [ width 100f; height 40f ] with
+                      RenderCallback =
+                          Some(fun _ element _ _ ->
+                              snapshots <-
+                                  (element.Extra.ContainsKey ElementKeys.IsHovered,
+                                   element.Extra.ContainsKey ElementKeys.IsPressed)
+                                  :: snapshots) }
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal
+                  (List.head snapshots)
+                  (true, false)
+                  "Unkeyed elements receive hover markers through their layout path"
+          }
+
           test "open modal traps Tab focus inside the dialog" {
               use app = new HeadlessApplicationHost()
               let window = createWindow app

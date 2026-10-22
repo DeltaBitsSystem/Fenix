@@ -149,11 +149,16 @@ module Paint =
         (text: string)
         (style: TextStyle)
         (maxWidth: float32)
+        (forceEllipsis: bool)
         : string =
         let ellipsis = "..."
         let ellipsisW = measureText ellipsis style
 
-        if maxWidth <= 0f || ellipsisW.Width >= maxWidth then
+        if maxWidth <= 0f then
+            ""
+        elif not forceEllipsis && (measureText text style).Width <= maxWidth then
+            text
+        elif ellipsisW.Width >= maxWidth then
             ""
         else
             let mutable lo = 0
@@ -306,7 +311,8 @@ module Paint =
                         | Some(:? int as value) -> value
                         | _ -> 0
 
-                    let maxWidth = max 0f (result.Rect.Width - 8f)
+                    let horizontalPadding = element.Style.Padding.Left + element.Style.Padding.Right
+                    let maxWidth = max 0f (result.Rect.Width - horizontalPadding)
                     let lines = TextLayout.breakLines measureText textStyle wrap maxWidth txt
                     let overflows = maxLines > 0 && lines.Length > maxLines
                     let visible = if overflows then List.take maxLines lines else lines
@@ -319,9 +325,9 @@ module Paint =
                     |> List.iteri (fun index line ->
                         let display =
                             if overflows && index = visible.Length - 1 then
-                                truncateText measureText line textStyle maxWidth
+                                truncateText measureText line textStyle maxWidth true
                             elif not wrap then
-                                truncateText measureText line textStyle maxWidth
+                                truncateText measureText line textStyle maxWidth false
                             else
                                 line
 
@@ -329,9 +335,10 @@ module Paint =
 
                         let x =
                             match align with
-                            | TextAlign.Left -> result.Rect.X + 4f
+                            | TextAlign.Left -> result.Rect.X + element.Style.Padding.Left
                             | TextAlign.Center -> result.Rect.X + (result.Rect.Width - textSize.Width) / 2f
-                            | TextAlign.Right -> result.Rect.X + result.Rect.Width - textSize.Width - 4f
+                            | TextAlign.Right ->
+                                result.Rect.X + result.Rect.Width - textSize.Width - element.Style.Padding.Right
 
                         let y = startY + float32 index * lineHeight + textSize.Baseline
 

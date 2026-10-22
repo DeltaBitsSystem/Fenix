@@ -502,4 +502,52 @@ let tests =
               Render.run window presenter Color.Black theme (fun _ -> None) view program
 
               Expect.equal (List.head texts) "a" "Typing inserts into the editor buffer"
+          }
+
+          test "document tabs close button reports the closed tab through the runtime" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable closed = []
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 128f; Y = 18f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 128f; Y = 18f } (Some Primary) Set.empty))
+                  )
+
+              let tabs =
+                  [ { Id = "a"
+                      Title = "A"
+                      IsDirty = false
+                      IsCloseable = true }
+                    { Id = "b"
+                      Title = "B"
+                      IsDirty = false
+                      IsCloseable = true } ]
+
+              let view (_: int) (dispatch: string -> unit) =
+                  vstack
+                      []
+                      [ DocumentTabs.create
+                            theme
+                            tabs
+                            "a"
+                            [ key "docs"; width 300f; height 36f ]
+                            ignore
+                            (fun id ->
+                                closed <- id :: closed
+                                dispatch id)
+                            ignore ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: string) model -> model + 1, Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.rev closed) [ "a" ] "The first close button reports its tab id"
           } ]
