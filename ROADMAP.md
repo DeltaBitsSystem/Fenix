@@ -1,6 +1,6 @@
 # Fenix Roadmap
 
-> Status: authoritative implementation plan. Last updated: 2026-10-20.
+> Status: authoritative implementation plan. Last updated: 2026-10-21.
 > Baseline: [roadmap/audit-2026-10-17.md](roadmap/audit-2026-10-17.md).
 > Product intent: [roadmap/vision.md](roadmap/vision.md).
 
@@ -45,12 +45,12 @@ integrated, not reinvented. See [roadmap/vision.md](roadmap/vision.md).
 | [P0 Build health](roadmap/plan/00-build-health.md) | Root solution green, v1 backend deleted, samples/tests on v2, repo hygiene, CI honest | — | done |
 | [P1 Platform runtime](roadmap/plan/01-platform-runtime.md) | Real SDL3 backend, real Skia presentation, invalidation runtime, headless contract tests | P0 | done |
 | [P2 Interaction and controls](roadmap/plan/02-interaction-controls.md) | Complete input routing, focus model, text editing, interactive controls, text layout | P1 | complete |
-| [P3 Designer](roadmap/plan/03-designer.md) | Drag/drop, resize, multi-select, guides, typed inspector, full control catalog | P2 | planned |
-| [P4 Studio](roadmap/plan/04-studio.md) | Commands interface, real project system, build/run with diagnostics, editor-grade editing, IntelliSense | P2 | planned |
-| [P5 AI layer](roadmap/plan/05-ai-layer.md) | BYOK providers, ChatGPT plan usage (Sign in with ChatGPT), external subscription-backed agent CLIs, agent runtime over validated commands, reviewable edits, headless agent mode | P4 (fast slices may start after P0) | planned |
-| [P6 Ecosystem](roadmap/plan/06-ecosystem.md) | Templates, curated data/web/JSON integration, samples, packages story | P0 | planned |
-| [P7 Production](roadmap/plan/07-production.md) | CI matrix, packaging, performance budgets, accessibility, docs, releases | P1 | planned |
-| [P8 Platforms](roadmap/plan/08-platforms.md) | Windows/macOS depth, mobile heads, Wayland research | P1 | planned |
+| [P3 Designer](roadmap/plan/03-designer.md) | Drag/drop, resize, multi-select, guides, typed inspector, full control catalog | P2 | in-progress |
+| [P4 Studio](roadmap/plan/04-studio.md) | Commands interface, real project system, build/run with diagnostics, editor-grade editing, IntelliSense | P2 | in-progress |
+| [P5 AI layer](roadmap/plan/05-ai-layer.md) | BYOK providers, ChatGPT plan usage (Sign in with ChatGPT), external subscription-backed agent CLIs, agent runtime over validated commands, reviewable edits, headless agent mode | P4 (fast slices may start after P0) | in-progress |
+| [P6 Ecosystem](roadmap/plan/06-ecosystem.md) | Templates, curated data/web/JSON integration, samples, packages story | P0 | in-progress |
+| [P7 Production](roadmap/plan/07-production.md) | CI matrix, packaging, performance budgets, accessibility, docs, releases | P1 | in-progress |
+| [P8 Platforms](roadmap/plan/08-platforms.md) | Windows/macOS depth, mobile heads, Wayland research | P1 | in-progress |
 
 Parallelism rules:
 
@@ -89,6 +89,8 @@ dotnet run --project tests/Fenix.Controls.Tests
 dotnet run --project tests/Fenix.Elmish.Tests
 dotnet run --project tests/Fenix.Designer.Tests
 dotnet run --project tests/Fenix.IDE.Tests
+dotnet run --project tests/Fenix.Platform.Tests
+dotnet run --project tests/Fenix.Ai.Tests
 timeout 20s dotnet run --project src/Fenix.IDE
 timeout 20s dotnet run --project samples/Sample.Counter
 ```
