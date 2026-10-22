@@ -196,6 +196,36 @@ let tests =
 
               Expect.sequenceEqual texts [ "hello"; "world" ] "Every wrapped line paints once"
           }
+          test "paint aligns wrapped lines to the left edge" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let measure (text: string) (_: TextStyle) =
+                  { Width = float32 text.Length * 10f
+                    Height = 20f
+                    Baseline = 15f }
+
+              let elem =
+                  { Element.Default with
+                      Text = Some "hello world"
+                      TextStyle = Some TextStyle.Default
+                      Extra = Map.ofList [ ElementKeys.TextWrap, box true; "textAlign", box TextAlign.Left ] }
+
+              let result = makeResult (0f, 0f, 50f, 40f)
+              Fenix.Dsl.Paint.paint measure canvas elem result
+
+              let positions =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawText(text, point, _) -> Some(text, point.X)
+                      | _ -> None)
+                  |> List.rev
+
+              Expect.sequenceEqual
+                  positions
+                  [ ("hello", 0f); ("world", 0f) ]
+                  "Both wrapped lines start at the left edge"
+          }
           test "paint ellipsizes the last visible line at maxLines" {
               let calls = ref []
               let canvas = RecordingCanvas(calls) :> ICanvas
