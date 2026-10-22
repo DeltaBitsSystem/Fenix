@@ -299,6 +299,6 @@ Fenix is **F#-native from the ground up**. The immutable MVU model, functional D
 
 ## Status & License
 
-Fenix is in active development. The GUI framework is alpha-quality, while the visual designer and IDE are functional prototypes. There is no database or persistence layer yet. Current focus and next steps are tracked in [ROADMAP.md](ROADMAP.md).
+Fenix is in active development. The GUI framework is alpha-quality, while the visual designer and IDE are functional prototypes. There is no database or persistence layer yet. Current focus and next steps are tracked in [ROADMAP.md](ROADMAP.md). Validated and unverified platforms are listed in [docs/platforms.md](docs/platforms.md).
 
 **License**: MIT -- see [LICENSE](LICENSE).
