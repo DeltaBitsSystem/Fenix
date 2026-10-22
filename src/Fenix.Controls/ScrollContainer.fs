@@ -1,29 +1,115 @@
 namespace Fenix.Controls
 
+open System.Collections.Concurrent
+open System.Numerics
 open Fenix.Core
 open Fenix.Render
 open Fenix.Layout
 open Fenix.Dsl
 
 module ScrollContainer =
+    type private ScrollEntry =
+        { OffsetX: float32
+          OffsetY: float32
+          ContentWidth: float32
+          ContentHeight: float32
+          ViewportWidth: float32
+          ViewportHeight: float32 }
+
+    let private states = ConcurrentDictionary<string, ScrollEntry>()
+
+    let private defaultKey = "scrollContainer"
+    let private scrollbarWidth = 8f
+    let private scrollbarMargin = 2f
+    let private minimumThumb = 24f
+    let private thumbRadius = 3f
+
+    let maxOffset (contentExtent: float32) (viewportExtent: float32) = max 0f (contentExtent - viewportExtent)
+
+    let clampOffset (offset: float32) (contentExtent: float32) (viewportExtent: float32) =
+        max 0f (min offset (maxOffset contentExtent viewportExtent))
+
+    let visibleRange (offset: float32) (viewportExtent: float32) (itemExtent: float32) (itemCount: int) =
+        if itemCount <= 0 || itemExtent <= 0f || viewportExtent <= 0f then
+            (0, 0)
+        else
+            let contentExtent = itemExtent * float32 itemCount
+            let top = clampOffset offset contentExtent viewportExtent
+            let bottom = min contentExtent (top + viewportExtent)
+            let first = max 0 (min itemCount (int (floor (top / itemExtent))))
+            let last = max first (min itemCount (int (ceil (bottom / itemExtent))))
+            (first, last)
+
+    let scrollbarThumb (track: Rect) (offset: float32) (contentExtent: float32) (viewportExtent: float32) =
+        if contentExtent <= viewportExtent || track.Width <= 0f || track.Height <= 0f then
+            None
+        else
+            let ratio = viewportExtent / contentExtent
+            let height = min track.Height (max minimumThumb (track.Height * ratio))
+            let maximum = maxOffset contentExtent viewportExtent
+            let travel = max 0f (track.Height - height)
+
+            let position =
+                if maximum <= 0f then
+                    0f
+                else
+                    clampOffset offset contentExtent viewportExtent / maximum
+
+            Some
+                { X = track.X
+                  Y = track.Y + travel * position
+                  Width = track.Width
+                  Height = height }
+
+    let private scrollbarTrack (rect: Rect) =
+        { X = rect.X + rect.Width - scrollbarWidth - scrollbarMargin
+          Y = rect.Y + scrollbarMargin
+          Width = scrollbarWidth
+          Height = max 0f (rect.Height - scrollbarMargin * 2f) }
+
+    let private paintedContentExtent (rect: Rect) (result: LayoutResult) =
+        let padding = result.Node.Layout.Padding
+
+        result.Children
+        |> Array.fold
+            (fun (width, height) child ->
+                (max width (child.Rect.Right - rect.X + padding.Right),
+                 max height (child.Rect.Bottom - rect.Y + padding.Bottom)))
+            (0f, 0f)
+
+    let private readFloat (key: string) (extra: Map<string, obj>) =
+        match extra.TryFind key with
+        | Some(:? float32 as value) -> value
+        | _ -> 0f
+
     let create (theme: ExtendedTheme) (props: Prop list) (children: Element list) : Element =
-        let elem =
+        let baseElem =
             { Element.Default with
                 Kind = ScrollContainer
-                Children = children }
-
-        let elem =
-            { elem with
+                Children = children
                 Style =
-                    { elem.Style with
+                    { Element.Default.Style with
                         Overflow = Overflow.Scroll } }
 
-        let elem = List.fold (fun e p -> p e) elem props
+        let configured = List.fold (fun e p -> p e) baseElem props
+        let containerKey = configured.Key |> Option.defaultValue defaultKey
+        let initialX = readFloat Keys.scrollX configured.Extra
+        let initialY = readFloat Keys.scrollY configured.Extra
+
+        let initial =
+            { OffsetX = initialX
+              OffsetY = initialY
+              ContentWidth = 0f
+              ContentHeight = 0f
+              ViewportWidth = 0f
+              ViewportHeight = 0f }
+
+        let current = states.GetOrAdd(containerKey, initial)
 
         let extra =
-            elem.Extra
-            |> fun m -> m.Add(Keys.scrollX, box 0f)
-            |> fun m -> m.Add(Keys.scrollY, box 0f)
+            configured.Extra
+            |> fun m -> m.Add(Keys.scrollX, box current.OffsetX)
+            |> fun m -> m.Add(Keys.scrollY, box current.OffsetY)
 
         let renderCallback
             (canvas: ICanvas)
@@ -31,49 +117,68 @@ module ScrollContainer =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
-            let scrollX =
-                element.Extra.TryFind(Keys.scrollX)
-                |> Option.map (fun v -> v :?> float32)
-                |> Option.defaultValue 0f
+            let rect = result.Rect
+            let key = element.Key |> Option.defaultValue defaultKey
+            let contentWidth, contentHeight = paintedContentExtent rect result
+            let stored = states.GetOrAdd(key, initial)
+            let offsetX = clampOffset stored.OffsetX contentWidth rect.Width
+            let offsetY = clampOffset stored.OffsetY contentHeight rect.Height
 
-            let scrollY =
-                element.Extra.TryFind(Keys.scrollY)
-                |> Option.map (fun v -> v :?> float32)
-                |> Option.defaultValue 0f
+            states.[key] <-
+                { OffsetX = offsetX
+                  OffsetY = offsetY
+                  ContentWidth = contentWidth
+                  ContentHeight = contentHeight
+                  ViewportWidth = rect.Width
+                  ViewportHeight = rect.Height }
 
-            canvas.PushClip(result.Rect)
+            match element.Gradient, element.Background with
+            | Some gradient, _ -> canvas.DrawRectGradient(rect, gradient, element.Border)
+            | _, Some background -> canvas.DrawRect(rect, Some background, element.Border)
+            | None, None ->
+                element.Border
+                |> Option.iter (fun border -> canvas.DrawRect(rect, None, Some border))
 
-            if scrollX <> 0f || scrollY <> 0f then
-                let matrix = Matrix3x2.CreateTranslation(-scrollX, -scrollY)
-                canvas.PushTransform(matrix)
+            canvas.PushClip(rect)
 
-            let childElems = element.Children
-            let childResults = result.Children
-            let mutable i = 0
-            let mutable elems = childElems
+            let translated = offsetX <> 0f || offsetY <> 0f
 
-            while not (List.isEmpty elems) do
-                match elems with
-                | ce :: rest when i < childResults.Length ->
-                    Paint.paint mt canvas ce childResults.[i]
-                    elems <- rest
-                    i <- i + 1
-                | _ -> ()
+            if translated then
+                canvas.PushTransform(Matrix3x2.CreateTranslation(-offsetX, -offsetY))
 
-            if scrollX <> 0f || scrollY <> 0f then
+            let mutable index = 0
+
+            for child in element.Children do
+                if index < result.Children.Length then
+                    Paint.paint mt canvas child result.Children.[index]
+                    index <- index + 1
+
+            if translated then
                 canvas.PopTransform()
 
             canvas.PopClip()
 
-        { elem with
+            let track = scrollbarTrack rect
+
+            match scrollbarThumb track offsetY contentHeight rect.Height with
+            | Some thumb ->
+                canvas.DrawRoundedRect(track, thumbRadius, Some { Color = theme.SurfaceRaised }, None)
+                canvas.DrawRoundedRect(thumb, thumbRadius, Some { Color = theme.Text.Secondary.Color }, None)
+            | None -> ()
+
+        let handleScroll (delta: float32) =
+            let stored = states.GetOrAdd(containerKey, initial)
+
+            let next =
+                if stored.ViewportHeight <= 0f then
+                    max 0f (stored.OffsetY - delta)
+                else
+                    clampOffset (stored.OffsetY - delta) stored.ContentHeight stored.ViewportHeight
+
+            states.[containerKey] <- { stored with OffsetY = next }
+
+        { configured with
             Extra = extra
             Theme = Some theme
             RenderCallback = Some renderCallback
-            OnScroll =
-                Some(fun delta ->
-                    let currentY =
-                        elem.Extra.TryFind(Keys.scrollY)
-                        |> Option.map (fun v -> v :?> float32)
-                        |> Option.defaultValue 0f
-
-                    elem.Extra.Add(Keys.scrollY, box (currentY + delta)) |> ignore) }
+            OnScroll = Some handleScroll }

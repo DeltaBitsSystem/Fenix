@@ -1,5 +1,6 @@
 namespace Fenix.Controls
 
+open System.Collections.Concurrent
 open Fenix.Core
 open Fenix.Render
 open Fenix.Layout
@@ -18,9 +19,44 @@ type OutputMessage =
       Text: string }
 
 module OutputPanel =
+    type private PanelState =
+        { Offset: float32
+          ContentHeight: float32
+          ViewportHeight: float32
+          Following: bool }
+
     let private headerHeight = 32f
     let private lineHeight = 22f
     let private iconWidth = 16f
+    let private defaultKey = "outputPanel"
+    let private scrollbarWidth = 6f
+    let private scrollbarMargin = 2f
+    let private thumbRadius = 3f
+
+    let private states = ConcurrentDictionary<string, PanelState>()
+
+    let private defaultState =
+        { Offset = 0f
+          ContentHeight = 0f
+          ViewportHeight = 0f
+          Following = true }
+
+    let contentHeight (messageCount: int) = lineHeight * float32 messageCount
+
+    let isAtBottom (offset: float32) (contentHeight: float32) (viewportHeight: float32) =
+        offset >= ScrollContainer.maxOffset contentHeight viewportHeight - 0.5f
+
+    let visibleRange (offset: float32) (viewportHeight: float32) (messageCount: int) =
+        ScrollContainer.visibleRange offset viewportHeight lineHeight messageCount
+
+    let clearButtonRect (rect: Rect) (textWidth: float32) =
+        let padding = 8f
+        let width = min rect.Width (textWidth + padding * 2f)
+
+        { X = max rect.X (rect.Right - textWidth - padding * 2f)
+          Y = rect.Y
+          Width = width
+          Height = min rect.Height headerHeight }
 
     let private kindColor (theme: ExtendedTheme) (kind: OutputKind) =
         match kind with
@@ -44,13 +80,17 @@ module OutputPanel =
         (props: Prop list)
         (onClear: unit -> unit)
         : Element =
-        let elem =
+        let baseElem =
             { Element.Default with
                 Kind = Custom "OutputPanel"
-                Key = Some "outputPanel" }
+                Key = Some defaultKey }
 
-        let elem = List.fold (fun e p -> p e) elem props
-        let extra = elem.Extra |> fun m -> m.Add(Keys.outputScrollY, box 0f)
+        let elem = List.fold (fun e p -> p e) baseElem props
+        let panelKey = elem.Key |> Option.defaultValue defaultKey
+        let stored = states.GetOrAdd(panelKey, defaultState)
+        let extra = elem.Extra.Add(Keys.outputScrollY, box stored.Offset)
+        let mutable lastRect: Rect option = None
+        let mutable lastClearWidth = 0f
 
         let renderCallback
             (canvas: ICanvas)
@@ -74,6 +114,11 @@ module OutputPanel =
                 : TextStyle
 
             let clearTs = { monoTs with Size = 11f }
+            let clearText = "Clear"
+            let clearMetrics = mt clearText clearTs
+
+            lastRect <- Some rect
+            lastClearWidth <- clearMetrics.Width
 
             canvas.DrawRect(
                 { X = rect.X
@@ -93,9 +138,6 @@ module OutputPanel =
                 headerTs
             )
 
-            let clearText = "Clear"
-            let clearMetrics = mt clearText clearTs
-
             canvas.DrawText(
                 clearText,
                 { X = rect.X + rect.Width - clearMetrics.Width - 8f
@@ -112,23 +154,40 @@ module OutputPanel =
                   Color = theme.Border.Default }
             )
 
+            let contentTop = rect.Y + headerHeight
+            let viewportHeight = max 0f (rect.Height - headerHeight)
+            let contentHeight = contentHeight messages.Length
+
+            let state = states.GetOrAdd(panelKey, defaultState)
+            let maximum = ScrollContainer.maxOffset contentHeight viewportHeight
+
+            let offset =
+                if state.Following then
+                    maximum
+                else
+                    ScrollContainer.clampOffset state.Offset contentHeight viewportHeight
+
+            let following = state.Following || isAtBottom offset contentHeight viewportHeight
+
+            states.[panelKey] <-
+                { Offset = offset
+                  ContentHeight = contentHeight
+                  ViewportHeight = viewportHeight
+                  Following = following }
+
             canvas.PushClip(
                 { X = rect.X
-                  Y = rect.Y + headerHeight
+                  Y = contentTop
                   Width = rect.Width
-                  Height = rect.Height - headerHeight }
+                  Height = viewportHeight }
             )
 
-            let scrollY =
-                element.Extra.TryFind(Keys.outputScrollY)
-                |> Option.map (fun v -> v :?> float32)
-                |> Option.defaultValue 0f
-
-            let contentY = rect.Y + headerHeight - scrollY
-            let mutable y = contentY
+            let first, last = visibleRange offset viewportHeight messages.Length
+            let mutable index = 0
 
             for msg in messages do
-                if y + lineHeight > rect.Y + headerHeight - lineHeight then
+                if index >= first && index < last then
+                    let y = contentTop - offset + float32 index * lineHeight
                     let color = kindColor theme msg.Kind
 
                     let iconTs =
@@ -173,22 +232,54 @@ module OutputPanel =
                         msgTs
                     )
 
-                y <- y + lineHeight
+                index <- index + 1
 
             canvas.PopClip()
 
-        let handleClear () = onClear ()
+            let track =
+                { X = rect.X + rect.Width - scrollbarWidth - scrollbarMargin
+                  Y = contentTop + scrollbarMargin
+                  Width = scrollbarWidth
+                  Height = max 0f (viewportHeight - scrollbarMargin * 2f) }
+
+            match ScrollContainer.scrollbarThumb track offset contentHeight viewportHeight with
+            | Some thumb ->
+                canvas.DrawRoundedRect(track, thumbRadius, Some { Color = theme.SurfaceRaised }, None)
+                canvas.DrawRoundedRect(thumb, thumbRadius, Some { Color = theme.Text.Secondary.Color }, None)
+            | None -> ()
+
+        let handlePointerDown (point: Point) =
+            match lastRect with
+            | Some rect ->
+                let button = clearButtonRect rect lastClearWidth
+
+                if button.Contains point then
+                    onClear ()
+            | None -> ()
+
+        let handleScroll (delta: float32) =
+            let stored = states.GetOrAdd(panelKey, defaultState)
+
+            let next =
+                if stored.ViewportHeight <= 0f then
+                    max 0f (stored.Offset - delta)
+                else
+                    ScrollContainer.clampOffset (stored.Offset - delta) stored.ContentHeight stored.ViewportHeight
+
+            let following =
+                if stored.ViewportHeight <= 0f then
+                    stored.Following && delta <= 0f
+                else
+                    isAtBottom next stored.ContentHeight stored.ViewportHeight
+
+            states.[panelKey] <-
+                { stored with
+                    Offset = next
+                    Following = following }
 
         { elem with
             Extra = extra
             Theme = Some theme
             RenderCallback = Some renderCallback
-            OnClick = Some handleClear
-            OnScroll =
-                Some(fun delta ->
-                    let currentY =
-                        elem.Extra.TryFind(Keys.outputScrollY)
-                        |> Option.map (fun v -> v :?> float32)
-                        |> Option.defaultValue 0f
-
-                    elem.Extra.Add(Keys.outputScrollY, box (currentY + delta)) |> ignore) }
+            OnPointerDown = Some handlePointerDown
+            OnScroll = Some handleScroll }

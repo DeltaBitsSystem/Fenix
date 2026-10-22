@@ -1,5 +1,6 @@
 module Fenix.Controls.Tests.ScrollContainerTests
 
+open System.Numerics
 open Expecto
 open Fenix.Core
 open Fenix.Render
@@ -9,6 +10,106 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 
 let theme = ExtendedTheme.Default
+
+type private CanvasCall =
+    | Clipped of Rect
+    | TransformPushed of Matrix3x2
+    | RoundedRect of Rect
+    | DrawnText of string * Point
+
+type private RecordingCanvas() =
+    let calls = ResizeArray<CanvasCall>()
+
+    member _.Calls = List.ofSeq calls
+
+    interface ICanvas with
+        member _.Clear _ = ()
+
+        member _.DrawRect(rect, _, _) = calls.Add(RoundedRect rect)
+
+        member _.DrawRoundedRect(rect, _, _, _) = calls.Add(RoundedRect rect)
+
+        member _.DrawLine(_, _, _) = ()
+
+        member _.DrawText(text, point, _) = calls.Add(DrawnText(text, point))
+
+        member _.MeasureText(text, _) =
+            { Width = 8f * float32 text.Length
+              Height = 18f
+              Baseline = 14f }
+
+        member _.DrawImage(_, _) = ()
+        member _.PushClip rect = calls.Add(Clipped rect)
+        member _.PopClip() = ()
+        member _.PushTransform matrix = calls.Add(TransformPushed matrix)
+        member _.PopTransform() = ()
+        member _.Save() = 0
+        member _.RestoreTo _ = ()
+        member _.DrawRectGradient(_, _, _) = ()
+        member _.DrawRoundedRectGradient(_, _, _, _) = ()
+        member _.DrawRectShadow(_, _, _, _) = ()
+        member _.DrawRoundedRectShadow(_, _, _, _, _) = ()
+
+let private emptyNode =
+    { Layout = LayoutProps.Default
+      Children = [||]
+      MeasureContent = None
+      TextBlockData = None
+      Parent = None
+      CachedConstraint = None
+      CachedMeasure = None
+      CachedArrange = None
+      IsMeasureValid = true
+      IsArrangeValid = true }
+
+let private childResult (x, y, w, h) =
+    { Node = emptyNode
+      Rect = { X = x; Y = y; Width = w; Height = h }
+      Children = [||] }
+
+let private viewport =
+    { X = 0f
+      Y = 0f
+      Width = 100f
+      Height = 100f }
+
+let private tallContent = [| childResult (0f, 0f, 100f, 300f) |]
+
+let private render (element: Element) (area: Rect) (children: LayoutResult array) =
+    let canvas = RecordingCanvas()
+
+    match element.RenderCallback with
+    | Some callback ->
+        let result =
+            { Node = emptyNode
+              Rect = area
+              Children = children }
+
+        callback (canvas :> ICanvas) element result (fun text _ ->
+            { Width = 8f * float32 text.Length
+              Height = 18f
+              Baseline = 14f })
+    | None -> failtest "ScrollContainer must expose a render callback"
+
+    canvas
+
+let private transformed (canvas: RecordingCanvas) =
+    canvas.Calls
+    |> List.choose (function
+        | TransformPushed matrix -> Some matrix
+        | _ -> None)
+
+let private rounded (canvas: RecordingCanvas) =
+    canvas.Calls
+    |> List.choose (function
+        | RoundedRect rect -> Some rect
+        | _ -> None)
+
+let private drawnTexts (canvas: RecordingCanvas) =
+    canvas.Calls
+    |> List.choose (function
+        | DrawnText(text, _) -> Some text
+        | _ -> None)
 
 let tests =
     testList
@@ -60,4 +161,153 @@ let tests =
           test "ScrollContainer.create has OnScroll handler" {
               let elem = ScrollContainer.create theme [] []
               Expect.isSome elem.OnScroll "OnScroll should be set"
+          }
+
+          test "maxOffset is zero when content fits and positive when it overflows" {
+              Expect.equal (ScrollContainer.maxOffset 80f 100f) 0f "Fitting content has no offset"
+              Expect.equal (ScrollContainer.maxOffset 300f 100f) 200f "Overflow exposes the difference"
+          }
+
+          test "clampOffset keeps offsets inside the content range" {
+              Expect.equal (ScrollContainer.clampOffset -20f 300f 100f) 0f "Negative offsets clamp to zero"
+              Expect.equal (ScrollContainer.clampOffset 500f 300f 100f) 200f "Large offsets clamp to the maximum"
+              Expect.equal (ScrollContainer.clampOffset 75f 300f 100f) 75f "Offsets inside the range are preserved"
+              Expect.equal (ScrollContainer.clampOffset 20f 80f 100f) 0f "Fitting content clamps to zero"
+          }
+
+          test "visibleRange reports the visible half-open item range" {
+              Expect.equal (ScrollContainer.visibleRange 0f 100f 20f 10) (0, 5) "The top starts at the first item"
+              Expect.equal (ScrollContainer.visibleRange 60f 100f 20f 10) (3, 8) "A middle offset starts at index three"
+
+              Expect.equal
+                  (ScrollContainer.visibleRange 500f 100f 20f 10)
+                  (5, 10)
+                  "An oversized offset clamps to the last page"
+
+              Expect.equal (ScrollContainer.visibleRange 25f 30f 20f 10) (1, 3) "Partial rows are included"
+              Expect.equal (ScrollContainer.visibleRange 0f 100f 20f 0) (0, 0) "No items has no range"
+          }
+
+          test "scrollbarThumb is proportional and keeps a minimum size" {
+              let track =
+                  { X = 0f
+                    Y = 0f
+                    Width = 8f
+                    Height = 100f }
+
+              let top = ScrollContainer.scrollbarThumb track 0f 400f 100f
+              Expect.isSome top "Overflowing content has a thumb"
+              Expect.equal top.Value.Height 25f "The thumb is a quarter of the track"
+
+              let bottom = ScrollContainer.scrollbarThumb track 300f 400f 100f
+              Expect.equal bottom.Value.Y 75f "The thumb reaches the end of the track"
+
+              let minimum = ScrollContainer.scrollbarThumb track 0f 10000f 100f
+              Expect.equal minimum.Value.Height 24f "The thumb never shrinks below the minimum"
+
+              Expect.isNone (ScrollContainer.scrollbarThumb track 0f 80f 100f) "Fitting content has no thumb"
+          }
+
+          test "wheel scrolling persists across element re-renders with the same key" {
+              let keyName = "scroll-persistent"
+
+              let first = ScrollContainer.create theme [ key keyName ] []
+              render first viewport tallContent |> ignore
+              first.OnScroll.Value -40f
+
+              let second = ScrollContainer.create theme [ key keyName ] []
+              let canvas = render second viewport tallContent
+              let transforms = transformed canvas
+
+              Expect.hasLength transforms 1 "The scrolled container translates its content"
+
+              Expect.equal transforms.Head.M32 -40f "The stored offset survives the second create"
+          }
+
+          test "wheel offsets clamp to the content height" {
+              let keyName = "scroll-clamped"
+
+              let first = ScrollContainer.create theme [ key keyName ] []
+              render first viewport tallContent |> ignore
+              first.OnScroll.Value -500f
+
+              let second = ScrollContainer.create theme [ key keyName ] []
+              let canvas = render second viewport tallContent
+
+              Expect.equal (transformed canvas).Head.M32 -200f "The offset stops at content height minus viewport"
+          }
+
+          test "wheel up subtracts from the stored offset" {
+              let keyName = "scroll-direction"
+
+              let first = ScrollContainer.create theme [ key keyName ] []
+              render first viewport tallContent |> ignore
+              first.OnScroll.Value -100f
+              first.OnScroll.Value 30f
+
+              let canvas =
+                  ScrollContainer.create theme [ key keyName ] []
+                  |> fun element -> render element viewport tallContent
+
+              Expect.equal (transformed canvas).Head.M32 -70f "A positive wheel delta scrolls back up"
+          }
+
+          test "scroll offsets are independent per stable key" {
+              let first = ScrollContainer.create theme [ key "scroll-a" ] []
+              render first viewport tallContent |> ignore
+              first.OnScroll.Value -40f
+
+              let second = ScrollContainer.create theme [ key "scroll-b" ] []
+              let canvas = render second viewport tallContent
+
+              Expect.isEmpty (transformed canvas) "An untouched key has no offset"
+          }
+
+          test "wheel scrolling uses the viewport height from the latest render" {
+              let keyName = "scroll-viewport"
+
+              let first = ScrollContainer.create theme [ key keyName ] []
+              render first viewport tallContent |> ignore
+              first.OnScroll.Value -500f
+
+              let second = ScrollContainer.create theme [ key keyName ] []
+              let smallViewport = { viewport with Height = 50f }
+              render second smallViewport tallContent |> ignore
+              second.OnScroll.Value -100f
+
+              let third = ScrollContainer.create theme [ key keyName ] []
+              let canvas = render third smallViewport tallContent
+
+              Expect.equal (transformed canvas).Head.M32 -250f "The latest viewport height drives the clamp"
+          }
+
+          test "overflowing content paints a track and a proportional thumb" {
+              let element = ScrollContainer.create theme [ key "scrollbar-visible" ] []
+              let canvas = render element viewport tallContent
+              let bars = rounded canvas
+
+              Expect.hasLength bars 2 "The track and the thumb are both painted"
+              Expect.isTrue (bars.[1].Height >= 24f) "The thumb keeps its minimum size"
+          }
+
+          test "fitting content paints no scrollbar" {
+              let element = ScrollContainer.create theme [ key "scrollbar-hidden" ] []
+              let canvas = render element viewport [| childResult (0f, 0f, 100f, 50f) |]
+
+              Expect.isEmpty (rounded canvas) "No scrollbar without overflow"
+          }
+
+          test "children are painted manually and clipped to the viewport" {
+              let child =
+                  { Element.Default with
+                      Text = Some "row" }
+
+              let element = ScrollContainer.create theme [ key "scroll-children" ] [ child ]
+              let canvas = render element viewport [| childResult (0f, 0f, 100f, 300f) |]
+
+              Expect.isTrue
+                  (drawnTexts canvas |> List.exists (fun text -> text.StartsWith "row"))
+                  "The render callback paints its children"
+
+              Expect.contains canvas.Calls (Clipped viewport) "The render callback clips to the container rect"
           } ]
