@@ -1,26 +1,26 @@
 # Testing Strategy
 
-> Last updated: 2026-10-17. Counts verified by running every suite.
+> Last updated: 2026-10-21. Counts verified by running every suite.
 > Roadmap context: [ROADMAP.md](../ROADMAP.md). Baseline: [audit-2026-10-17.md](audit-2026-10-17.md).
 
 All test projects are Expecto console applications. Run them with
 `dotnet run`; `dotnet test` does not discover these tests and silently passes
 with zero tests.
 
-## Current coverage (2026-10-20)
+## Current coverage (2026-10-21)
 
 | Project | Tests | Status |
 |---|---:|---|
 | `Fenix.Core.Tests` | 27 | Passing |
-| `Fenix.Layout.Tests` | 137 | Passing |
-| `Fenix.Dsl.Tests` | 22 | Passing |
-| `Fenix.Elmish.Tests` | 57 | Passing; runtime, focus, input routing and clipboard routing |
-| `Fenix.Controls.Tests` | 161 | Passing; editing model and F# tokenizer included |
+| `Fenix.Layout.Tests` | 145 | Passing; incremental layout and text layout |
+| `Fenix.Dsl.Tests` | 31 | Passing; paint states, wrapping and truncation |
+| `Fenix.Elmish.Tests` | 78 | Passing; runtime, focus, input routing, clipboard, modal focus trap and the headless interaction suite |
+| `Fenix.Controls.Tests` | 361 | Passing; editing model, tokenizer, TabControl/DocumentTabs, TreeView/ListView/DataGrid, scroll panels, Dialog and interaction states |
 | `Fenix.Designer.Tests` | 15 | Passing |
 | `Fenix.IDE.Tests` | 23 | Passing; includes real compilation of an exported project |
 | `Fenix.Platform.Tests` | 29 | Passing; SDL input mapping and services |
-| `Fenix.Ai.Tests` | 34 | Passing; OpenAI-compatible and Anthropic providers against a fake server |
-| **Executable total** | **505** | All green |
+| `Fenix.Ai.Tests` | 46 | Passing; OpenAI-compatible and Anthropic providers plus external agent adapters against fake servers |
+| **Executable total** | **755** | All green |
 
 ## Required commands
 

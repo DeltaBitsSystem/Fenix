@@ -44,7 +44,7 @@ integrated, not reinvented. See [roadmap/vision.md](roadmap/vision.md).
 |---|---|---|---|
 | [P0 Build health](roadmap/plan/00-build-health.md) | Root solution green, v1 backend deleted, samples/tests on v2, repo hygiene, CI honest | — | done |
 | [P1 Platform runtime](roadmap/plan/01-platform-runtime.md) | Real SDL3 backend, real Skia presentation, invalidation runtime, headless contract tests | P0 | done |
-| [P2 Interaction and controls](roadmap/plan/02-interaction-controls.md) | Complete input routing, focus model, text editing, interactive controls, text layout | P1 | in-progress |
+| [P2 Interaction and controls](roadmap/plan/02-interaction-controls.md) | Complete input routing, focus model, text editing, interactive controls, text layout | P1 | complete |
 | [P3 Designer](roadmap/plan/03-designer.md) | Drag/drop, resize, multi-select, guides, typed inspector, full control catalog | P2 | planned |
 | [P4 Studio](roadmap/plan/04-studio.md) | Commands interface, real project system, build/run with diagnostics, editor-grade editing, IntelliSense | P2 | planned |
 | [P5 AI layer](roadmap/plan/05-ai-layer.md) | BYOK providers, ChatGPT plan usage (Sign in with ChatGPT), external subscription-backed agent CLIs, agent runtime over validated commands, reviewable edits, headless agent mode | P4 (fast slices may start after P0) | planned |

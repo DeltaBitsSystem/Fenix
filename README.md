@@ -230,15 +230,20 @@ Fenix.slnx
 |---|---|
 | `Sample.HelloWorld` | Minimal window on the SDL3/Skia path |
 | `Sample.Counter` | Reference sample -- Elmish counter with gradients, shadows, and a theme toggle |
-| `Sample.TodoApp` | Todo list with keyboard-driven TextInput |
+| `Sample.TodoApp` | Todo list on the real TextInput -- caret, selection, clipboard and Enter to add |
 | `Sample.Dashboard` | Layout-engine demo -- computes a dashboard layout and prints it (console output, no window) |
-| `Sample.TaskTracker` | Controls demo -- TextInput, Checkbox, gradients |
+| `Sample.TaskTracker` | Interactive controls showcase -- TextInput, ComboBox, Slider, TabControl, ListView and Checkbox rows |
 
 Run any sample with:
 
 ```bash
 dotnet run --project samples/Sample.Counter
+dotnet run --project samples/Sample.TodoApp
+dotnet run --project samples/Sample.TaskTracker
 ```
+
+On Wayland sessions, prefix SDL samples with `SDL_VIDEODRIVER=x11` until the
+native Wayland backend lands.
 
 ---
 

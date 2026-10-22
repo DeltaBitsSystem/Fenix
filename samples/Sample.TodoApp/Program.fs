@@ -7,6 +7,7 @@ open Fenix.Platform.Sdl
 open Fenix.Presentation.Skia.Sdl
 open Fenix.Layout
 open Fenix.Elmish
+open Fenix.Controls
 open Fenix.Dsl
 open Fenix.Dsl.Leaves
 open Fenix.Dsl.Props
@@ -30,13 +31,6 @@ let todoTextDoneStyle: TextStyle =
     { FontFamily = "Arial"
       Size = 20f
       Color = Color.rgb 128uy 128uy 128uy
-      Bold = false
-      Italic = true }
-
-let inputPlaceholderStyle: TextStyle =
-    { FontFamily = "Arial"
-      Size = 18f
-      Color = Color.rgb 120uy 120uy 120uy
       Bold = false
       Italic = true }
 
@@ -79,7 +73,6 @@ let surfaceColor = Color.rgb 30uy 41uy 59uy
 let addBtnFill = { FillStyle.Color = Color.rgb 34uy 197uy 94uy }
 let removeBtnFill = { FillStyle.Color = Color.rgb 239uy 68uy 68uy }
 let todoItemBg = { FillStyle.Color = Color.rgb 51uy 65uy 85uy }
-let inputBg = { FillStyle.Color = Color.rgb 51uy 65uy 85uy }
 
 // -- Elmish --
 type Todo = { Id: int; Text: string; Done: bool }
@@ -93,8 +86,7 @@ type Msg =
     | AddTodo
     | RemoveTodo of int
     | ToggleTodo of int
-    | AppendInput of char
-    | BackspaceInput
+    | SetInputText of string
 
 let init () =
     { Todos =
@@ -137,17 +129,7 @@ let update msg model =
                 model.Todos
                 |> List.map (fun t -> if t.Id = id then { t with Done = not t.Done } else t) },
         Cmd.none
-    | AppendInput c ->
-        { model with
-            InputText = model.InputText + string c },
-        Cmd.none
-    | BackspaceInput ->
-        if model.InputText.Length > 0 then
-            { model with
-                InputText = model.InputText.Substring(0, model.InputText.Length - 1) },
-            Cmd.none
-        else
-            model, Cmd.none
+    | SetInputText text -> { model with InputText = text }, Cmd.none
 
 // -- View helpers --
 let todoItem (todo: Todo) (dispatch: Msg -> unit) : Element =
@@ -201,12 +183,6 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
     let statusTextContent =
         sprintf "%d of %d tasks completed" (totalCount - activeCount) totalCount
 
-    let inputDisplayText, inputStyle =
-        if System.String.IsNullOrEmpty(model.InputText) then
-            "<type a task and press Enter>", inputPlaceholderStyle
-        else
-            model.InputText, inputTextStyle
-
     let todoItems = model.Todos |> List.map (fun t -> todoItem t dispatch)
 
     vstack
@@ -214,14 +190,16 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
         [ text "Todo List" [ textStyle headerTextStyle; justify Justify.Center; padding 8f ]
           hstack
               [ gap 8f; padding 8f; width 460f; height 48f; align Align.Center ]
-              [ text
-                    inputDisplayText
-                    [ textStyle inputStyle
-                      background inputBg
-                      cornerRadius 6f
+              [ TextInput.create
+                    ExtendedTheme.Default
+                    model.InputText
+                    "<type a task and press Enter>"
+                    [ key "todo-input"
                       width 360f
                       height 40f
-                      padding 8f ]
+                      cornerRadius 6f
+                      textStyle inputTextStyle ]
+                    (fun text -> dispatch (SetInputText text))
                 button
                     "+"
                     [ textStyle addBtnTextStyle
@@ -251,18 +229,7 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
 // -- Input --
 let mapInputToMsg (evt: InputEvent) : Msg option =
     match evt with
-    | TextCommitted text ->
-        match text with
-        | "\b" -> Some BackspaceInput
-        | "\r"
-        | "\n" -> Some AddTodo
-        | s when s.Length > 0 && s.[0] >= ' ' -> Some(AppendInput s.[0])
-        | _ -> None
-    | Key keyEvent ->
-        match keyEvent.Key with
-        | Key.Backspace -> Some BackspaceInput
-        | Key.Enter -> Some AddTodo
-        | _ -> None
+    | Key keyEvent when keyEvent.Key = Key.Enter -> Some AddTodo
     | _ -> None
 
 // -- Entry point --

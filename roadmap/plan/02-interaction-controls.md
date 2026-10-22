@@ -1,6 +1,6 @@
 # P2 — Interaction and Controls
 
-> Status: in-progress. Depends on: P1.
+> Status: complete. Depends on: P1.
 
 ## Goal
 
@@ -10,20 +10,20 @@ control in the catalog actually interactive.
 
 ## Exit criteria
 
-- [ ] Wheel scrolls scrollable content under the pointer; hover, copy/cut/paste,
+- [x] Wheel scrolls scrollable content under the pointer; hover, copy/cut/paste,
       value/checked changes and IME composition reach the focused element.
-- [ ] Tab/Shift+Tab and click focus move through focusable elements; focus ring
+- [x] Tab/Shift+Tab and click focus move through focusable elements; focus ring
       is visible; focus survives typing and model updates.
-- [ ] `TextInput` supports caret positioning, selection, clipboard, Home/End,
+- [x] `TextInput` supports caret positioning, selection, clipboard, Home/End,
       word navigation and horizontal scroll; `CodeEditor` paints caret and
       selection and scrolls.
-- [ ] Long text wraps inside its container; truncation with ellipsis is
+- [x] Long text wraps inside its container; truncation with ellipsis is
       available; multi-line text measures and paints correctly.
-- [ ] Slider drags, ComboBox opens/selects/dismisses, Splitter drags with
+- [x] Slider drags, ComboBox opens/selects/dismisses, Splitter drags with
       minimum sizes, TabControl switches pages, TreeView expands/collapses,
       ListView selects, DocumentTabs close and add, Dialog does not close on
       inner clicks, OutputPanel clears only via its button.
-- [ ] All interaction behavior is covered by tests that drive synthetic input
+- [x] All interaction behavior is covered by tests that drive synthetic input
       through the headless runtime.
 
 ## Input and focus
@@ -65,7 +65,7 @@ control in the catalog actually interactive.
 |---|---|---|---|
 | [x] P2.T19 | Hot-path cleanup | Skip measure logging formatting when disabled; replace `Array.IndexOf` structural comparison in `Measure.fs:228` with reference-based lookup; remove remaining dead runtime state. Acceptance: benchmarks unchanged or better; tests green. Done 2026-10-20: `Logger.debugLazy` formats only when Debug logging for the area is enabled, and `redistributeSpace` sorts through a reference-keyed index dictionary instead of `Array.IndexOf` over a freshly remapped array; runtime state left after P1 is all read. Layout 145 and Elmish 58 green; the benchmark run is deferred to post-integration because Controls was mid-edit. | S |
 | [x] P2.T20 | Interaction test suite | Synthetic-input tests through the headless runtime for every control above plus cross-cutting cases (focus while typing, clipboard routing, wheel-to-scroll). Acceptance: suite green; counts recorded in `roadmap/testing.md`. Done 2026-10-21: new `InteractionTests.fs` drives the headless runtime with synthetic pointer, key and text events for TextInput focus/typing across model updates, Slider drag, Checkbox, RadioButton, Button, ComboBox keyboard selection, TabControl headers, DocumentTabs close, TreeView toggle and selection, ListView rows, DataGrid rows, Splitter drag and CodeEditor typing; `RuntimeTests.fs` adds the modal focus trap/Escape cases and hover/pressed marker injection. Wheel-to-scroll and clipboard routing already had runtime tests. Elmish 78 tests green. | L |
-| P2.T21 | Sample refresh | Update `Sample.TaskTracker` into the interactive controls showcase (slider, combo, tabs, list); update `Sample.TodoApp` for caret/selection; document commands. Acceptance: samples build and smoke-run | S |
+| [x] P2.T21 | Sample refresh | Update `Sample.TaskTracker` into the interactive controls showcase (slider, combo, tabs, list); update `Sample.TodoApp` for caret/selection; document commands. Acceptance: samples build and smoke-run. Done 2026-10-21: `Sample.TaskTracker` now combines a TextInput, priority ComboBox, effort Slider, TabControl with Tasks/Overview/Details pages, a selectable ListView, per-task Checkbox rows and action buttons; `Sample.TodoApp` replaces its manual character buffer with the real TextInput (caret, selection, clipboard, Enter to add). The runtime now starts/stops `ITextInputService` on focus changes and forwards composition updates, which also fixes typing in SDL windows. README sample descriptions and commands updated. Both samples build and were smoke-run on SDL/X11 (typed a task, added it, opened the combo, dragged the slider, switched tabs and selected a list row); screenshots are under `screenshots/tasktracker-*.png`. | S |
 
 ## Notes
 
