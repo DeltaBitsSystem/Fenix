@@ -1,0 +1,434 @@
+namespace Fenix.IDE
+
+open System
+open System.IO
+open System.Text.Json
+open System.Text.Json.Nodes
+open Fenix.Controls.Editor
+open Fenix.Designer
+
+type CommandParamType =
+    | TextParameter
+    | BooleanParameter
+    | JsonParameter
+
+type CommandParam =
+    { Name: string
+      Type: CommandParamType
+      Required: bool
+      Description: string }
+
+type Command =
+    { Id: string
+      Summary: string
+      Parameters: CommandParam list
+      Validate: JsonElement -> Result<unit, string>
+      Execute: JsonElement -> Result<JsonElement, string> }
+
+type CommandError = { Code: string; Message: string }
+
+module TextSearch =
+    let findMatches (query: string) (caseSensitive: bool) (lines: string array) : Position list =
+        if String.IsNullOrEmpty query then
+            []
+        else
+            let comparison =
+                if caseSensitive then
+                    StringComparison.Ordinal
+                else
+                    StringComparison.OrdinalIgnoreCase
+
+            [ for lineIndex = 0 to lines.Length - 1 do
+                  let line = lines.[lineIndex]
+                  let mutable startIndex = 0
+                  let mutable matchIndex = line.IndexOf(query, startIndex, comparison)
+
+                  while matchIndex >= 0 do
+                      yield
+                          { Line = lineIndex
+                            Column = matchIndex }
+
+                      startIndex <- matchIndex + max 1 query.Length
+                      matchIndex <- line.IndexOf(query, startIndex, comparison) ]
+
+module Commands =
+    let private parseJson (text: string) =
+        try
+            let text = if String.IsNullOrWhiteSpace text then "{}" else text
+
+            use document = JsonDocument.Parse text
+            Ok(document.RootElement.Clone())
+        with :? JsonException as ex ->
+            Error ex.Message
+
+    let private parseElement (json: string) =
+        use document = JsonDocument.Parse json
+        document.RootElement.Clone()
+
+    let private jsonString (value: string) = JsonSerializer.SerializeToElement value
+    let private jsonInt (value: int) = JsonSerializer.SerializeToElement value
+    let private jsonBool (value: bool) = JsonSerializer.SerializeToElement value
+
+    let private jsonObject (fields: (string * JsonElement) list) =
+        let result = JsonObject()
+
+        for name, value in fields do
+            result.[name] <- JsonNode.Parse(value.GetRawText())
+
+        parseElement (result.ToJsonString())
+
+    let private jsonArray (items: JsonElement list) =
+        let result = JsonArray()
+
+        for item in items do
+            result.Add(JsonNode.Parse(item.GetRawText()))
+
+        parseElement (result.ToJsonString())
+
+    let private tryProperty (name: string) (input: JsonElement) =
+        match input.TryGetProperty name with
+        | true, value when value.ValueKind <> JsonValueKind.Null -> Some value
+        | _ -> None
+
+    let private parameter (name: string) (kind: CommandParamType) (required: bool) (description: string) =
+        { Name = name
+          Type = kind
+          Required = required
+          Description = description }
+
+    let private validateParameter (parameter: CommandParam) (input: JsonElement) =
+        match tryProperty parameter.Name input with
+        | None when parameter.Required -> Error(sprintf "Falta el parametro obligatorio '%s'." parameter.Name)
+        | None -> Ok()
+        | Some value ->
+            match parameter.Type, value.ValueKind with
+            | TextParameter, JsonValueKind.String -> Ok()
+            | BooleanParameter, (JsonValueKind.True | JsonValueKind.False) -> Ok()
+            | JsonParameter, _ -> Ok()
+            | TextParameter, _ -> Error(sprintf "El parametro '%s' debe ser texto." parameter.Name)
+            | BooleanParameter, _ -> Error(sprintf "El parametro '%s' debe ser booleano." parameter.Name)
+
+    let private validateParameters (parameters: CommandParam list) (input: JsonElement) =
+        if input.ValueKind <> JsonValueKind.Object then
+            Error "Los parametros deben ser un objeto JSON."
+        else
+            let known = parameters |> List.map (fun parameter -> parameter.Name) |> Set.ofList
+
+            let unknown =
+                input.EnumerateObject()
+                |> Seq.map (fun property -> property.Name)
+                |> Seq.filter (fun name -> not (Set.contains name known))
+                |> Seq.sort
+                |> Seq.truncate 1
+                |> Seq.toList
+
+            match unknown with
+            | name :: _ -> Error(sprintf "Parametro desconocido: '%s'." name)
+            | [] ->
+                parameters
+                |> List.fold
+                    (fun result parameter -> result |> Result.bind (fun () -> validateParameter parameter input))
+                    (Ok())
+
+    let private command
+        (id: string)
+        (summary: string)
+        (parameters: CommandParam list)
+        (validate: JsonElement -> Result<unit, string>)
+        (execute: JsonElement -> Result<JsonElement, string>)
+        =
+        { Id = id
+          Summary = summary
+          Parameters = parameters
+          Validate = fun input -> validateParameters parameters input |> Result.bind (fun () -> validate input)
+          Execute = execute }
+
+    let rec private countNodes (node: DesignerNode) =
+        1 + (node.Children |> List.sumBy countNodes)
+
+    let private workspaceName (path: string) =
+        let name = Path.GetFileName path
+
+        if name.EndsWith(".fenix.json", StringComparison.OrdinalIgnoreCase) then
+            name.Substring(0, name.Length - ".fenix.json".Length)
+        else
+            Path.GetFileNameWithoutExtension name
+
+    let private projectOpen =
+        command
+            "project.open"
+            "Abre un documento de diseño Fenix y devuelve su contenido normalizado."
+            [ parameter "path" TextParameter true "Ruta del documento de diseño (.fenix.json)." ]
+            (fun _ -> Ok())
+            (fun input ->
+                let path = input.GetProperty("path").GetString()
+
+                DesignCli.loadDocument path
+                |> Result.bind (fun root ->
+                    DesignCli.serializeDocument root
+                    |> Result.bind (fun json ->
+                        parseJson json
+                        |> Result.map (fun document ->
+                            jsonObject
+                                [ "path", jsonString (Path.GetFullPath path)
+                                  "name", jsonString (workspaceName path)
+                                  "document", document ]))))
+
+    let private projectSave =
+        command
+            "project.save"
+            "Guarda un documento de diseño Fenix en disco con escritura atomica."
+            [ parameter "path" TextParameter true "Ruta del documento de diseño."
+              parameter "document" JsonParameter true "Documento de diseño serializado como objeto JSON." ]
+            (fun input ->
+                input.GetProperty("document").GetRawText()
+                |> DesignerSerializer.deserialize
+                |> Result.map ignore)
+            (fun input ->
+                let path = input.GetProperty("path").GetString()
+
+                input.GetProperty("document").GetRawText()
+                |> DesignerSerializer.deserialize
+                |> Result.bind (DesignCli.saveDocument path)
+                |> Result.map (fun (fullPath, _) -> jsonObject [ "path", jsonString fullPath ]))
+
+    let private validateModuleName (input: JsonElement) =
+        match tryProperty "moduleName" input with
+        | Some value when String.IsNullOrWhiteSpace(value.GetString()) ->
+            Error "El parametro 'moduleName' no puede estar vacio."
+        | _ -> Ok()
+
+    let private exportCommand =
+        command
+            "export"
+            "Genera la vista F# de un diseño sin escribir archivos."
+            [ parameter "document" TextParameter false "Ruta del documento de diseño."
+              parameter "design" JsonParameter false "Documento de diseño serializado como objeto JSON."
+              parameter "moduleName" TextParameter false "Nombre del modulo F# generado (por defecto MainFormView)." ]
+            (fun input ->
+                let source =
+                    match tryProperty "document" input, tryProperty "design" input with
+                    | Some _, Some _ -> Error "Usa 'document' o 'design', no ambos."
+                    | None, None -> Error "Falta el parametro 'document' o 'design'."
+                    | Some _, None -> Ok()
+                    | None, Some design -> DesignerSerializer.deserialize (design.GetRawText()) |> Result.map ignore
+
+                source |> Result.bind (fun () -> validateModuleName input))
+            (fun input ->
+                let moduleName =
+                    match tryProperty "moduleName" input with
+                    | Some value -> value.GetString()
+                    | None -> "MainFormView"
+
+                let root =
+                    match tryProperty "design" input with
+                    | Some design -> DesignerSerializer.deserialize (design.GetRawText())
+                    | None -> DesignCli.loadDocument (input.GetProperty("document").GetString())
+
+                root
+                |> Result.bind (CodeGenerator.generateViewModule moduleName)
+                |> Result.map (fun code -> jsonObject [ "moduleName", jsonString moduleName; "code", jsonString code ]))
+
+    let private designValidate =
+        command
+            "design.validate"
+            "Valida un documento de diseño y cuenta sus nodos."
+            [ parameter "document" TextParameter true "Ruta del documento de diseño." ]
+            (fun _ -> Ok())
+            (fun input ->
+                let path = input.GetProperty("document").GetString()
+
+                DesignCli.loadDocument path
+                |> Result.map (fun root ->
+                    jsonObject
+                        [ "valid", jsonBool true
+                          "path", jsonString (Path.GetFullPath path)
+                          "nodes", jsonInt (countNodes root) ]))
+
+    let private designInspect =
+        command
+            "design.inspect"
+            "Devuelve el documento de diseño normalizado."
+            [ parameter "document" TextParameter true "Ruta del documento de diseño." ]
+            (fun _ -> Ok())
+            (fun input ->
+                let path = input.GetProperty("document").GetString()
+
+                DesignCli.loadDocument path
+                |> Result.bind DesignCli.serializeDocument
+                |> Result.bind (fun json ->
+                    parseJson json
+                    |> Result.map (fun document ->
+                        jsonObject [ "path", jsonString (Path.GetFullPath path); "document", document ])))
+
+    let private designApply =
+        command
+            "design.apply"
+            "Aplica operaciones al documento de diseño y lo guarda."
+            [ parameter "document" TextParameter true "Ruta del documento de diseño."
+              parameter "operations" JsonParameter true "Lista JSON de operaciones del documento." ]
+            (fun input ->
+                let operations = input.GetProperty("operations")
+
+                if operations.ValueKind <> JsonValueKind.Array then
+                    Error "El parametro 'operations' debe ser una lista JSON."
+                else
+                    DesignerCommands.deserialize (operations.GetRawText()) |> Result.map ignore)
+            (fun input ->
+                let path = input.GetProperty("document").GetString()
+                let operations = input.GetProperty("operations").GetRawText()
+
+                DesignCli.loadDocument path
+                |> Result.bind (fun root -> DesignCli.applyOperationsJson operations root)
+                |> Result.bind (DesignCli.saveDocument path)
+                |> Result.map (fun (fullPath, json) ->
+                    jsonObject [ "path", jsonString fullPath; "document", parseElement json ]))
+
+    let private designExport =
+        command
+            "design.export"
+            "Genera la vista F# de un documento y la escribe en un archivo nuevo."
+            [ parameter "document" TextParameter true "Ruta del documento de diseño."
+              parameter "output" TextParameter true "Ruta del archivo F# de salida; no debe existir." ]
+            (fun _ -> Ok())
+            (fun input ->
+                let path = input.GetProperty("document").GetString()
+                let output = input.GetProperty("output").GetString()
+
+                DesignCli.exportView path output
+                |> Result.map (fun fullPath -> jsonObject [ "path", jsonString fullPath ]))
+
+    let private search =
+        command
+            "search"
+            "Busca texto literal en un archivo y devuelve linea y columna."
+            [ parameter "document" TextParameter true "Ruta del archivo donde buscar."
+              parameter "query" TextParameter true "Texto literal a buscar."
+              parameter "caseSensitive" BooleanParameter false "Distingue mayusculas y minusculas (por defecto false)." ]
+            (fun input ->
+                if String.IsNullOrEmpty(input.GetProperty("query").GetString()) then
+                    Error "El parametro 'query' no puede estar vacio."
+                else
+                    Ok())
+            (fun input ->
+                let path = input.GetProperty("document").GetString()
+                let query = input.GetProperty("query").GetString()
+
+                let caseSensitive =
+                    match tryProperty "caseSensitive" input with
+                    | Some value -> value.GetBoolean()
+                    | None -> false
+
+                let matches = File.ReadAllLines path |> TextSearch.findMatches query caseSensitive
+
+                let items =
+                    matches
+                    |> List.map (fun position ->
+                        jsonObject [ "line", jsonInt position.Line; "column", jsonInt position.Column ])
+
+                Ok(
+                    jsonObject
+                        [ "document", jsonString (Path.GetFullPath path)
+                          "query", jsonString query
+                          "caseSensitive", jsonBool caseSensitive
+                          "count", jsonInt (List.length matches)
+                          "matches", jsonArray items ]
+                ))
+
+    let private commands =
+        [ projectOpen
+          projectSave
+          exportCommand
+          designValidate
+          designInspect
+          designApply
+          designExport
+          search ]
+
+    module Registry =
+        let all = commands
+
+        let tryFind id =
+            all |> List.tryFind (fun command -> command.Id = id)
+
+        let executeDetailed id json =
+            match tryFind id with
+            | None ->
+                Error
+                    { Code = "unknown_command"
+                      Message = sprintf "Comando desconocido: %s." id }
+            | Some command ->
+                parseJson json
+                |> Result.mapError (fun message ->
+                    { Code = "invalid_json"
+                      Message = message })
+                |> Result.bind (fun input ->
+                    try
+                        command.Validate input
+                        |> Result.mapError (fun message ->
+                            { Code = "invalid_parameters"
+                              Message = message })
+                        |> Result.bind (fun () ->
+                            command.Execute input
+                            |> Result.mapError (fun message ->
+                                { Code = "execution_failed"
+                                  Message = message }))
+                    with ex ->
+                        Error
+                            { Code = "execution_failed"
+                              Message = ex.Message })
+
+        let execute id json =
+            executeDetailed id json |> Result.mapError (fun error -> error.Message)
+
+    module CommandCli =
+        let usage =
+            [ "Uso:"
+              "  Fenix.IDE commands"
+              "  Fenix.IDE command <id> ['<json>']"
+              "  Fenix.IDE --design validate|inspect|apply|export ..."
+              "  Fenix.IDE --help"
+              "  Fenix.IDE" ]
+            |> String.concat Environment.NewLine
+
+        let list (output: TextWriter) =
+            for command in Registry.all do
+                output.WriteLine(sprintf "%s\t%s" command.Id command.Summary)
+
+        let private serializeSuccess (id: string) (data: JsonElement) =
+            let result = JsonObject()
+            result.["ok"] <- JsonValue.Create true
+            result.["command"] <- JsonValue.Create id
+            result.["data"] <- JsonNode.Parse(data.GetRawText())
+            result.ToJsonString()
+
+        let private serializeFailure (id: string) (error: CommandError) =
+            let details = JsonObject()
+            details.["code"] <- JsonValue.Create error.Code
+            details.["message"] <- JsonValue.Create error.Message
+
+            let result = JsonObject()
+            result.["ok"] <- JsonValue.Create false
+            result.["command"] <- JsonValue.Create id
+            result.["error"] <- details
+            result.ToJsonString()
+
+        let private execute (id: string) (json: string) (stdout: TextWriter) (stderr: TextWriter) =
+            match Registry.executeDetailed id json with
+            | Ok data ->
+                stdout.WriteLine(serializeSuccess id data)
+                0
+            | Error error ->
+                stderr.WriteLine(serializeFailure id error)
+                1
+
+        let run args (stdout: TextWriter) (stderr: TextWriter) =
+            match args with
+            | [| "commands" |] ->
+                list stdout
+                0
+            | [| "command"; id |] -> execute id "{}" stdout stderr
+            | [| "command"; id; json |] -> execute id json stdout stderr
+            | _ ->
+                stderr.WriteLine usage
+                2

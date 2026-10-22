@@ -568,6 +568,3 @@ let tests =
                   Expect.equal child.ExitCode 0 ("Generated code must actually compile:\n" + output)
               finally
                   Directory.Delete(temporaryRoot, true) ]
-
-[<EntryPoint>]
-let main args = runTestsWithCLIArgs [] args tests

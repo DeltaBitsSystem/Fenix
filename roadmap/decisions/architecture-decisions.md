@@ -132,13 +132,75 @@
 
 ## ADR-0007 — Dual interface: every IDE operation is a command
 
-- Status: proposed; owned by P4.T1.
+- Status: accepted (2026-10-21, P4.T1).
 - Context: the vision requires human/AI parity; today some operations exist
-  only in the GUI and some only in scripts.
-- Decision: TBD. Constraints: commands have ids, JSON-serializable parameters,
-  validation, deterministic results and stable exit codes; the UI and the CLI
-  call the same handlers; new features ship with their command.
-- Consequences: the AI layer (P5) consumes commands only; testability improves.
+  only in the GUI and some only in scripts. Before P4.T1, export lived in the
+  IDE update function, while validate/inspect/apply/export lived in
+  `DesignCli` with a separate argument parser. Two code paths meant two
+  behaviours to keep in sync.
+- Decision: `Fenix.IDE.Commands` owns the only command registry. Every
+  operation is a `Command` record with an id, a summary, typed parameter
+  metadata, a validator and an executor; the UI and the CLI call
+  `Registry.execute`. The initial P4.T1 surface is:
+
+  | Id | Purpose |
+  |---|---|
+  | `project.open` | Read and normalize a design workspace document. |
+  | `project.save` | Write a design workspace document atomically. |
+  | `export` | Generate the F# view in memory (used by the IDE export action). |
+  | `design.validate` | Validate a design document and report its node count. |
+  | `design.inspect` | Return the normalized design document. |
+  | `design.apply` | Apply document operations and save the result. |
+  | `design.export` | Generate the F# view into a new file. |
+  | `search` | Find literal text in a file with zero-based line/column. |
+
+  Contract details:
+  - Ids are stable, lower-case `<domain>.<action>` strings. `Registry.all` is
+    ordered; `Registry.tryFind` is the lookup; `Registry.execute : string ->
+    string -> Result<JsonElement, string>` takes raw JSON and returns raw JSON.
+    `Registry.executeDetailed` additionally exposes the error code.
+  - Parameters are a single JSON object. Each parameter declares a name, a
+    type (`text`, `boolean` or `json`), whether it is required, and a
+    description. Validation rejects unknown parameters, missing required
+    parameters and wrong types before execution. `Execute` may therefore
+    assume validated metadata. A command may add semantic validation (for
+    example exactly one of `document`/`design`, or a non-empty query).
+  - Results are deterministic: no timestamps, no random values, paths are
+    absolute, line and column numbers are zero-based, and object property
+    order is fixed by construction (`JsonObject` insertion order). Filesystem
+    writes are the only side effects and are named in the command summary.
+  - Envelope. Requests are one JSON object. Success is
+    `{"ok":true,"command":"<id>","data":{...}}`. Failure is
+    `{"ok":false,"command":"<id>","error":{"code":"<code>","message":"..."}}`.
+    Error codes are `invalid_json`, `unknown_command`, `invalid_parameters`
+    and `execution_failed`. Unhandled exceptions become `execution_failed`.
+  - CLI. `Fenix.IDE commands` prints one `<id>\t<summary>` line per command.
+    `Fenix.IDE command <id> '<json>'` writes the success envelope to stdout
+    with exit code 0; it writes the failure envelope to stderr with exit code
+    1. Missing or extra arguments to the command CLI are a usage error with
+    exit code 2. `--help` prints the combined usage with exit code 0. The
+    legacy `--design ...` entry keeps its existing output and 0/1 exit codes.
+  - UI. `Ide.ExportFSharpCode` serializes the current designer root and calls
+    `Registry.execute "export"`; the toolbar Export button dispatches that
+    message. Menus and commands added later route through the registry rather
+    than reaching into `update`; P4.T2 connects the remaining File/Edit/View
+    menu placeholders.
+  - Agents and the P5 AI layer call commands, never internal IDE functions.
+    A user-facing operation without a command is incomplete: it ships with its
+    command, its CLI-visible id and tests that exercise the registry. CLI tests
+    and UI tests call the same handler.
+- Consequences: command ids and the JSON envelope become a public contract;
+  renaming requires an ADR or a compatibility alias. Additions are cheap
+  because metadata, validation and listing come from one record. The command
+  layer is thin: it composes existing designer and project code rather than
+  reimplementing it (`DesignCli`, `DesignerSerializer`,
+  `DesignerDocument`, `CodeGenerator`, `TextSearch`).
+- Limitations at P4.T1: `project.open`/`project.save` operate on the current
+  single-document design workspace (`MainForm.fenix.json`); the real project
+  system, recent projects and workspace state arrive in P4.T3. `search` is
+  literal substring matching within one file; regex and scope options wait for
+  P4.T8. `design.apply` writes the document, while `export` is pure and
+  `design.export` refuses to overwrite an existing output file.
 
 ## ADR-0008 — Compiler integration for Studio
 

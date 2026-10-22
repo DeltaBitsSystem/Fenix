@@ -1,5 +1,7 @@
 namespace Fenix.IDE
 
+open System.Text.Json
+open System.Text.Json.Nodes
 open Fenix.Core
 open Fenix.Render
 open Fenix.Platform
@@ -172,27 +174,7 @@ module Ide =
                 Project = project }
 
     let private findMatches query caseSensitive (editorState: CodeEditorState) =
-        if System.String.IsNullOrEmpty query then
-            []
-        else
-            let comparison =
-                if caseSensitive then
-                    System.StringComparison.Ordinal
-                else
-                    System.StringComparison.OrdinalIgnoreCase
-
-            [ for lineIndex = 0 to editorState.Buffer.Lines.Length - 1 do
-                  let line = editorState.Buffer.Lines.[lineIndex]
-                  let mutable startIndex = 0
-                  let mutable matchIndex = line.IndexOf(query, startIndex, comparison)
-
-                  while matchIndex >= 0 do
-                      yield
-                          { Line = lineIndex
-                            Column = matchIndex }
-
-                      startIndex <- matchIndex + max 1 query.Length
-                      matchIndex <- line.IndexOf(query, startIndex, comparison) ]
+        TextSearch.findMatches query caseSensitive editorState.Buffer.Lines
 
     let init () =
         let designerState = DesignerState.initial
@@ -737,20 +719,32 @@ module Ide =
                 Cmd.none
 
         | ExportFSharpCode ->
-            match CodeGenerator.generateViewModule "MainFormView" state.Designer.RootNode with
+            match DesignerSerializer.serialize state.Designer.RootNode with
             | Result.Error message -> { state with StatusMessage = message }, Cmd.none
-            | Ok code ->
-                let newDocs, newProject = setGeneratedCode code state
+            | Ok design ->
+                let payload = JsonObject()
+                payload.["design"] <- JsonNode.Parse design
 
-                { state with
-                    Documents = newDocs
-                    Project =
-                        { newProject with
-                            ActiveFile = Some generatedDocumentPath }
-                    ActiveDocumentId = Some generatedDocumentPath
-                    Mode = CodeView
-                    StatusMessage = "Vista F# generada; MainForm.fs conserva tu logica." },
-                Cmd.none
+                match Commands.Registry.execute "export" (payload.ToJsonString()) with
+                | Result.Error message -> { state with StatusMessage = message }, Cmd.none
+                | Ok result ->
+                    match result.TryGetProperty "code" with
+                    | true, code when code.ValueKind = JsonValueKind.String ->
+                        let newDocs, newProject = setGeneratedCode (code.GetString()) state
+
+                        { state with
+                            Documents = newDocs
+                            Project =
+                                { newProject with
+                                    ActiveFile = Some generatedDocumentPath }
+                            ActiveDocumentId = Some generatedDocumentPath
+                            Mode = CodeView
+                            StatusMessage = "Vista F# generada; MainForm.fs conserva tu logica." },
+                        Cmd.none
+                    | _ ->
+                        { state with
+                            StatusMessage = "El comando de exportacion no devolvio codigo." },
+                        Cmd.none
 
         | ToggleErrorList ->
             let newVisible = not state.ErrorListState.IsVisible
@@ -1068,6 +1062,17 @@ module Ide =
                                 Size = 11f }
                     )
                     onClick (fun () -> dispatch SaveProject) ]
+              button
+                  "Export"
+                  [ height 24f
+                    paddingHorizontal 6f
+                    background { Color = Theme.surfaceBorder }
+                    textStyle (
+                        toTextStyle
+                            { Theme.dark.Text.Secondary with
+                                Size = 11f }
+                    )
+                    onClick (fun () -> dispatch ExportFSharpCode) ]
               button
                   (sprintf "Err:%d" state.ErrorCount)
                   [ height 24f
@@ -1458,4 +1463,10 @@ module Program =
     let main args =
         match args with
         | [||] -> runStudio ()
+        | [| "--help" |]
+        | [| "-h" |] ->
+            System.Console.Out.WriteLine Commands.CommandCli.usage
+            0
+        | args when args.Length > 0 && (args.[0] = "commands" || args.[0] = "command") ->
+            Commands.CommandCli.run args System.Console.Out System.Console.Error
         | _ -> DesignCli.run args System.Console.Out

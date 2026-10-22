@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="ProgramTests.fs" />
+    <Compile Include="CommandTests.fs" />
+    <Compile Include="Tests.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fenix.IDE\Fenix.IDE.fsproj" />
