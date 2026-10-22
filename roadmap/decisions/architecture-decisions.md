@@ -322,3 +322,37 @@
   Codex CLI auth file) is not a supported integration path for Fenix.
 - Consequences: P5.T17 delivers subscription usage without hacks; external
   agent adapters (P5.T16) cover subscription CLIs whose auth stays in the CLI.
+
+## ADR-0014 — Native Wayland layer-shell is deferred
+
+- Status: accepted; owned by P8.T6.
+- Context: SDL3 already provides Wayland app windows through the same
+  `IWindow` contract as X11, so ordinary Fenix apps run on Wayland without a
+  Fenix-specific backend. The research note `roadmap/integration/wayland-native.md`
+  targets a different product: panels, docks and launchers built on
+  `wlr-layer-shell`, with `wl_shm` buffers and damage tracking. Implementing
+  that now would add a second windowing backend, a wlroots-specific protocol
+  surface, generated bindings and a compositor matrix that CI cannot exercise.
+  None of the current roadmap products needs it; the app window path is the
+  validated one.
+- Decision: defer native Wayland layer-shell. Do not create
+  `Fenix.Platform.Wayland` in P8. Keep Wayland as an SDL-selected backend for
+  ordinary app windows and mark it experimental until P8.T1/T2-style
+  validation is repeated on Wayland. Revisit only when all of these triggers
+  hold:
+  1. Fenix ships a shell/panel/dock/launcher product that requires
+     layer-shell surfaces or exclusive zones.
+  2. SDL cannot provide the required layer, anchor, keyboard-interactivity or
+     damage behavior for that product.
+  3. At least two downstream projects need the same capability.
+  4. A maintainer can run a compositor matrix (sway, river, Hyprland or
+     equivalent) and document manual validation.
+  If triggered, the spike implements the existing `IWindow`/presenter
+  contracts over `wayland-client` bindings plus layer-shell and `wl_shm`,
+  reuses the Skia surface/damage primitives, and lands with a protocol/test
+  note. It does not replace the SDL backend for normal windows.
+- Consequences: no native Wayland code or CI work in P8; `docs/platforms.md`
+  keeps Wayland experimental and the layer-shell note remains research input.
+  The decision is cheap to revisit because the contracts already isolate a
+  backend. Native portals (global shortcuts, screencopy) are out of scope until
+  a product needs them.
