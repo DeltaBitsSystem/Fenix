@@ -17,6 +17,7 @@ module DesignCli =
         let project =
             { Name = "Design"
               RootPath = Path.GetDirectoryName fullPath
+              ProjectFilePath = None
               ToolkitRootPath = None
               Files = []
               ActiveFile = None }

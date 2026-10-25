@@ -23,7 +23,56 @@ module Ide =
                   ProjectSystem.loadOptionalFile IdeModel.designerDocumentPath state.Project
                   |> fun result -> dispatch (DesignerLoaded result) ]
 
-        state, loadInitialDocument
+        let loadRecentProjects: Cmd<IdeMsg> =
+            [ fun dispatch ->
+                  ProjectSystem.Recent.load (ProjectSystem.Recent.defaultPath ())
+                  |> fun projects -> dispatch (RecentProjectsLoaded projects) ]
+
+        state, loadInitialDocument @ loadRecentProjects
+
+    let private closeDocument fileId (state: IdeState) =
+        let files =
+            state.Project.Files
+            |> List.map (fun file ->
+                if file.RelativePath = fileId then
+                    { file with IsOpen = false }
+                else
+                    file)
+
+        let activeFile =
+            if state.ActiveDocumentId = Some fileId then
+                files
+                |> List.filter (fun file -> file.IsOpen)
+                |> List.tryHead
+                |> Option.map (fun file -> file.RelativePath)
+            else
+                state.ActiveDocumentId
+
+        { state with
+            Documents = state.Documents |> Map.remove fileId
+            ActiveDocumentId = activeFile
+            Project =
+                { state.Project with
+                    Files = files
+                    ActiveFile = activeFile }
+            StatusMessage = sprintf "Archivo '%s' cerrado" (System.IO.Path.GetFileName fileId) }
+
+    let private persistWorkspace (state: IdeState) : Cmd<IdeMsg> =
+        [ fun _ ->
+              ProjectSystem.Workspace.save state.Project.RootPath (IdeModel.workspaceState state)
+              |> ignore ]
+
+    let private mergeProjectSnapshot (snapshot: ProjectSnapshot) (files: ProjectFile list) =
+        let existing = files |> List.map (fun file -> file.RelativePath, file) |> Map.ofList
+
+        snapshot.Files @ (snapshot.DesignDocument |> Option.toList)
+        |> List.distinct
+        |> List.map (fun path ->
+            match Map.tryFind path existing with
+            | Some file ->
+                { file with
+                    Kind = ProjectSystem.fileKind path }
+            | None -> IdeModel.projectFile path)
 
     let rec private updateWith (executeCommand: string -> string -> Result<JsonElement, string>) msg state =
         match msg with
@@ -141,7 +190,354 @@ module Ide =
 
         | SwitchBottomPanel tab -> { state with BottomPanelTab = tab }, Cmd.none
 
-        | OpenFile path when path = IdeModel.designerDocumentPath ->
+        | ToggleFileMenu ->
+            { state with
+                FileMenuOpen = not state.FileMenuOpen },
+            Cmd.none
+
+        | ShowProjectDialog mode ->
+            let path, name =
+                match mode with
+                | CreateProject ->
+                    let parent = System.IO.Path.GetDirectoryName state.Project.RootPath
+
+                    if System.String.IsNullOrWhiteSpace parent then
+                        "", "FenixApp"
+                    else
+                        System.IO.Path.Combine(parent, "FenixApp"), "FenixApp"
+                | OpenProject -> state.Project.RootPath, state.Project.Name
+
+            { state with
+                FileMenuOpen = false
+                ProjectDialog =
+                    Some
+                        { Mode = mode
+                          Path = path
+                          Name = name
+                          Error = None } },
+            Cmd.none
+
+        | ProjectDialogPathChanged path ->
+            match state.ProjectDialog with
+            | Some dialog ->
+                { state with
+                    ProjectDialog =
+                        Some
+                            { dialog with
+                                Path = path
+                                Error = None } },
+                Cmd.none
+            | None -> state, Cmd.none
+
+        | ProjectDialogNameChanged name ->
+            match state.ProjectDialog with
+            | Some dialog ->
+                { state with
+                    ProjectDialog =
+                        Some
+                            { dialog with
+                                Name = name
+                                Error = None } },
+                Cmd.none
+            | None -> state, Cmd.none
+
+        | ProjectDialogSubmit ->
+            match state.ProjectDialog with
+            | None -> state, Cmd.none
+            | Some dialog when System.String.IsNullOrWhiteSpace dialog.Path ->
+                { state with
+                    ProjectDialog =
+                        Some
+                            { dialog with
+                                Error = Some "La ruta del proyecto no puede estar vacia." } },
+                Cmd.none
+            | Some dialog ->
+                let path = dialog.Path.Trim()
+
+                let command: Cmd<IdeMsg> =
+                    match dialog.Mode with
+                    | CreateProject ->
+                        let name =
+                            if System.String.IsNullOrWhiteSpace dialog.Name then
+                                None
+                            else
+                                Some(dialog.Name.Trim())
+
+                        [ fun dispatch ->
+                              Commands.ProjectActions.createProject path name
+                              |> fun result -> dispatch (ProjectDialogCompleted result) ]
+                    | OpenProject ->
+                        [ fun dispatch ->
+                              Commands.ProjectActions.openProject path
+                              |> fun result -> dispatch (ProjectDialogCompleted result) ]
+
+                { state with
+                    StatusMessage =
+                        match dialog.Mode with
+                        | CreateProject -> "Creando proyecto..."
+                        | OpenProject -> "Abriendo proyecto..." },
+                command
+
+        | ProjectDialogCancel -> { state with ProjectDialog = None }, Cmd.none
+
+        | ProjectDialogCompleted result ->
+            match result with
+            | Result.Error message ->
+                match state.ProjectDialog with
+                | Some dialog ->
+                    { state with
+                        ProjectDialog = Some { dialog with Error = Some message }
+                        StatusMessage = message },
+                    Cmd.none
+                | None -> { state with StatusMessage = message }, Cmd.none
+            | Result.Ok opened ->
+                let project, activeFile =
+                    IdeModel.projectFromSnapshot opened.Snapshot opened.Workspace
+
+                let designDocumentPath =
+                    opened.Snapshot.DesignDocument
+                    |> Option.defaultValue IdeModel.designerDocumentPath
+
+                let designer, designerHistory =
+                    if opened.Snapshot.DesignDocument.IsNone then
+                        let designer = DesignerState.initial
+
+                        let history =
+                            DocumentHistory.create designer.RootNode
+                            |> function
+                                | Ok history -> history
+                                | Result.Error message -> invalidOp message
+
+                        designer, history
+                    else
+                        state.Designer, state.DesignerHistory
+
+                let loadTabs: Cmd<IdeMsg> =
+                    [ fun dispatch ->
+                          let openFiles = project.Files |> List.filter (fun file -> file.IsOpen)
+
+                          for file in openFiles do
+                              if file.RelativePath = designDocumentPath then
+                                  ProjectSystem.loadOptionalFile file.RelativePath project
+                                  |> fun result -> dispatch (DesignerLoaded result)
+                              else
+                                  ProjectSystem.loadFile file.RelativePath project
+                                  |> fun result -> dispatch (DocumentLoaded(file.RelativePath, result))
+
+                          if
+                              openFiles
+                              |> List.exists (fun file -> file.RelativePath = designDocumentPath)
+                              |> not
+                          then
+                              ProjectSystem.loadOptionalFile designDocumentPath project
+                              |> fun result -> dispatch (DesignerLoaded result) ]
+
+                let next =
+                    { state with
+                        Project = project
+                        Designer = designer
+                        DesignerHistory = designerHistory
+                        Documents = Map.empty
+                        ActiveDocumentId = activeFile
+                        DesignDocumentPath = designDocumentPath
+                        DesignerLoadError = None
+                        SavedDesignerRoot = None
+                        FileMenuOpen = false
+                        ProjectDialog = None
+                        PendingClose = None
+                        FilePrompt = None
+                        RecentProjects =
+                            project.RootPath :: state.RecentProjects
+                            |> List.distinct
+                            |> List.truncate ProjectSystem.maxRecentProjects
+                        StatusMessage = sprintf "Proyecto '%s' abierto." project.Name }
+
+                next, loadTabs @ persistWorkspace next
+
+        | OpenProjectPath path ->
+            { state with
+                FileMenuOpen = false
+                StatusMessage = sprintf "Abriendo %s..." path },
+            [ fun dispatch ->
+                  Commands.ProjectActions.openProject path
+                  |> fun result -> dispatch (ProjectDialogCompleted result) ]
+
+        | RecentProjectsLoaded projects ->
+            { state with
+                RecentProjects = projects |> List.distinct },
+            Cmd.none
+
+        | ShowFilePrompt mode ->
+            let target =
+                match mode with
+                | NewFile -> ""
+                | RenameFile
+                | DeleteFile ->
+                    state.ActiveDocumentId
+                    |> Option.orElse (
+                        state.Project.Files
+                        |> List.tryHead
+                        |> Option.map (fun file -> file.RelativePath)
+                    )
+                    |> Option.defaultValue ""
+
+            { state with
+                FileMenuOpen = false
+                FilePrompt =
+                    Some
+                        { Mode = mode
+                          Path = target
+                          Error = None } },
+            Cmd.none
+
+        | FilePromptPathChanged path ->
+            match state.FilePrompt with
+            | Some prompt ->
+                { state with
+                    FilePrompt =
+                        Some
+                            { prompt with
+                                Path = path
+                                Error = None } },
+                Cmd.none
+            | None -> state, Cmd.none
+
+        | FilePromptCancel -> { state with FilePrompt = None }, Cmd.none
+
+        | FilePromptSubmit ->
+            match state.FilePrompt, state.ActiveDocumentId with
+            | Some prompt, Some activeFile ->
+                let operation =
+                    match prompt.Mode with
+                    | NewFile -> CreateFile prompt.Path
+                    | RenameFile -> FileOperation.RenameFile(activeFile, prompt.Path)
+                    | DeleteFile -> FileOperation.DeleteFile activeFile
+
+                { state with
+                    FilePrompt = None
+                    StatusMessage = "Aplicando cambios en el proyecto..." },
+                [ fun dispatch ->
+                      Commands.ProjectActions.applyFileOperation state.Project.RootPath operation
+                      |> fun result -> dispatch (FileOperationCompleted(operation, result)) ]
+            | Some prompt, None when prompt.Mode = NewFile ->
+                let operation = CreateFile prompt.Path
+
+                { state with
+                    FilePrompt = None
+                    StatusMessage = "Creando archivo..." },
+                [ fun dispatch ->
+                      Commands.ProjectActions.applyFileOperation state.Project.RootPath operation
+                      |> fun result -> dispatch (FileOperationCompleted(operation, result)) ]
+            | Some prompt, None ->
+                { state with
+                    FilePrompt =
+                        Some
+                            { prompt with
+                                Error = Some "Selecciona un archivo del explorador." } },
+                Cmd.none
+            | None, _ -> state, Cmd.none
+
+        | FileOperationCompleted(operation, result) ->
+            match result with
+            | Result.Error message -> { state with StatusMessage = message }, Cmd.none
+            | Result.Ok snapshot ->
+                let files = mergeProjectSnapshot snapshot state.Project.Files
+
+                let designDocumentPath =
+                    snapshot.DesignDocument |> Option.defaultValue state.DesignDocumentPath
+
+                let project =
+                    { state.Project with
+                        Name = snapshot.Name
+                        RootPath = snapshot.RootPath
+                        ProjectFilePath = Some snapshot.ProjectFilePath
+                        Files = files }
+
+                let next =
+                    { state with
+                        Project = project
+                        DesignDocumentPath = designDocumentPath
+                        StatusMessage = "Proyecto actualizado." }
+
+                match operation with
+                | FileOperation.CreateFile path -> updateWith executeCommand (OpenFile path) next
+                | FileOperation.RenameFile(oldPath, newPath) ->
+                    let documents =
+                        match Map.tryFind oldPath state.Documents with
+                        | Some document -> state.Documents |> Map.remove oldPath |> Map.add newPath document
+                        | None -> state.Documents
+
+                    let activeFile =
+                        if state.ActiveDocumentId = Some oldPath then
+                            Some newPath
+                        else
+                            state.ActiveDocumentId
+
+                    let files =
+                        next.Project.Files
+                        |> List.map (fun file ->
+                            if file.RelativePath = newPath then
+                                { file with IsOpen = true }
+                            else
+                                file)
+
+                    let updated =
+                        { next with
+                            Documents = documents
+                            ActiveDocumentId = activeFile
+                            Project =
+                                { next.Project with
+                                    Files = files
+                                    ActiveFile = activeFile } }
+
+                    updated, persistWorkspace updated
+                | FileOperation.DeleteFile path ->
+                    let documents = state.Documents |> Map.remove path
+
+                    let activeFile =
+                        if state.ActiveDocumentId = Some path then
+                            next.Project.Files
+                            |> List.filter (fun file -> file.IsOpen && file.RelativePath <> path)
+                            |> List.tryHead
+                            |> Option.map (fun file -> file.RelativePath)
+                        else
+                            state.ActiveDocumentId
+
+                    let updated =
+                        { next with
+                            Documents = documents
+                            ActiveDocumentId = activeFile
+                            Project =
+                                { next.Project with
+                                    ActiveFile = activeFile } }
+
+                    updated, persistWorkspace updated
+
+        | PendingCloseSave ->
+            match state.PendingClose with
+            | None -> state, Cmd.none
+            | Some pending ->
+                let saving, command = updateWith executeCommand SaveProject state
+
+                { saving with
+                    StatusMessage = sprintf "Guardando %s antes de cerrar..." pending.FileId },
+                command
+
+        | PendingCloseDiscard ->
+            match state.PendingClose with
+            | None -> state, Cmd.none
+            | Some pending ->
+                let closed = { state with PendingClose = None } |> closeDocument pending.FileId
+
+                closed, persistWorkspace closed
+
+        | PendingCloseCancel ->
+            { state with
+                PendingClose = None
+                StatusMessage = "Cierre cancelado." },
+            Cmd.none
+
+        | OpenFile path when path = state.DesignDocumentPath ->
             state,
             [ fun dispatch ->
                   ProjectSystem.loadOptionalFile path state.Project
@@ -157,14 +553,16 @@ module Ide =
                         else
                             file)
 
-                { state with
-                    Project =
-                        { state.Project with
-                            Files = files
-                            ActiveFile = Some path }
-                    ActiveDocumentId = Some path
-                    StatusMessage = sprintf "Archivo '%s' abierto" (System.IO.Path.GetFileName path) },
-                Cmd.none
+                let opened =
+                    { state with
+                        Project =
+                            { state.Project with
+                                Files = files
+                                ActiveFile = Some path }
+                        ActiveDocumentId = Some path
+                        StatusMessage = sprintf "Archivo '%s' abierto" (System.IO.Path.GetFileName path) }
+
+                opened, persistWorkspace opened
             else
                 let loadCmd: Cmd<IdeMsg> =
                     [ fun dispatch ->
@@ -219,15 +617,17 @@ module Ide =
                         else
                             file)
 
-                { state with
-                    Documents = state.Documents |> Map.add path (CodeEditorState.ofText content)
-                    ActiveDocumentId = Some path
-                    Project =
-                        { state.Project with
-                            Files = files
-                            ActiveFile = Some path }
-                    StatusMessage = sprintf "Archivo '%s' abierto" (System.IO.Path.GetFileName path) },
-                Cmd.none
+                let loaded =
+                    { state with
+                        Documents = state.Documents |> Map.add path (CodeEditorState.ofText content)
+                        ActiveDocumentId = Some path
+                        Project =
+                            { state.Project with
+                                Files = files
+                                ActiveFile = Some path }
+                        StatusMessage = sprintf "Archivo '%s' abierto" (System.IO.Path.GetFileName path) }
+
+                loaded, persistWorkspace loaded
             | Result.Error message ->
                 { state with
                     StatusMessage = sprintf "No se pudo abrir %s: %s" (System.IO.Path.GetFileName path) message },
@@ -236,43 +636,21 @@ module Ide =
         | CloseFile fileId ->
             let isDirty =
                 state.Project.Files
-                |> List.tryFind (fun f -> f.RelativePath = fileId)
-                |> Option.exists (fun f -> f.IsDirty)
+                |> List.tryFind (fun file -> file.RelativePath = fileId)
+                |> Option.exists (fun file -> file.IsDirty)
 
             if isDirty then
                 { state with
+                    PendingClose = Some { FileId = fileId }
                     StatusMessage = sprintf "Guarda %s antes de cerrarlo." fileId },
                 Cmd.none
             else
-                let newDocs = state.Documents |> Map.remove fileId
+                let closed = closeDocument fileId state
 
-                let newActive =
-                    if state.ActiveDocumentId = Some fileId then
-                        newDocs |> Map.tryPick (fun k _ -> Some k)
-                    else
-                        state.ActiveDocumentId
-
-                let newProject =
-                    { state.Project with
-                        Files =
-                            state.Project.Files
-                            |> List.map (fun f ->
-                                if f.RelativePath = fileId then
-                                    { f with IsOpen = false }
-                                else
-                                    f)
-                        ActiveFile = newActive }
-
-                { state with
-                    Documents = newDocs
-                    ActiveDocumentId = newActive
-                    Project = newProject
-                    StatusMessage = sprintf "Archivo '%s' cerrado" (System.IO.Path.GetFileName fileId) },
-                Cmd.none
+                closed, persistWorkspace closed
 
         | EditorChanged(fileId, editorState) when
-            (fileId = IdeModel.generatedDocumentPath
-             || fileId = IdeModel.designerDocumentPath)
+            (fileId = IdeModel.generatedDocumentPath || fileId = state.DesignDocumentPath)
             && (state.Documents |> Map.tryFind fileId |> Option.map CodeEditorState.text)
                <> Some(CodeEditorState.text editorState)
             ->
@@ -426,8 +804,10 @@ module Ide =
                                       |> Result.bind (fun () -> ProjectSystem.saveFile path content state.Project))
                                   (Ok())
                               |> Result.bind (fun () ->
-                                  ProjectSystem.saveFile IdeModel.designerDocumentPath design state.Project)
+                                  ProjectSystem.saveFile state.DesignDocumentPath design state.Project)
                               |> Result.bind (fun () -> ProjectSystem.saveProject state.Project)
+                              |> Result.bind (fun () ->
+                                  ProjectSystem.Workspace.save state.Project.RootPath (IdeModel.workspaceState state))
 
                           dispatch (WorkspaceSaved(documents, state.Designer.RootNode, result)) ]
 
@@ -454,10 +834,17 @@ module Ide =
                         SavedDesignerRoot = Some savedDesign
                         StatusMessage = "Proyecto y diseño guardados." }
 
-                saved
-                |> IdeModel.setDesignerHistory saved.DesignerHistory
-                |> IdeModel.refreshGenerated,
-                Cmd.none
+                let saved =
+                    saved
+                    |> IdeModel.setDesignerHistory saved.DesignerHistory
+                    |> IdeModel.refreshGenerated
+
+                let saved =
+                    match saved.PendingClose with
+                    | Some pending -> { saved with PendingClose = None } |> closeDocument pending.FileId
+                    | None -> saved
+
+                saved, persistWorkspace saved
 
         | SaveCompleted(fileId, savedText, result) ->
             match result with

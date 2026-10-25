@@ -69,6 +69,11 @@ module Commands =
     let private jsonInt (value: int) = JsonSerializer.SerializeToElement value
     let private jsonBool (value: bool) = JsonSerializer.SerializeToElement value
 
+    let private jsonStringOption value =
+        match value with
+        | Some text -> jsonString text
+        | None -> parseElement "null"
+
     let private jsonObject (fields: (string * JsonElement) list) =
         let result = JsonObject()
 
@@ -154,25 +159,158 @@ module Commands =
         else
             Path.GetFileNameWithoutExtension name
 
-    let private projectOpen =
+    module ProjectActions =
+        let private recordRecent projectRoot =
+            ProjectSystem.Recent.add (ProjectSystem.Recent.defaultPath ()) ProjectSystem.maxRecentProjects projectRoot
+            |> ignore
+
+        let createProject (path: string) (name: string option) =
+            ProjectSystem.createProjectAt path name
+            |> Result.map (fun opened ->
+                recordRecent opened.Snapshot.RootPath
+                opened)
+
+        let openProject (path: string) =
+            ProjectSystem.openProject path
+            |> Result.map (fun opened ->
+                recordRecent opened.Snapshot.RootPath
+                opened)
+
+        let saveWorkspace (path: string) (state: WorkspaceState) =
+            ProjectSystem.projectRootOf path
+            |> Result.bind (fun root -> ProjectSystem.Workspace.save root state |> Result.map (fun () -> root))
+
+        let applyFileOperation (projectRoot: string) (operation: FileOperation) =
+            ProjectSystem.applyFileOperation projectRoot operation
+
+    let private projectSnapshotJson (snapshot: ProjectSnapshot) (workspace: WorkspaceState) =
+        jsonObject
+            [ "kind", jsonString "project"
+              "name", jsonString snapshot.Name
+              "root", jsonString snapshot.RootPath
+              "projectFile", jsonString snapshot.ProjectFilePath
+              "files", jsonArray (snapshot.Files |> List.map jsonString)
+              "designDocument", jsonStringOption snapshot.DesignDocument
+              "workspace", parseElement (ProjectSystem.Workspace.toJsonString workspace) ]
+
+    let private projectCreate =
         command
-            "project.open"
-            "Abre un documento de diseño Fenix y devuelve su contenido normalizado."
-            [ parameter "path" TextParameter true "Ruta del documento de diseño (.fenix.json)." ]
-            (fun _ -> Ok())
+            "project.create"
+            "Crea un proyecto F# con Program.fs, .fsproj y estado de workspace."
+            [ parameter "path" TextParameter true "Directorio destino del proyecto."
+              parameter "name" TextParameter false "Nombre del proyecto (por defecto el del directorio)." ]
+            (fun input ->
+                if String.IsNullOrWhiteSpace(input.GetProperty("path").GetString()) then
+                    Error "El parametro 'path' no puede estar vacio."
+                else
+                    match tryProperty "name" input with
+                    | Some value when String.IsNullOrWhiteSpace(value.GetString()) ->
+                        Error "El parametro 'name' no puede estar vacio."
+                    | _ -> Ok())
             (fun input ->
                 let path = input.GetProperty("path").GetString()
 
-                DesignCli.loadDocument path
-                |> Result.bind (fun root ->
-                    DesignCli.serializeDocument root
-                    |> Result.bind (fun json ->
-                        parseJson json
-                        |> Result.map (fun document ->
-                            jsonObject
-                                [ "path", jsonString (Path.GetFullPath path)
-                                  "name", jsonString (workspaceName path)
-                                  "document", document ]))))
+                let name =
+                    match tryProperty "name" input with
+                    | Some value -> Some(value.GetString())
+                    | None -> None
+
+                ProjectActions.createProject path name
+                |> Result.map (fun opened -> projectSnapshotJson opened.Snapshot opened.Workspace))
+
+    let private projectOpenProject (path: string) =
+        ProjectActions.openProject path
+        |> Result.map (fun opened -> projectSnapshotJson opened.Snapshot opened.Workspace)
+
+    let private projectOpen =
+        command
+            "project.open"
+            "Abre un documento de diseno o un proyecto .fsproj y devuelve su contenido."
+            [ parameter "path" TextParameter true "Ruta del documento (.fenix.json) o del proyecto." ]
+            (fun input ->
+                if String.IsNullOrWhiteSpace(input.GetProperty("path").GetString()) then
+                    Error "El parametro 'path' no puede estar vacio."
+                else
+                    Ok())
+            (fun input ->
+                let path = input.GetProperty("path").GetString()
+
+                if path.EndsWith(".fenix.json", StringComparison.OrdinalIgnoreCase) then
+                    DesignCli.loadDocument path
+                    |> Result.bind (fun root ->
+                        DesignCli.serializeDocument root
+                        |> Result.bind (fun json ->
+                            parseJson json
+                            |> Result.map (fun document ->
+                                jsonObject
+                                    [ "path", jsonString (Path.GetFullPath path)
+                                      "name", jsonString (workspaceName path)
+                                      "document", document ])))
+                else
+                    projectOpenProject path)
+
+    let private projectSaveWorkspace =
+        command
+            "project.saveWorkspace"
+            "Guarda el estado del workspace del proyecto de forma atomica."
+            [ parameter "path" TextParameter true "Directorio del proyecto o su archivo .fsproj."
+              parameter "openTabs" JsonParameter false "Lista JSON de rutas relativas de pestanas abiertas."
+              parameter "activeFile" TextParameter false "Ruta relativa del archivo activo." ]
+            (fun input ->
+                let validTabs =
+                    match tryProperty "openTabs" input with
+                    | None -> Ok()
+                    | Some value when value.ValueKind <> JsonValueKind.Array ->
+                        Error "El parametro 'openTabs' debe ser una lista JSON."
+                    | Some value ->
+                        let invalid =
+                            value.EnumerateArray()
+                            |> Seq.tryFind (fun item -> item.ValueKind <> JsonValueKind.String)
+
+                        match invalid with
+                        | Some _ -> Error "El parametro 'openTabs' debe contener solo textos."
+                        | None -> Ok()
+
+                validTabs
+                |> Result.bind (fun () ->
+                    match tryProperty "activeFile" input with
+                    | Some value when String.IsNullOrWhiteSpace(value.GetString()) ->
+                        Error "El parametro 'activeFile' no puede estar vacio."
+                    | _ -> Ok()))
+            (fun input ->
+                let path = input.GetProperty("path").GetString()
+
+                let workspace =
+                    ProjectSystem.projectRootOf path
+                    |> Result.map ProjectSystem.Workspace.load
+                    |> Result.defaultValue ProjectSystem.Workspace.empty
+
+                let openTabs =
+                    match tryProperty "openTabs" input with
+                    | Some value ->
+                        [ for item in value.EnumerateArray() do
+                              yield item.GetString() ]
+                    | None -> workspace.OpenTabs
+
+                let activeFile =
+                    match tryProperty "activeFile" input with
+                    | Some value -> Some(value.GetString())
+                    | None -> workspace.ActiveFile
+
+                let state =
+                    { Version = ProjectSystem.workspaceVersion
+                      OpenTabs = openTabs
+                      ActiveFile = activeFile }
+
+                ProjectActions.saveWorkspace path state
+                |> Result.map (fun root ->
+                    let saved = ProjectSystem.Workspace.load root
+
+                    jsonObject
+                        [ "path", jsonString (ProjectSystem.workspacePath root)
+                          "version", jsonInt ProjectSystem.workspaceVersion
+                          "openTabs", jsonArray (saved.OpenTabs |> List.map jsonString)
+                          "activeFile", jsonStringOption saved.ActiveFile ]))
 
     let private projectSave =
         command
@@ -336,7 +474,9 @@ module Commands =
                 ))
 
     let private commands =
-        [ projectOpen
+        [ projectCreate
+          projectOpen
+          projectSaveWorkspace
           projectSave
           exportCommand
           designValidate

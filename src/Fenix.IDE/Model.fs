@@ -16,6 +16,28 @@ type BottomPanelTab =
     | ErrorsTab
     | SearchTab
 
+type ProjectDialogMode =
+    | CreateProject
+    | OpenProject
+
+type ProjectDialog =
+    { Mode: ProjectDialogMode
+      Path: string
+      Name: string
+      Error: string option }
+
+type FilePromptMode =
+    | NewFile
+    | RenameFile
+    | DeleteFile
+
+type FilePrompt =
+    { Mode: FilePromptMode
+      Path: string
+      Error: string option }
+
+type PendingClose = { FileId: string }
+
 type IdeState =
     { Project: FenixProject
       Designer: DesignerState
@@ -34,7 +56,13 @@ type IdeState =
       WarningCount: int
       CursorLine: int
       CursorCol: int
-      IsCompiling: bool }
+      IsCompiling: bool
+      DesignDocumentPath: string
+      FileMenuOpen: bool
+      RecentProjects: string list
+      ProjectDialog: ProjectDialog option
+      FilePrompt: FilePrompt option
+      PendingClose: PendingClose option }
 
 type IdeMsg =
     | SelectDesignerNode of id: string
@@ -67,6 +95,23 @@ type IdeMsg =
     | ReplaceSearchMatch
     | ReplaceAllSearchMatches
     | CloseSearch
+    | ToggleFileMenu
+    | ShowProjectDialog of mode: ProjectDialogMode
+    | ProjectDialogPathChanged of path: string
+    | ProjectDialogNameChanged of name: string
+    | ProjectDialogSubmit
+    | ProjectDialogCancel
+    | ProjectDialogCompleted of result: Result<ProjectOpenResult, string>
+    | OpenProjectPath of path: string
+    | RecentProjectsLoaded of projects: string list
+    | ShowFilePrompt of mode: FilePromptMode
+    | FilePromptPathChanged of path: string
+    | FilePromptSubmit
+    | FilePromptCancel
+    | FileOperationCompleted of operation: FileOperation * result: Result<ProjectSnapshot, string>
+    | PendingCloseSave
+    | PendingCloseDiscard
+    | PendingCloseCancel
 
 module internal Theme =
     let dark = ExtendedTheme.Default
@@ -118,6 +163,16 @@ module internal IdeModel =
                 else
                     file)
 
+        let files =
+            if files |> List.exists (fun file -> file.RelativePath = generatedDocumentPath) then
+                files
+            else
+                files
+                @ [ { RelativePath = generatedDocumentPath
+                      Kind = FSharp
+                      IsOpen = false
+                      IsDirty = isDirty } ]
+
         documents, { state.Project with Files = files }
 
     let setDesignerHistory history state =
@@ -135,7 +190,7 @@ module internal IdeModel =
                     Files =
                         state.Project.Files
                         |> List.map (fun file ->
-                            if file.RelativePath = designerDocumentPath then
+                            if file.RelativePath = state.DesignDocumentPath then
                                 { file with
                                     IsDirty = state.SavedDesignerRoot <> Some root }
                             else
@@ -160,8 +215,48 @@ module internal IdeModel =
     let findMatches query caseSensitive (editorState: CodeEditorState) =
         TextSearch.findMatches query caseSensitive editorState.Buffer.Lines
 
+    let projectFile (relativePath: string) =
+        { RelativePath = relativePath
+          Kind = ProjectSystem.fileKind relativePath
+          IsOpen = false
+          IsDirty = false }
+
+    let workspaceState state =
+        { Version = ProjectSystem.workspaceVersion
+          OpenTabs =
+            state.Project.Files
+            |> List.filter (fun file -> file.IsOpen)
+            |> List.map (fun file -> file.RelativePath)
+          ActiveFile = state.ActiveDocumentId }
+
+    let projectFromSnapshot (snapshot: ProjectSnapshot) (workspace: WorkspaceState) =
+        let paths =
+            snapshot.Files @ (snapshot.DesignDocument |> Option.toList) |> List.distinct
+
+        let openTabs = Set.ofList workspace.OpenTabs
+
+        let activeFile =
+            workspace.ActiveFile
+            |> Option.filter (fun path -> paths |> List.contains path)
+            |> Option.orElse (paths |> List.tryHead)
+
+        let files =
+            paths
+            |> List.map (fun path ->
+                { projectFile path with
+                    IsOpen = openTabs.Contains path || Some path = activeFile })
+
+        { Name = snapshot.Name
+          RootPath = snapshot.RootPath
+          ProjectFilePath = Some snapshot.ProjectFilePath
+          ToolkitRootPath = None
+          Files = files
+          ActiveFile = activeFile },
+        activeFile
+
     let private initialProject () =
         { Name = "FenixDemoApp"
+          ProjectFilePath = None
           ToolkitRootPath = Some(System.IO.Path.GetFullPath(System.IO.Path.Combine(__SOURCE_DIRECTORY__, "../..")))
           RootPath =
             System.IO.Path.Combine(
@@ -220,4 +315,10 @@ module internal IdeModel =
           WarningCount = 0
           CursorLine = 1
           CursorCol = 1
-          IsCompiling = false }
+          IsCompiling = false
+          DesignDocumentPath = designerDocumentPath
+          FileMenuOpen = false
+          RecentProjects = []
+          ProjectDialog = None
+          FilePrompt = None
+          PendingClose = None }

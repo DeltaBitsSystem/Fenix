@@ -58,7 +58,9 @@ let private runCli args =
     exitCode, stdout.ToString(), stderr.ToString()
 
 let private expectedIds =
-    [ "project.open"
+    [ "project.create"
+      "project.open"
+      "project.saveWorkspace"
       "project.save"
       "export"
       "design.validate"

@@ -10,7 +10,7 @@ open Fenix.Controls.Editor
 open Fenix.Designer
 
 module IdeView =
-    let private menuBar (dispatch: IdeMsg -> unit) : Element =
+    let private menuBar (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         hstack
             [ background { Color = Theme.menuBar }
               border
@@ -32,12 +32,89 @@ module IdeView =
                                 Bold = true }
                     ) ]
               button
+                  "Archivo"
+                  [ height 24f
+                    paddingVertical 2f
+                    paddingHorizontal 8f
+                    background
+                        { Color =
+                            if state.FileMenuOpen then
+                                Theme.accentBlue
+                            else
+                                Theme.menuBar }
+                    textStyle (toTextStyle Theme.dark.Text.Secondary)
+                    onClick (fun () -> dispatch ToggleFileMenu) ]
+              button
                   "Ejecutar"
                   [ height 24f
                     paddingVertical 2f
                     paddingHorizontal 8f
                     textStyle (toTextStyle Theme.dark.Text.Secondary)
                     onClick (fun () -> dispatch Compile) ] ]
+
+    let private fileMenu (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
+        if not state.FileMenuOpen then
+            vstack [] []
+        else
+            let recent =
+                if state.RecentProjects.IsEmpty then
+                    [ text
+                          "Sin proyectos recientes"
+                          [ textStyle
+                                { FontFamily = "Arial"
+                                  Size = 11f
+                                  Color = Theme.textMuted
+                                  Bold = false
+                                  Italic = true } ] ]
+                else
+                    state.RecentProjects
+                    |> List.truncate 5
+                    |> List.map (fun path ->
+                        button
+                            (System.IO.Path.GetFileName path)
+                            [ height 24f
+                              paddingHorizontal 8f
+                              background { Color = Theme.surfaceBorder }
+                              textStyle (
+                                  toTextStyle
+                                      { Theme.dark.Text.Secondary with
+                                          Size = 11f }
+                              )
+                              onClick (fun () -> dispatch (OpenProjectPath path)) ])
+
+            hstack
+                [ background { Color = Theme.surface }
+                  border
+                      { Width = 1f
+                        Color = Theme.surfaceBorder }
+                  align Align.Center
+                  paddingHorizontal 8f
+                  paddingVertical 4f
+                  gap 6f
+                  shrink 0f ]
+                ([ button
+                       "Nuevo proyecto"
+                       [ height 24f
+                         paddingHorizontal 8f
+                         background { Color = Theme.surfaceBorder }
+                         textStyle (toTextStyle Theme.dark.Text.Secondary)
+                         onClick (fun () -> dispatch (ShowProjectDialog CreateProject)) ]
+                   button
+                       "Abrir proyecto"
+                       [ height 24f
+                         paddingHorizontal 8f
+                         background { Color = Theme.surfaceBorder }
+                         textStyle (toTextStyle Theme.dark.Text.Secondary)
+                         onClick (fun () -> dispatch (ShowProjectDialog OpenProject)) ]
+                   text
+                       "Recientes:"
+                       [ textStyle
+                             { FontFamily = "Arial"
+                               Size = 11f
+                               Color = Theme.textMuted
+                               Bold = false
+                               Italic = false } ] ]
+                 @ recent)
 
     let private toolBar (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         let historyButton label message available =
@@ -349,11 +426,102 @@ module IdeView =
                         dispatch (SwitchBottomPanel SearchTab)) ]
               content ]
 
+    type private ProjectTreeEntry =
+        | ProjectFolder of name: string * children: ProjectTreeEntry list
+        | ProjectFileEntry of file: ProjectFile
+
+    let private projectTree (files: ProjectFile list) =
+        let items =
+            files
+            |> List.map (fun file ->
+                file.RelativePath.Split([| '/'; '\\' |], System.StringSplitOptions.RemoveEmptyEntries)
+                |> List.ofArray,
+                file)
+
+        let rec build (prefix: string list) (entries: (string list * ProjectFile) list) =
+            let filesHere =
+                entries
+                |> List.choose (fun (segments, file) ->
+                    if segments.Length = prefix.Length + 1 then
+                        Some file
+                    else
+                        None)
+                |> List.map ProjectFileEntry
+
+            let folders =
+                entries
+                |> List.choose (fun (segments, _) ->
+                    if segments.Length > prefix.Length + 1 then
+                        Some segments.[prefix.Length]
+                    else
+                        None)
+                |> List.distinct
+                |> List.map (fun name ->
+                    let children =
+                        entries
+                        |> List.filter (fun (segments, _) ->
+                            segments.Length > prefix.Length && segments.[prefix.Length] = name)
+
+                    ProjectFolder(name, build (prefix @ [ name ]) children))
+
+            folders @ filesHere
+
+        build [] items
+
+    let private renderProjectTree (state: IdeState) (dispatch: IdeMsg -> unit) (entries: ProjectTreeEntry list) =
+        let indent depth = String.replicate depth "  "
+
+        let rec render depth entry =
+            match entry with
+            | ProjectFolder(name, children) ->
+                text
+                    (sprintf "%s%s/" (indent depth) name)
+                    [ shrink 0f
+                      textStyle
+                          { FontFamily = "Arial"
+                            Size = 12f
+                            Color = Theme.textMuted
+                            Bold = true
+                            Italic = false } ]
+                :: (children |> List.collect (render (depth + 1)))
+            | ProjectFileEntry file ->
+                let name = System.IO.Path.GetFileName file.RelativePath
+                let isActive = state.ActiveDocumentId = Some file.RelativePath
+                let marker = if file.IsDirty then "* " else ""
+
+                [ text
+                      (sprintf "%s%s%s" (indent depth) marker name)
+                      [ shrink 0f
+                        textStyle
+                            { FontFamily = "Arial"
+                              Size = 12f
+                              Color = (if isActive then Theme.textDim else Theme.textSecondary)
+                              Bold = isActive
+                              Italic = false }
+                        onClick (fun () -> dispatch (OpenFile file.RelativePath)) ] ]
+
+        entries |> List.collect (render 0)
+
     let private leftSidebar (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         let toolbox =
             ToolboxPalette.create
                 (fun kind -> dispatch (AddControl kind))
                 [ grow 1f; background { Color = Theme.sidebar } ]
+
+        let fileAction label message =
+            button
+                label
+                [ height 22f
+                  paddingHorizontal 6f
+                  background { Color = Theme.surfaceBorder }
+                  textStyle (
+                      toTextStyle
+                          { Theme.dark.Text.Secondary with
+                              Size = 10f }
+                  )
+                  onClick (fun () -> dispatch message) ]
+
+        let tree = projectTree state.Project.Files |> renderProjectTree state dispatch
 
         vstack
             [ width 250f
@@ -367,48 +535,40 @@ module IdeView =
               padding 8f
               gap 4f
               overflow Overflow.Scroll ]
-            [ text
-                  "Explorador"
-                  [ shrink 0f
-                    textStyle (
-                        toTextStyle
-                            { Theme.dark.Text.Primary with
-                                Size = 13f
-                                Bold = true }
-                    ) ]
-              text
-                  state.Project.Name
-                  [ shrink 0f
-                    textStyle
-                        { FontFamily = "Arial"
-                          Size = 12f
-                          Color = Theme.accentBlue
-                          Bold = true
-                          Italic = false } ]
-              for f in state.Project.Files do
-                  let name = System.IO.Path.GetFileName f.RelativePath
-                  let isActive = state.ActiveDocumentId = Some f.RelativePath
-
-                  text
-                      (sprintf "  %s" name)
-                      [ shrink 0f
-                        textStyle
-                            { FontFamily = "Arial"
-                              Size = 12f
-                              Color = (if isActive then Theme.textDim else Theme.textSecondary)
-                              Bold = false
-                              Italic = false }
-                        onClick (fun () -> dispatch (OpenFile f.RelativePath)) ]
-              text
-                  "Herramientas"
-                  [ shrink 0f
-                    textStyle (
-                        toTextStyle
-                            { Theme.dark.Text.Primary with
-                                Size = 13f
-                                Bold = true }
-                    ) ]
-              toolbox ]
+            ([ text
+                   "Explorador"
+                   [ shrink 0f
+                     textStyle (
+                         toTextStyle
+                             { Theme.dark.Text.Primary with
+                                 Size = 13f
+                                 Bold = true }
+                     ) ]
+               text
+                   state.Project.Name
+                   [ shrink 0f
+                     textStyle
+                         { FontFamily = "Arial"
+                           Size = 12f
+                           Color = Theme.accentBlue
+                           Bold = true
+                           Italic = false } ]
+               hstack
+                   [ gap 4f; shrink 0f ]
+                   [ fileAction "Nuevo" (ShowFilePrompt NewFile)
+                     fileAction "Renombrar" (ShowFilePrompt RenameFile)
+                     fileAction "Borrar" (ShowFilePrompt DeleteFile) ] ]
+             @ tree
+             @ [ text
+                     "Herramientas"
+                     [ shrink 0f
+                       textStyle (
+                           toTextStyle
+                               { Theme.dark.Text.Primary with
+                                   Size = 13f
+                                   Bold = true }
+                       ) ]
+                 toolbox ])
 
     let private rightSidebar (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         vstack
@@ -462,17 +622,149 @@ module IdeView =
                                 Color = Theme.textMuted }
                     ) ] ]
 
+    let private modalButton label action =
+        button
+            label
+            [ height 28f
+              paddingHorizontal 10f
+              background { Color = Theme.surfaceBorder }
+              textStyle (toTextStyle Theme.dark.Text.Secondary)
+              onClick action ]
+
+    let private pendingCloseView (pending: PendingClose) (dispatch: IdeMsg -> unit) =
+        let name = System.IO.Path.GetFileName pending.FileId
+
+        Dialog.create
+            Theme.dark
+            "Cerrar archivo"
+            true
+            []
+            (fun () -> dispatch PendingCloseCancel)
+            (vstack
+                [ gap 12f; padding 4f ]
+                [ text
+                      (sprintf "El archivo %s tiene cambios sin guardar." name)
+                      [ textStyle (toTextStyle Theme.dark.Text.Primary) ]
+                  hstack
+                      [ gap 8f ]
+                      [ modalButton "Guardar" (fun () -> dispatch PendingCloseSave)
+                        modalButton "Descartar" (fun () -> dispatch PendingCloseDiscard)
+                        modalButton "Cancelar" (fun () -> dispatch PendingCloseCancel) ] ])
+
+    let private projectDialogView (dialog: ProjectDialog) (dispatch: IdeMsg -> unit) =
+        let title =
+            match dialog.Mode with
+            | CreateProject -> "Nuevo proyecto"
+            | OpenProject -> "Abrir proyecto"
+
+        let submitLabel =
+            match dialog.Mode with
+            | CreateProject -> "Crear"
+            | OpenProject -> "Abrir"
+
+        Dialog.create
+            Theme.dark
+            title
+            true
+            []
+            (fun () -> dispatch ProjectDialogCancel)
+            (vstack
+                [ gap 10f; padding 4f ]
+                [ text "Ruta del proyecto" [ textStyle (toTextStyle Theme.dark.Text.Secondary) ]
+                  TextInput.create
+                      Theme.dark
+                      dialog.Path
+                      "Ruta del proyecto"
+                      [ key "project.path"; height 28f ]
+                      (fun path -> dispatch (ProjectDialogPathChanged path))
+                  if dialog.Mode = CreateProject then
+                      text "Nombre" [ textStyle (toTextStyle Theme.dark.Text.Secondary) ]
+
+                      TextInput.create
+                          Theme.dark
+                          dialog.Name
+                          "Nombre del proyecto"
+                          [ key "project.name"; height 28f ]
+                          (fun name -> dispatch (ProjectDialogNameChanged name))
+                  match dialog.Error with
+                  | Some message ->
+                      text
+                          message
+                          [ textStyle
+                                { FontFamily = "Arial"
+                                  Size = 12f
+                                  Color = Theme.dangerRed
+                                  Bold = false
+                                  Italic = false } ]
+                  | None -> ()
+                  hstack
+                      [ gap 8f ]
+                      [ modalButton submitLabel (fun () -> dispatch ProjectDialogSubmit)
+                        modalButton "Cancelar" (fun () -> dispatch ProjectDialogCancel) ] ])
+
+    let private filePromptView (prompt: FilePrompt) (dispatch: IdeMsg -> unit) =
+        let title, submitLabel =
+            match prompt.Mode with
+            | NewFile -> "Nuevo archivo", "Crear"
+            | RenameFile -> "Renombrar archivo", "Renombrar"
+            | DeleteFile -> "Borrar archivo", "Borrar"
+
+        Dialog.create
+            Theme.dark
+            title
+            true
+            []
+            (fun () -> dispatch FilePromptCancel)
+            (vstack
+                [ gap 10f; padding 4f ]
+                [ match prompt.Mode with
+                  | DeleteFile ->
+                      text
+                          (sprintf "Se borrara %s del proyecto." prompt.Path)
+                          [ textStyle (toTextStyle Theme.dark.Text.Primary) ]
+                  | NewFile
+                  | RenameFile ->
+                      text "Ruta relativa al proyecto" [ textStyle (toTextStyle Theme.dark.Text.Secondary) ]
+
+                      TextInput.create
+                          Theme.dark
+                          prompt.Path
+                          "Ruta relativa"
+                          [ key "file.path"; height 28f ]
+                          (fun path -> dispatch (FilePromptPathChanged path))
+                  match prompt.Error with
+                  | Some message ->
+                      text
+                          message
+                          [ textStyle
+                                { FontFamily = "Arial"
+                                  Size = 12f
+                                  Color = Theme.dangerRed
+                                  Bold = false
+                                  Italic = false } ]
+                  | None -> ()
+                  hstack
+                      [ gap 8f ]
+                      [ modalButton submitLabel (fun () -> dispatch FilePromptSubmit)
+                        modalButton "Cancelar" (fun () -> dispatch FilePromptCancel) ] ])
+
     let view (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
-        vstack
-            [ background { Color = Theme.canvas }; padding 0f; gap 0f ]
-            [ menuBar dispatch
-              toolBar state dispatch
-              documentTabs state dispatch
-              hstack
-                  [ gap 0f; grow 1f; heightFill; overflow Overflow.Hidden ]
-                  [ leftSidebar state dispatch
-                    vstack
-                        [ grow 1f; gap 0f; heightFill; widthFill ]
-                        [ mainWorkspace state dispatch; bottomPanel state dispatch ]
-                    rightSidebar state dispatch ]
-              statusBar state ]
+        match state.PendingClose, state.ProjectDialog, state.FilePrompt with
+        | Some pending, _, _ -> pendingCloseView pending dispatch
+        | _, Some dialog, _ -> projectDialogView dialog dispatch
+        | _, _, Some prompt -> filePromptView prompt dispatch
+        | None, None, None ->
+            vstack
+                [ background { Color = Theme.canvas }; padding 0f; gap 0f ]
+                [ menuBar state dispatch
+                  fileMenu state dispatch
+                  toolBar state dispatch
+                  documentTabs state dispatch
+                  hstack
+                      [ gap 0f; grow 1f; heightFill; overflow Overflow.Hidden ]
+                      [ leftSidebar state dispatch
+                        vstack
+                            [ grow 1f; gap 0f; heightFill; widthFill ]
+                            [ mainWorkspace state dispatch; bottomPanel state dispatch ]
+                        rightSidebar state dispatch ]
+                  statusBar state ]

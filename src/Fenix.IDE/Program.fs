@@ -21,6 +21,10 @@ module Program =
 
         let mapInput evt =
             match evt with
+            | Fenix.Platform.Key keyEvent when keyEvent.Modifiers.Ctrl && keyEvent.Key = KeyO ->
+                Some(IdeMsg.ShowProjectDialog OpenProject)
+            | Fenix.Platform.Key keyEvent when keyEvent.Modifiers.Ctrl && keyEvent.Key = KeyN ->
+                Some(IdeMsg.ShowProjectDialog CreateProject)
             | Fenix.Platform.Key keyEvent when keyEvent.Modifiers.Ctrl && keyEvent.Key = KeyS ->
                 Some(IdeMsg.EditorKeyDown(keyEvent.Key, keyEvent.Modifiers))
             | Fenix.Platform.Key keyEvent when keyEvent.Modifiers.Ctrl && keyEvent.Key = KeyW ->

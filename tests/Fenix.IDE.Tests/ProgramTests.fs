@@ -50,7 +50,13 @@ let tests =
                       item.OnClick
                       (sprintf "Menu item '%s' must have an action" (item.Text |> Option.defaultValue "?"))
 
-              for removed in [ "Archivo"; "Editar"; "Ver" ] do
+              let fileMenu =
+                  menu.Children |> List.tryFind (fun element -> element.Text = Some "Archivo")
+
+              Expect.isSome fileMenu "The File menu must be present"
+              Expect.isSome fileMenu.Value.OnClick "The File menu must open the File actions"
+
+              for removed in [ "Editar"; "Ver" ] do
                   Expect.isFalse
                       (menu.Children |> List.exists (fun element -> element.Text = Some removed))
                       (sprintf "Menu item '%s' must be absent while it has no action" removed)
@@ -60,6 +66,12 @@ let tests =
               let menu =
                   (IdeView.view initial (fun message -> dispatched <- Some message)).Children
                   |> List.head
+
+              let dispatchableFileMenu =
+                  menu.Children |> List.find (fun element -> element.Text = Some "Archivo")
+
+              dispatchableFileMenu.OnClick.Value()
+              Expect.equal dispatched (Some ToggleFileMenu) "The File menu must toggle the File actions"
 
               let executeButton =
                   menu.Children |> List.find (fun element -> element.Text = Some "Ejecutar")
