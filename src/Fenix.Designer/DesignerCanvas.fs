@@ -75,6 +75,22 @@ module DesignerCanvas =
         { Width = 1f
           Color = activeTheme.Interactive.HoverBorder }
 
+    let private previewFill (activeTheme: ExtendedTheme) =
+        { Color =
+            { activeTheme.Accent.Subtle with
+                A = 96uy } }
+
+    let private previewBorder (activeTheme: ExtendedTheme) =
+        { Width = 2f
+          Color = activeTheme.Accent.Hover }
+
+    let startToolboxDrag kind point (state: DesignerState) =
+        { state with
+            Drag = ToolboxDrag.start kind point
+            Selection =
+                { state.Selection with
+                    HoveredId = None } }
+
     let private hoverProps enabled onHoverNode (node: DesignerNode) =
         match onHoverNode with
         | Some handler when enabled ->
@@ -96,7 +112,11 @@ module DesignerCanvas =
             [ key (nodeKey node.Id)
               theme activeTheme
               onClick (fun () -> dispatch node.Id) ]
-            @ hoverProps (not (SelectionState.isInteracting state.Selection)) onHoverNode node
+            @ hoverProps
+                (not (SelectionState.isInteracting state.Selection)
+                 && ToolboxDrag.isIdle state.Drag)
+                onHoverNode
+                node
             @ visualProps activeTheme node
 
         let label = property "Text" node.Name
@@ -129,8 +149,18 @@ module DesignerCanvas =
                     props
                     [ text (sprintf "Vista previa no implementada: %s (%s)" node.Name (ControlKind.name node.Kind)) [] ]
 
+        let previewing = ToolboxDrag.targetId state.Drag = Some node.Id
+
+        let element =
+            if previewing then
+                element |> background (previewFill activeTheme)
+            else
+                element
+
         let outline =
-            if state.Selection.SelectedId = Some node.Id then
+            if previewing then
+                Some(previewBorder activeTheme)
+            elif state.Selection.SelectedId = Some node.Id then
                 Some(selectionBorder activeTheme)
             elif state.Selection.HoveredId = Some node.Id then
                 Some(hoverBorder activeTheme)

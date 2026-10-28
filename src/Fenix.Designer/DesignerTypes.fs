@@ -158,6 +158,51 @@ module DesignerNode =
     let rec collectAllIds (node: DesignerNode) : string list =
         node.Id :: (node.Children |> List.collect collectAllIds)
 
+type DropTarget = { ParentId: string; Index: int }
+
+type ToolboxDrag =
+    | Idle
+    | Armed of kind: ControlKind * start: Point * current: Point * threshold: float32
+    | Dragging of
+        kind: ControlKind *
+        start: Point *
+        current: Point *
+        threshold: float32 *
+        target: DropTarget option *
+        preview: Rect option
+    | Suppressed
+
+module ToolboxDrag =
+    [<Literal>]
+    let threshold = 4f
+
+    let empty = Idle
+    let start kind point = Armed(kind, point, point, threshold)
+
+    let isIdle drag =
+        match drag with
+        | Idle
+        | Suppressed -> true
+        | _ -> false
+
+    let isDragging drag =
+        match drag with
+        | Dragging _ -> true
+        | _ -> false
+
+    let target drag =
+        match drag with
+        | Dragging(_, _, _, _, target, _) -> target
+        | _ -> None
+
+    let targetId drag =
+        target drag |> Option.map (fun value -> value.ParentId)
+
+    let previewRect drag =
+        match drag with
+        | Dragging(_, _, _, _, _, preview) -> preview
+        | _ -> None
+
 type DragState =
     { IsDragging: bool
       SourceNodeId: string
@@ -229,6 +274,7 @@ type DesignerClipboard =
 type DesignerState =
     { RootNode: DesignerNode
       Selection: SelectionState
+      Drag: ToolboxDrag
       ActiveTool: ControlKind option
       ShowGrid: bool
       GridSize: float32
@@ -252,6 +298,7 @@ module DesignerState =
               IsDragging = false
               DragState = None
               ResizeState = None }
+          Drag = ToolboxDrag.empty
           ActiveTool = None
           ShowGrid = true
           GridSize = 8f

@@ -288,7 +288,8 @@ let designerTests =
 
           GeometryTests.tests
           DropTargetTests.tests
-          HoverTests.tests ]
+          HoverTests.tests
+          DragTests.tests ]
 
 [<EntryPoint>]
 let main args =

@@ -43,7 +43,10 @@ module DesignerHover =
                         HoveredId = hovered } }
 
     let hoverAt (cache: GeometryCache) (theme: ExtendedTheme) (size: Size) (state: DesignerState) (point: Point) =
-        if SelectionState.isInteracting state.Selection then
+        if
+            SelectionState.isInteracting state.Selection
+            || not (ToolboxDrag.isIdle state.Drag)
+        then
             state
         else
             let geometry = cache.Get(state.RootNode, theme, size)

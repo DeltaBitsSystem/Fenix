@@ -3,8 +3,6 @@ namespace Fenix.Designer
 open Fenix.Core
 open Fenix.Dsl
 
-type DropTarget = { ParentId: string; Index: int }
-
 module DragDrop =
     let private isVisible (rect: Rect) = rect.Width > 0f && rect.Height > 0f
 

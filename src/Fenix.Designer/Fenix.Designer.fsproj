@@ -12,6 +12,7 @@
     <Compile Include="DesignerGeometry.fs" />
     <Compile Include="DesignerHover.fs" />
     <Compile Include="DragDrop.fs" />
+    <Compile Include="DesignerDrag.fs" />
     <Compile Include="PropertyInspector.fs" />
     <Compile Include="ToolboxPalette.fs" />
     <Compile Include="ComponentTree.fs" />
