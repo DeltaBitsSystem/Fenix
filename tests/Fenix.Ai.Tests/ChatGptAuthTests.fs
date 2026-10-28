@@ -235,7 +235,8 @@ let private tokenStoreTests =
                       TokenStore.create
                           { TokenStore.Options.defaults with
                               Directory = Some directory
-                              AllowKeyring = false }
+                              AllowKeyring = false
+                              AllowFileFallback = true }
 
                   Expect.equal (store.Save("client", "payload")) (Ok()) "saving should succeed"
                   Expect.equal (store.Load "client") (Ok(Some "payload")) "loading should return the value"

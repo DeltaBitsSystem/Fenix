@@ -35,7 +35,13 @@ type InMemoryTokenStore() =
             values.TryRemove key |> ignore
             Ok()
 
-module private SecureFile =
+type UnavailableTokenStore(message: string) =
+    interface ITokenStore with
+        member _.Save(_, _) = Error message
+        member _.Load _ = Error message
+        member _.Delete _ = Error message
+
+module internal SecureFile =
     let ensureDirectory (path: string) =
         Directory.CreateDirectory path |> ignore
 
@@ -353,6 +359,38 @@ module TokenStore =
 
         Path.Combine(root, "fenix", "ai")
 
+    let private hasProjectMarker (directory: DirectoryInfo) =
+        try
+            Directory.Exists(Path.Combine(directory.FullName, ".git"))
+            || File.Exists(Path.Combine(directory.FullName, ".git"))
+            || not (directory.EnumerateFiles "*.fsproj" |> Seq.isEmpty)
+            || not (directory.EnumerateFiles "*.sln" |> Seq.isEmpty)
+        with _ ->
+            false
+
+    let rec private ancestors (directory: DirectoryInfo) =
+        seq {
+            match directory with
+            | null -> ()
+            | current ->
+                yield current
+                yield! ancestors current.Parent
+        }
+
+    let isProjectPath (path: string) =
+        try
+            let full = Path.GetFullPath path
+
+            let start =
+                if File.Exists full then
+                    DirectoryInfo(Path.GetDirectoryName full)
+                else
+                    DirectoryInfo full
+
+            ancestors start |> Seq.exists hasProjectMarker
+        with _ ->
+            false
+
     let private executableOnPath (name: string) =
         match Environment.GetEnvironmentVariable "PATH" with
         | null
@@ -380,10 +418,14 @@ module TokenStore =
             { ServiceName = "dev.fenix.ai"
               Directory = None
               AllowKeyring = true
-              AllowFileFallback = true }
+              AllowFileFallback = false }
 
     let create (options: Options) : ITokenStore =
         let directory = defaultArg options.Directory (defaultDirectory ())
+
+        if isProjectPath directory then
+            invalidArg "options" "Credential storage must not be under a project directory."
+
         let fileStore = FileTokenStore(directory)
 
         if OperatingSystem.IsWindows() then
@@ -408,7 +450,13 @@ module TokenStore =
                     None
 
             KeyringTokenStore(options.ServiceName, MacOsSecurity, fallback) :> ITokenStore
-        else
+        elif options.AllowFileFallback then
             fileStore :> ITokenStore
+        else
+            UnavailableTokenStore(
+                "No operating-system keyring is available. "
+                + "Enable the local file fallback in the AI settings to store keys on this machine."
+            )
+            :> ITokenStore
 
     let createDefault () = create Options.defaults

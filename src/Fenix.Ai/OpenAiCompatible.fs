@@ -105,7 +105,7 @@ module private OpenAiPayload =
         with :? JsonException as ex ->
             Error(InvalidRequest(sprintf "Invalid tool parameters schema: %s" ex.Message))
 
-module private OpenAiErrors =
+module internal OpenAiErrors =
     let private truncate (limit: int) (value: string) =
         if value.Length <= limit then
             value

@@ -15,4 +15,6 @@ let main argv =
               AnthropicTests.tests
               AgentAdapterTests.tests
               ChatGptAuthTests.tests
-              ChatGptProviderTests.tests ])
+              ChatGptProviderTests.tests
+              CredentialsTests.tests
+              ModelCatalogTests.tests ])

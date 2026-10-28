@@ -7,6 +7,9 @@ environment used for this task cannot complete an interactive OpenAI sign-in.
 This document describes the implementation behind roadmap task P5.T17. It is not a
 replacement for OpenAI's preview documentation.
 
+Related: [AI settings, credentials and model catalog](ai-settings.md) covers the
+provider settings file, the explicit file-fallback approval and `ModelCatalog`.
+
 ## What it does
 
 Fenix can fund Responses API calls from a ChatGPT plan instead of an API key, using
@@ -49,7 +52,9 @@ constraints, and error codes may change.
   - Linux: `secret-tool` (libsecret);
   - macOS: `security` (Keychain);
   - Windows: DPAPI.
-  If the keyring is unavailable, Fenix falls back to an owner-only credential file.
+  If the keyring is unavailable, Fenix can use an owner-only credential file,
+  but only after the user approves the file fallback (see
+  [ai-settings.md](ai-settings.md)).
 
 ## Sign-in flow
 
@@ -162,18 +167,25 @@ deleted.
 
 ## Credential storage
 
-`TokenStore.createDefault()` selects the best available backend:
+`TokenStore.createDefault()` selects the best available backend. The file
+fallback is opt-in; without approval, a machine with no usable keyring gets an
+`UnavailableTokenStore` that fails with an explanatory error instead of
+silently writing a key file.
 
-| Platform | Primary store | Fallback |
+| Platform | Primary store | Opt-in fallback |
 |---|---|---|
 | Linux | `secret-tool` (`dev.fenix.ai` service) | `~/.config/fenix/ai/<sha256>.cred` |
 | macOS | `security` generic password | `~/Library/Application Support/fenix/ai` |
-| Windows | DPAPI-protected file | `%APPDATA%\fenix\ai` |
+| Windows | DPAPI-protected file | `%APPDATA%\fenix\ai` (DPAPI is the OS protection) |
 
 The session key is the ChatGPT client id. The host id uses a reserved key. File names
 are SHA-256 hashes of the key, not user-controlled names. Files are written to a
 temporary file, flushed, restricted to owner read/write (`0600`) on Unix, and moved
-into place. Windows files are protected with DPAPI before they touch disk.
+into place. Windows files are protected with DPAPI before they touch disk. Fenix
+refuses credential directories under a project (an ancestor with `.git`, `*.sln`
+or `*.fsproj`); the settings model records the fallback approval as
+`allow_file_fallback`. See [ai-settings.md](ai-settings.md) for the policy and
+the settings schema.
 
 Tokens and authorization codes are never written to logs. The token store returns
 `Result<_, string>`; `ChatGptAuthClient` converts failures to `TokenStoreFailure`.
@@ -186,6 +198,10 @@ plan-style `models` container. Entries are normalized to `ChatGptModel`; entries
 `visibility` is present and not `list` are filtered out. Model availability depends on
 the account and can change, so the UI must discover models instead of hardcoding a
 list.
+
+`ModelCatalog` wraps this for the Studio: `PlanSession` credentials delegate to
+`DiscoverModelsAsync` and cache the result in memory, while manual model ids stay
+available. See [ai-settings.md](ai-settings.md#model-catalog).
 
 ## Plan-funded Responses calls
 
@@ -283,6 +299,9 @@ reason the plan call failed.
 | `ITokenStore` | `Save`/`Load`/`Delete` credential operations returning `Result<_, string>` |
 | `InMemoryTokenStore` | Test and ephemeral store |
 | `FileTokenStore` | Owner-only file store with optional protection functions |
+| `CredentialPolicy` | Keyring-first policy with explicit file-fallback approval and project-path refusal |
+| `AiSettings`, `ProviderSettings`, `KeySource` | Versioned settings file, environment key source and validation |
+| `ModelCatalog` | OpenAI-compatible model listing, in-memory cache and manual model ids |
 | `TokenStore.create`, `TokenStore.createDefault` | Backend selection |
 | `HostId` | Generate and validate `ext_agent_host_id` |
 | `Pkce` | S256 verifier and challenge |
@@ -302,7 +321,9 @@ reason the plan call failed.
 P5.T17 delivers the layer and its tests. The Studio chat panel (P5.T8) and command
 surface (P4.T1) still need to:
 
-1. Create `TokenStore.createDefault()` and a `ChatGptAuthClient`.
+1. Create `TokenStore.createDefault()` and a `ChatGptAuthClient`; the settings
+   panel should use `CredentialPolicy.createStore` with the user's explicit
+   file-fallback approval instead of enabling the fallback implicitly.
 2. Load the saved session, or start sign-in when none exists.
 3. Open the authorization URL in the browser and listen on
    `http://127.0.0.1:1455/auth/callback` for the single callback.
@@ -367,8 +388,8 @@ Do not use `dotnet test`; these are Expecto console projects.
 - Plan credentials are sent only to `auth.openai.com` and `api.openai.com`.
 - The host id is a pseudonymous installation identifier, not an account identifier.
 - `store` is always `false`, so plan-funded responses are not stored by the API.
-- The credential file fallback is owner-only and is never the preferred backend when a
-  keyring is available.
+- The credential file fallback is owner-only, is never the preferred backend when a
+  keyring is available, and requires explicit user approval.
 - Revocation is best-effort on sign-out; the local credential is removed regardless.
 - Never log authorization codes, access tokens, refresh tokens, ID tokens, or the PKCE
   verifier.

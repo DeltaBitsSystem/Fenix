@@ -8,6 +8,8 @@
     <Compile Include="AgentAdapterTests.fs" />
     <Compile Include="ChatGptAuthTests.fs" />
     <Compile Include="ChatGptProviderTests.fs" />
+    <Compile Include="CredentialsTests.fs" />
+    <Compile Include="ModelCatalogTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
