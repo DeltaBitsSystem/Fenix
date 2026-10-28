@@ -1,0 +1,123 @@
+name: Benchmarks
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      categories:
+        description: 'Space-separated BenchmarkDotNet categories to run; empty runs the full budgeted suite'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  benchmarks:
+    name: Benchmark budgets
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.300'
+
+      - name: Cache NuGet packages and tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.dotnet/tools
+          key: ${{ runner.os }}-nuget-${{ hashFiles('global.json', 'Directory.Build.props', 'Directory.Packages.props', '.config/dotnet-tools.json', '**/*.fsproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore
+        run: dotnet restore benchmarks/Fenix.Benchmarks/Fenix.Benchmarks.fsproj
+
+      - name: Build benchmarks (Release)
+        run: dotnet build benchmarks/Fenix.Benchmarks/Fenix.Benchmarks.fsproj -c Release --no-restore
+
+      - name: Run benchmark suite
+        id: benchmarks
+        continue-on-error: true
+        shell: bash
+        env:
+          CATEGORIES: ${{ github.event.inputs.categories }}
+        run: |
+          set -euo pipefail
+          args=(--artifacts "$RUNNER_TEMP/benchmark-artifacts")
+          if [[ -n "${CATEGORIES// /}" ]]; then
+            read -r -a requested <<< "$CATEGORIES"
+            args+=(--anyCategories "${requested[@]}")
+          else
+            args+=(--anyCategories DSL ToLayout LayoutCompute HitTest Paint Frame)
+          fi
+          timeout --signal=TERM --kill-after=60s 3600s \
+            dotnet run --project benchmarks/Fenix.Benchmarks -c Release --no-build -- "${args[@]}"
+
+      - name: Check performance budgets
+        id: budgets
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          CATEGORIES: ${{ github.event.inputs.categories }}
+        run: |
+          set -uo pipefail
+          require_all=()
+          if [[ -z "${CATEGORIES// /}" ]]; then
+            require_all=(--require-all)
+          fi
+          status=0
+          dotnet run --project benchmarks/Fenix.Benchmarks -c Release --no-build -- \
+            --report "$RUNNER_TEMP/benchmark-artifacts" \
+            --budgets benchmarks/Fenix.Benchmarks/budgets.json \
+            --output "$RUNNER_TEMP/benchmark-report" \
+            "${require_all[@]}" || status=$?
+          if [[ -f "$RUNNER_TEMP/benchmark-report/benchmark-report.md" ]]; then
+            cat "$RUNNER_TEMP/benchmark-report/benchmark-report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      - name: Upload benchmark artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-budget-report
+          path: |
+            ${{ runner.temp }}/benchmark-artifacts
+            ${{ runner.temp }}/benchmark-report
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Enforce benchmark gate
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          benchmark_outcome='${{ steps.benchmarks.outcome }}'
+          budget_outcome='${{ steps.budgets.outcome }}'
+          if [[ "$benchmark_outcome" != "success" ]]; then
+            echo "Benchmark suite step finished with: $benchmark_outcome" >&2
+            exit 1
+          fi
+          if [[ "$budget_outcome" != "success" ]]; then
+            echo "Budget check step finished with: $budget_outcome" >&2
+            exit 1
+          fi

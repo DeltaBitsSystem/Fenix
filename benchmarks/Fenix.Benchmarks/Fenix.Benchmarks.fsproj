@@ -10,7 +10,12 @@
     <Compile Include="FontBenchmarks.fs" />
     <Compile Include="LayoutBenchmarks.fs" />
     <Compile Include="PipelineBenchmarks.fs" />
+    <Compile Include="BudgetReport.fs" />
     <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="budgets.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

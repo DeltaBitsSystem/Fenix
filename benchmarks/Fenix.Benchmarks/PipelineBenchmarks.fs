@@ -70,6 +70,7 @@ type PipelineBench() =
     member val Count = 0 with get, set
 
     [<Benchmark>]
+    [<BenchmarkCategory("Frame")>]
     member this.Pipeline_Full() =
         let elem = buildCounterTree this.Count
         let canvas = FakeCanvas() :> ICanvas
@@ -78,15 +79,18 @@ type PipelineBench() =
         Paint.paint fakeMeasureText canvas elem result
 
     [<Benchmark>]
+    [<BenchmarkCategory("Frame")>]
     member this.Pipeline_LayoutOnly() =
         let elem = buildCounterTree this.Count
         let layoutNode = ToLayout.toLayoutNode fakeMeasureText elem
         LayoutCompute.compute availableSize layoutNode |> ignore
 
     [<Benchmark>]
+    [<BenchmarkCategory("Frame")>]
     member this.Pipeline_DSLBuildOnly() = buildCounterTree this.Count |> ignore
 
     [<Benchmark>]
+    [<BenchmarkCategory("Frame")>]
     member this.Pipeline_ToLayoutOnly() =
         let elem = buildCounterTree this.Count
         ToLayout.toLayoutNode fakeMeasureText elem |> ignore

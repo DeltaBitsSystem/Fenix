@@ -131,8 +131,9 @@ for failures to block merge.
   those platforms still surfaces as a red smoke step rather than a skipped
   step.
 - GPU rendering, Vulkan/OpenGL presentation, mobile targets, packaging
-  (P7.T2), performance budgets (P7.T4) and generated docs (P7.T7) are not
-  covered.
+  (P7.T2) and generated docs (P7.T7) are not covered. Performance budgets
+  (P7.T4) run in the separate nightly `.github/workflows/benchmarks.yml`; see
+  `docs/performance.md`.
 - Screenshot and visual review remain manual; CI does not compare images or
   font rendering across platforms.
 - The Linux job builds SDL3 3.4.18 from source on images without `libsdl3-dev`.

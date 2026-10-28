@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 1,
+  "thresholds": {
+    "timePercent": 35.0,
+    "allocationPercent": 15.0
+  },
+  "calibration": {
+    "at": "2026-10-25",
+    "command": "dotnet run --project benchmarks/Fenix.Benchmarks -c Release --no-build -- --artifacts /tmp/opencode/fenix-bench-calibration --anyCategories DSL ToLayout LayoutCompute HitTest Paint Frame",
+    "job": "ShortRun(WarmupCount=3, IterationCount=5, LaunchCount=1)",
+    "machine": "AMD Ryzen 5 5600X, CachyOS",
+    "dotnet": "10.0.302"
+  },
+  "budgets": [
+    {
+      "benchmark": "LayoutBench.BuildTree",
+      "category": "DSL",
+      "baselineMeanMicroseconds": 2.5904,
+      "meanMicroseconds": 3.4971,
+      "baselineAllocatedBytes": 15656,
+      "allocatedBytes": 18005
+    },
+    {
+      "benchmark": "LayoutBench.BuildTree10x",
+      "category": "DSL",
+      "baselineMeanMicroseconds": 27.833,
+      "meanMicroseconds": 37.5746,
+      "baselineAllocatedBytes": 156560,
+      "allocatedBytes": 180044
+    },
+    {
+      "benchmark": "LayoutBench.ToLayout_Simple",
+      "category": "ToLayout",
+      "baselineMeanMicroseconds": 0.4325,
+      "meanMicroseconds": 0.5839,
+      "baselineAllocatedBytes": 2152,
+      "allocatedBytes": 2475
+    },
+    {
+      "benchmark": "LayoutBench.LayoutCompute_Complete",
+      "category": "LayoutCompute",
+      "baselineMeanMicroseconds": 2.4893,
+      "meanMicroseconds": 3.3606,
+      "baselineAllocatedBytes": 7424,
+      "allocatedBytes": 8538
+    },
+    {
+      "benchmark": "LayoutBench.LayoutCompute_Simple",
+      "category": "LayoutCompute",
+      "baselineMeanMicroseconds": 1.2798,
+      "meanMicroseconds": 1.7277,
+      "baselineAllocatedBytes": 3824,
+      "allocatedBytes": 4398
+    },
+    {
+      "benchmark": "LayoutBench.HitTest_Hit",
+      "category": "HitTest",
+      "baselineMeanMicroseconds": 1.5359,
+      "meanMicroseconds": 2.0736,
+      "baselineAllocatedBytes": 4496,
+      "allocatedBytes": 5171
+    },
+    {
+      "benchmark": "LayoutBench.HitTest_Miss",
+      "category": "HitTest",
+      "baselineMeanMicroseconds": 1.5011,
+      "meanMicroseconds": 2.0265,
+      "baselineAllocatedBytes": 4496,
+      "allocatedBytes": 5171
+    },
+    {
+      "benchmark": "LayoutBench.Paint_Full",
+      "category": "Paint",
+      "baselineMeanMicroseconds": 2.1007,
+      "meanMicroseconds": 2.8359,
+      "baselineAllocatedBytes": 7056,
+      "allocatedBytes": 8115
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_DSLBuildOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 2.7459,
+      "meanMicroseconds": 3.7071,
+      "baselineAllocatedBytes": 15656,
+      "allocatedBytes": 18005,
+      "parameters": "Count=0"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_DSLBuildOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 2.6783,
+      "meanMicroseconds": 3.6158,
+      "baselineAllocatedBytes": 15656,
+      "allocatedBytes": 18005,
+      "parameters": "Count=1"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_DSLBuildOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 2.6759,
+      "meanMicroseconds": 3.6125,
+      "baselineAllocatedBytes": 15656,
+      "allocatedBytes": 18005,
+      "parameters": "Count=100"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_DSLBuildOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 2.6509,
+      "meanMicroseconds": 3.5787,
+      "baselineAllocatedBytes": 15688,
+      "allocatedBytes": 18042,
+      "parameters": "Count=999"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_Full",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 6.13,
+      "meanMicroseconds": 8.2756,
+      "baselineAllocatedBytes": 26312,
+      "allocatedBytes": 30259,
+      "parameters": "Count=0"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_Full",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 6.2849,
+      "meanMicroseconds": 8.4847,
+      "baselineAllocatedBytes": 26312,
+      "allocatedBytes": 30259,
+      "parameters": "Count=1"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_Full",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 6.4417,
+      "meanMicroseconds": 8.6964,
+      "baselineAllocatedBytes": 26312,
+      "allocatedBytes": 30259,
+      "parameters": "Count=100"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_Full",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 6.6627,
+      "meanMicroseconds": 8.9948,
+      "baselineAllocatedBytes": 26344,
+      "allocatedBytes": 30296,
+      "parameters": "Count=999"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_LayoutOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 5.2648,
+      "meanMicroseconds": 7.1075,
+      "baselineAllocatedBytes": 23080,
+      "allocatedBytes": 26542,
+      "parameters": "Count=0"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_LayoutOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 5.3859,
+      "meanMicroseconds": 7.271,
+      "baselineAllocatedBytes": 23080,
+      "allocatedBytes": 26542,
+      "parameters": "Count=1"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_LayoutOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 5.775,
+      "meanMicroseconds": 7.7963,
+      "baselineAllocatedBytes": 23080,
+      "allocatedBytes": 26542,
+      "parameters": "Count=100"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_LayoutOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 5.3472,
+      "meanMicroseconds": 7.2188,
+      "baselineAllocatedBytes": 23112,
+      "allocatedBytes": 26579,
+      "parameters": "Count=999"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_ToLayoutOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 3.1812,
+      "meanMicroseconds": 4.2947,
+      "baselineAllocatedBytes": 17808,
+      "allocatedBytes": 20480,
+      "parameters": "Count=0"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_ToLayoutOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 3.2192,
+      "meanMicroseconds": 4.346,
+      "baselineAllocatedBytes": 17808,
+      "allocatedBytes": 20480,
+      "parameters": "Count=1"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_ToLayoutOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 3.1998,
+      "meanMicroseconds": 4.3198,
+      "baselineAllocatedBytes": 17808,
+      "allocatedBytes": 20480,
+      "parameters": "Count=100"
+    },
+    {
+      "benchmark": "PipelineBench.Pipeline_ToLayoutOnly",
+      "category": "Frame",
+      "baselineMeanMicroseconds": 3.2367,
+      "meanMicroseconds": 4.3695,
+      "baselineAllocatedBytes": 17840,
+      "allocatedBytes": 20516,
+      "parameters": "Count=999"
+    }
+  ]
+}
