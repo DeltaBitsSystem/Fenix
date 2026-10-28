@@ -14,6 +14,14 @@ let private openState = { SearchState.empty with IsOpen = true }
 
 let private noop2 (_: string) (_: string) = ()
 
+let rec private flatten (element: Element) =
+    seq {
+        yield element
+
+        for child in element.Children do
+            yield! flatten child
+    }
+
 let tests =
     testList
         "SearchPanel"
@@ -36,6 +44,51 @@ let tests =
                   SearchPanel.create theme openState [] ignore ignore noop2 noop2 ignore ignore
 
               Expect.isTrue (elem.Children.Length >= 1) "Open panel should contain a control row"
+          }
+
+          test "SearchPanel.create uses English default labels" {
+              let elem =
+                  SearchPanel.create theme openState [] ignore ignore noop2 noop2 ignore ignore
+
+              let elements = flatten elem |> List.ofSeq
+
+              Expect.isTrue
+                  (elements
+                   |> List.exists (fun element -> element.Extra.TryFind ElementKeys.Placeholder = Some(box "Search...")))
+                  "Default search placeholder should be English"
+
+              Expect.isTrue
+                  (elements |> List.exists (fun element -> element.Text = Some "Replace:"))
+                  "Default replacement label should be English"
+          }
+
+          test "SearchPanel.createWithLabels uses the supplied labels" {
+              let labels =
+                  { SearchPanelLabels.defaultLabels with
+                      SearchPlaceholder = "Find"
+                      ReplacementLabel = "Swap with"
+                      ReplacementPlaceholder = "Replacement"
+                      Replace = "Swap"
+                      ReplaceAll = "Swap all"
+                      Close = "Dismiss" }
+
+              let elem =
+                  SearchPanel.createWithLabels theme labels openState [] ignore ignore noop2 noop2 ignore ignore
+
+              let elements = flatten elem |> List.ofSeq
+
+              Expect.isTrue
+                  (elements
+                   |> List.exists (fun element -> element.Extra.TryFind ElementKeys.Placeholder = Some(box "Find")))
+                  "Custom search placeholder should reach the input"
+
+              Expect.isTrue
+                  (elements |> List.exists (fun element -> element.Text = Some "Swap with"))
+                  "Custom replacement label should paint"
+
+              Expect.isTrue
+                  (elements |> List.exists (fun element -> element.Text = Some "Swap all"))
+                  "Custom replace-all label should paint"
           }
 
           test "SearchPanel.create does not throw with all handlers" {

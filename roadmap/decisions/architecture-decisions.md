@@ -356,3 +356,27 @@
   The decision is cheap to revisit because the contracts already isolate a
   backend. Native portals (global shortcuts, screencopy) are out of scope until
   a product needs them.
+
+## ADR-0015 — RTL and bidi layout are deferred
+
+- Status: accepted; owned by P7.T6.
+- Context: the layout engine exposes physical `Left`/`Right` edges and
+  `TextAlign.Left|Center|Right`. Text is measured and wrapped on whitespace;
+  shaping is whatever Skia's default font run provides. Correct RTL needs
+  logical start/end resolution across layout, painting, hit testing, keyboard
+  navigation, scrollbars, icons and text shaping with bidi runs. A partial
+  implementation that flips only some edges is worse than no claim.
+- Decision: do not claim RTL support in 0.x. Keep user-visible strings
+  app-owned and default to English. When adding layout props, prefer names that
+  can map to logical start/end later. Revisit when all of these hold:
+  1. an application or downstream user needs Arabic, Hebrew, Persian or another
+     RTL locale;
+  2. a shaping path is selected (Skia text shaping or a HarfBuzz binding) and
+     tested with mixed-direction text;
+  3. the layout engine can resolve logical start/end per node without breaking
+     existing physical props;
+  4. keyboard navigation, selection, scrollbars and icon mirroring have a test
+     matrix.
+- Consequences: no RTL code in P7. `docs/i18n.md` states the limitation. A
+  future ADR will define the logical-edge model and the shaping dependency;
+  until then, new features must not pretend that `TextAlign.Right` is RTL.

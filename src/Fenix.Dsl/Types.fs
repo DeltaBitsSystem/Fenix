@@ -227,6 +227,9 @@ module ElementKeys =
     [<Literal>]
     let Cursor = "element.cursor"
 
+    [<Literal>]
+    let Placeholder = "element.placeholder"
+
 [<RequireQualifiedAccess>]
 type Node =
     | Node of Element

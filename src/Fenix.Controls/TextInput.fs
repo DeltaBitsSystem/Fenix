@@ -97,6 +97,7 @@ module TextInput =
                 |> fun m -> m.Add(Keys.selectionStart, box selectionStart.Column)
                 |> fun m -> m.Add(Keys.selectionEnd, box session.Caret.Column)
                 |> fun m -> m.Add(Keys.scrollX, box 0f)
+                |> fun m -> m.Add(ElementKeys.Placeholder, box placeholder)
 
             if stateful.ContainsKey ElementKeys.Cursor then
                 stateful
