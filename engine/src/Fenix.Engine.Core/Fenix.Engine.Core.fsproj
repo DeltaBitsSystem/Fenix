@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Math.fs" />
+    <Compile Include="Scene.fs" />
+    <Compile Include="Meshes.fs" />
+  </ItemGroup>
+</Project>

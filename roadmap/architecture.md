@@ -1,7 +1,7 @@
 # Fenix Architecture
 
-> Last updated: 2026-10-19
-> Status: platform architecture v2 implemented on desktop (SDL3 windows plus Skia software presentation); mobile heads and GPU presentation remain planned work
+> Last updated: 2026-10-30
+> Status: platform architecture v2 implemented on desktop. WebGPU rendering (UI, 2D and 3D) shares one device and one frame; Skia remains as a transitional reference backend. Mobile heads remain planned work.
 
 Single source of truth for all architectural information. Do not duplicate this content in other files.
 
@@ -12,17 +12,25 @@ Single source of truth for all architectural information. Do not duplicate this 
 ```
 Fenix.Core
 ├── Fenix.Layout
-├── Fenix.Render ─── Fenix.Render.Skia
+├── Fenix.Gpu ─── Silk.NET.WebGPU / wgpu-native
+├── Fenix.Render ──┬── Fenix.Render.Skia (transitional)
+│                  └── Fenix.Render.WebGPU (Fenix.Gpu, FreeType)
 └── Fenix.Platform ─── platform backend
 
 Fenix.Presentation (Platform, Render)
-└── presentation backend (platform backend, Render.Skia)
+├── Fenix.Presentation.Skia.Sdl (transitional)
+└── Fenix.Presentation.WebGPU.Sdl (SDL3 surface + WebGPU)
 
 Fenix.Dsl (Core, Layout, Render, Platform)
 ├── Fenix.Controls (Core, Layout, Render, Platform)
 │   └── Fenix.Elmish (Core, Layout, Render, Platform, Presentation, Dsl, Controls)
 └── Fenix.Designer (Core, Layout, Render, Dsl, Controls)
     └── application heads (IDE and samples)
+
+engine/ (separate solution, builds on Fenix)
+├── Fenix.Engine.Core (no GPU dependency)
+└── Fenix.Engine.Render.WebGPU (Fenix.Gpu + Fenix.Engine.Core)
+    └── samples/Sample.Scene3D
 ```
 
 **Dependency direction**: `Fenix.Core` is the base. Platform and Render are independent sibling abstractions and must not reference each other. Presentation is the only abstraction allowed to compose a platform window with a render canvas. Backend projects implement one abstraction or compose concrete backends without leaking native types upward. DSL, controls, Elmish, designer, and application heads add higher-level references. A lower-level project must never reference a higher-level project.
@@ -33,11 +41,15 @@ Fenix.Dsl (Core, Layout, Render, Platform)
 
 **Fenix.Core** provides primitive types (`Point`, `Size`, `Rect`, `Color`, `Dim`, `Edges`) and logging infrastructure (`ILogSink` with StdErr/File/Delegate/Composite sinks). It has zero external dependencies and is the foundation for all other layers.
 
-**Fenix.Render** defines renderer-independent drawing resources and `ICanvas`. It has no window, lifecycle, scheduler, input, or native handle concepts. `Fenix.Render.Skia` implements those drawing abstractions using SkiaSharp and owns Skia resource caches.
+**Fenix.Gpu** owns the WebGPU runtime: instance, optional surface, adapter, device/queue, textures, buffers, samplers, WGSL shader modules, bind groups, pipelines, surface configuration and texture readback/write. It is the only project that references Silk.NET and the only project allowed to expose a native GPU handle. `SceneFrame` and `ISceneRenderer` define the scene submission contract consumed by presenters.
+
+**Fenix.Render** defines renderer-independent drawing resources and `ICanvas`. It has no window, lifecycle, scheduler, input, or native handle concepts. `Fenix.Render.Skia` implements those drawing abstractions using SkiaSharp and owns Skia resource caches. `Fenix.Render.WebGPU` implements the same `ICanvas` with WebGPU pipelines (SDF rounded rectangles, gradients, shadows, scissor clips, 2D transforms) and rasterizes text through FreeType into a glyph atlas. Skia is transitional: the target runtime stack is WebGPU + FreeType only.
 
 **Fenix.Platform** defines application lifecycle, windows, logical and pixel metrics, frame scheduling, dispatching, input, text composition, clipboard, cursor, and other operating-system services. It does not reference `Fenix.Render`. Platform backends own native application and window objects but never create an `ICanvas`, Skia object, graphics context, or swapchain.
 
-**Fenix.Presentation** defines the boundary that binds an `IWindow` to an `ICanvas`. An `IPresenter` owns graphics contexts, render surfaces, resize handling, begin/end frame, presentation, and graphics resource disposal. Presentation backends are the only projects allowed to depend on both concrete platform and concrete renderer backends.
+**Fenix.Presentation** defines the boundary that binds an `IWindow` to an `ICanvas`. An `IPresenter` owns graphics contexts, render surfaces, resize handling, begin/end frame, presentation, and graphics resource disposal. Presentation backends are the only projects allowed to depend on both concrete platform and concrete renderer backends. `Fenix.Presentation.WebGPU.Sdl` extracts the native SDL3 surface, acquires the swapchain texture, renders an optional engine scene to an offscreen texture, then records the Fenix UI over it in the same encoder and submits once.
+
+**Fenix.Engine.Core** and **Fenix.Engine.Render.WebGPU** live in `engine/` and are a separate solution that references Fenix. Core defines camera, transform, mesh, material, scene and built-in geometry with `System.Numerics` and no GPU dependency. The renderer implements `ISceneRenderer` with WGSL pipelines for sky, procedural grid and shaded meshes, depth testing, a mesh cache and dynamic per-object uniforms. Scenes are pure functions of time, so window frames and headless captures share the same code path.
 
 **Fenix.Layout** implements a flexbox layout engine with a measure-arrange two-pass algorithm, supporting grow/shrink/wrap/justify/align properties. `Engine.compute` currently uses `LayoutManager` for the measure pass and then arranges `LayoutNode` trees created from `Element` trees via `ToLayout.toLayoutNode`.
 
@@ -98,13 +110,13 @@ The Elmish runtime receives an `IWindow`, platform services and an `IPresenter` 
 
 The supported platform set is Windows, Linux, macOS, Android and iOS. Support means architectural support and a buildable application head, not identical IDE capabilities on restricted mobile systems.
 
-Desktop uses SDL3 for application lifecycle, windows and input. The backend must use a maintained .NET binding or a minimal generated/native interop layer selected from verifiable package metadata at implementation time. SDL native assets must be packaged per runtime identifier. Desktop presentation uses SkiaSharp with the graphics API selected by the SDL backend; platform/render interop remains isolated in the presentation backend.
+Desktop uses SDL3 for application lifecycle, windows and input. The backend must use a maintained .NET binding or a minimal generated/native interop layer selected from verifiable package metadata at implementation time. SDL native assets must be packaged per runtime identifier. Desktop presentation uses WebGPU through wgpu-native, with the surface created from the SDL window (Wayland, Xlib or Win32); platform/render interop remains isolated in the presentation backend. SkiaSharp remains available through the transitional Skia presentation backend for reference and regression comparison until the WebGPU path reaches parity.
 
 Android and iOS use the official .NET workloads and native application/view lifecycle rather than pretending desktop window semantics exist on mobile. Their heads implement the same Fenix contracts and host a Skia-backed native view. Android and iOS source remains F#. Platform SDK and native dependencies may be consumed as libraries; the repository must not add handwritten C#, JavaScript or CSS.
 
 Mobile application heads must account for suspend/resume, surface loss/restoration, safe areas, density changes, orientation, touch and native text composition. iOS code must be trimming and Native AOT compatible: no runtime code generation, assembly scanning as required behavior, dynamic plugin loading or unbounded reflection. IDE features requiring process creation or arbitrary compilation are desktop capabilities and must not contaminate the shared runtime.
 
-Silk.NET is not part of the architecture. The v2 migration deleted all Silk projects, references, package versions, source files and names. No `IWindowHost` facade, `ISurface`, `IRenderBackend`, `SkiaBridge` or compatibility namespace remains.
+Silk.NET.WebGPU is a backend detail of `Fenix.Gpu`, not an application-facing API. No Silk type, WebGPU handle, or Skia type may appear above the backend project that owns it. The old `IWindowHost` facade, `ISurface`, `IRenderBackend`, `SkiaBridge` and compatibility namespaces remain rejected.
 
 ## Backend Abstraction
 
@@ -112,10 +124,11 @@ All backends implement interfaces from their abstraction layer:
 
 | Interface | Location | Purpose | Current Implementation |
 |---|---|---|---|
-| `ICanvas` | `Fenix.Render/ICanvas.fs` | 22 draw operations (DrawRect, DrawText, etc.) | `SkiaCanvas` (SkiaSharp) |
+| `ICanvas` | `Fenix.Render/ICanvas.fs` | 22 draw operations (DrawRect, DrawText, etc.) | `SkiaCanvas`, `WebGpuUiRenderer` |
 | `IWindow` | `Fenix.Platform` | Native-window-neutral metrics, events and lifecycle | SDL3, Android and iOS backends |
 | `IFrameScheduler` | `Fenix.Platform` | Coalesced frame invalidation and timing | Platform-specific schedulers |
-| `IPresenter` | `Fenix.Presentation` | Bind a window surface to an `ICanvas` and present frames | Skia presentation backends |
+| `IPresenter` | `Fenix.Presentation` | Bind a window surface to an `ICanvas` and present frames | Skia and WebGPU presentation backends |
+| `ISceneRenderer` | `Fenix.Gpu` | Record an engine scene into an offscreen target | `WebGpuSceneRenderer` (engine) |
 | `IApplicationHost` | `Fenix.Platform` | Application loop, dispatcher and window creation | SDL3, Android and iOS hosts |
 
 Headless fakes implement the same contracts for deterministic tests without a native window or GPU.
@@ -136,6 +149,8 @@ Headless fakes implement the same contracts for deterministic tests without a na
 | Custom render escape hatch | Medium | `RenderCallback` on Element for control rendering |
 | Theme system | Medium | `ExtendedTheme` with semantic color tokens |
 | Layout test suite | Medium | 129 tests covering layout behavior and regressions |
+| One device, one frame | High | UI, 2D and 3D share a `GpuContext`, command encoder and submission |
+| Headless verification | High | `GpuContext.Create None` + render to texture + `ReadTexture` + PNG |
 | Logging infrastructure | Low | `ILogSink` with StdErr/File/Delegate/Composite sinks |
 
 ---
@@ -149,6 +164,8 @@ Headless fakes implement the same contracts for deterministic tests without a na
 | `Extra: Map<string, obj>` type-unsafe | High | Layout follow-up | High |
 | No animation framework | High | Future | High |
 | No renderer/presentation project tests | Medium | Production | Medium |
+| Skia backend still present during migration | Medium | WebGPU parity | Medium |
+| Engine is a first slice (no shadows, assets, ECS or editor) | High | Engine roadmap | High |
 | Designer and IDE are prototypes | Medium | Designer/IDE | High |
 | No database or persistence layer | Medium | Future | High |
 
@@ -177,6 +194,8 @@ Headless fakes implement the same contracts for deterministic tests without a na
 8. **Invalidation-driven frames**: Idle applications do not render continuously.
 9. **Logical coordinate system**: Layout and input use logical units; framebuffer and presentation use pixels.
 10. **Hybrid platform implementation**: SDL3 on desktop and official .NET native heads on Android and iOS.
+11. **WebGPU as the native renderer**: one `GpuContext`, one encoder and one submission for scene and UI; Skia is transitional.
+12. **Engine above Fenix**: engine core has no GPU dependency; the WebGPU renderer implements `ISceneRenderer`, and scenes are pure functions of time.
 
 ---
 

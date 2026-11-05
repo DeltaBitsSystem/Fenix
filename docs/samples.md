@@ -1,8 +1,10 @@
 # Samples
 
-Every sample is a standalone project under `samples/`. Run them from the
-repository root with the .NET 10 SDK. GUI samples need a display; on a headless
-Linux machine run them under Xvfb with `SDL_VIDEODRIVER=x11`.
+Every sample is a standalone project under `samples/` or `engine/samples/`.
+Run them from the repository root with the .NET 10 SDK. GUI samples need a
+display; on a headless Linux machine run them under Xvfb with
+`SDL_VIDEODRIVER=x11`. Samples that support `--capture` can also run with no
+display at all.
 
 | Sample | Demonstrates | Run |
 |---|---|---|
@@ -12,6 +14,7 @@ Linux machine run them under Xvfb with `SDL_VIDEODRIVER=x11`.
 | `Sample.TaskTracker` | Full controls showcase: TextInput, ComboBox, Slider, TabControl, ListView, Checkbox rows | `dotnet run --project samples/Sample.TaskTracker` |
 | `Sample.Http` | Cancellable async HTTP command with dispatcher delivery and Stop | `dotnet run --project samples/Sample.Http` |
 | `Sample.Dashboard` | Layout engine without a window; prints the computed rect tree | `dotnet run --project samples/Sample.Dashboard` |
+| `Sample.Scene3D` | First engine milestone: animated WebGPU 3D scene composed with the Fenix UI | `dotnet run --project engine/samples/Sample.Scene3D` |
 
 ## Sample.HelloWorld
 
@@ -67,6 +70,24 @@ a headless machine.
     [0] 144,24 792x32
     ...
 ```
+
+## Sample.Scene3D
+
+![Scene3D sample](../screenshots/sample-scene3d.png)
+
+The first engine milestone. `Fenix.Engine.Core` defines the scene, a pure
+function of time, and `Fenix.Engine.Render.WebGPU` renders it into the offscreen
+texture the WebGPU presenter composes with the Fenix UI. Run it with a window,
+or capture the same frame headlessly:
+
+```bash
+dotnet run --project engine/samples/Sample.Scene3D
+dotnet run --project engine/samples/Sample.Scene3D -- --capture /tmp/scene3d.png --time 2
+```
+
+The capture path creates no surface: it renders the scene, paints the DSL
+overlay, reads the pixels back and writes a PNG. Use `--width` and `--height`
+to change the capture size.
 
 ## Samples and the roadmap
 

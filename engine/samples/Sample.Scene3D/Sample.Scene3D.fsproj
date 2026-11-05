@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Png.fs" />
+    <Compile Include="Demo.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\..\..\src\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+    <ProjectReference Include="..\..\..\src\Platform\Fenix.Platform.Sdl\Fenix.Platform.Sdl.fsproj" />
+    <ProjectReference Include="..\..\..\src\Presentation\Fenix.Presentation.WebGPU.Sdl\Fenix.Presentation.WebGPU.Sdl.fsproj" />
+    <ProjectReference Include="..\..\..\src\Gpu\Fenix.Gpu\Fenix.Gpu.fsproj" />
+    <ProjectReference Include="..\..\..\src\Rendering\Fenix.Render.WebGPU\Fenix.Render.WebGPU.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fenix.Elmish\Fenix.Elmish.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Engine.Core\Fenix.Engine.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Engine.Render.WebGPU\Fenix.Engine.Render.WebGPU.fsproj" />
+  </ItemGroup>
+</Project>

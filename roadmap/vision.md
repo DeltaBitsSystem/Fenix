@@ -1,6 +1,6 @@
 # Fenix Product Vision
 
-> Status: living document. Last updated: 2026-10-17.
+> Status: living document. Last updated: 2026-10-30.
 
 Fenix is a native desktop toolkit and integrated environment for F#, built so that
 human developers and AI agents are equal first-class users of the same project,
@@ -90,21 +90,39 @@ Fenix integrates the standard .NET ecosystem instead of replacing it:
 | Packages | NuGet | a new package manager |
 | Build | MSBuild / `dotnet` | a new build system |
 | Compilation | FSharp.Compiler.Service | a new compiler |
-| Drawing | SkiaSharp | a new rasterizer |
+| Drawing | WebGPU (wgpu-native) with FreeType text; Skia is transitional | a new rasterizer |
 | Windows/input | SDL3 | a new window system |
 | Data | SQLite, PostgreSQL, SQL Server drivers | a new database |
 | Web | Giraffe, Falco, Saturn, ASP.NET Core | a new web server |
 | Testing | Expecto | a new test framework |
 | JSON | System.Text.Json (+ FSharp.SystemTextJson) | a new serializer |
 
-Fenix owns exactly five things: the GUI framework, the visual designer, the
-IDE, the AI layer, and the machine interface that unifies them.
+Fenix owns exactly six things: the GUI framework, the 2D/3D engine, the visual
+designer, the IDE, the AI layer, and the machine interface that unifies them.
+The engine is not a separate product with its own UI stack: it shares Fenix's
+GPU device, frame, text and tools.
+
+## Engine direction
+
+Fenix treats 2D and 3D as one rendering problem. UI, sprites, meshes and future
+scene tools draw into the same `GpuContext`, the same command encoder and the
+same submission. The engine lives in `engine/` and depends on Fenix rather than
+forking it: engine core owns the scene model and is GPU-free, the WebGPU
+renderer implements `ISceneRenderer`, and the editor is a Fenix application.
+Scenes are pure functions of time, which keeps simulation deterministic and
+makes every frame reproducible headlessly.
+
+The long-term ambition is high fidelity, high scale and strong tools at the same
+time, not a toy renderer. The implementation order stays simple-first: one
+obvious way to do each thing, with no ceiling that would block later fidelity,
+scale or tooling.
 
 ## Product surfaces
 
 | Surface | What it is | Primary users |
 |---|---|---|
-| Fenix Framework | Flexbox layout, Skia rendering, Elmish MVU runtime, DSL, controls | App developers |
+| Fenix Framework | Flexbox layout, WebGPU rendering, Elmish MVU runtime, DSL, controls | App developers |
+| Fenix Engine | Unified 2D/3D scene model, WebGPU renderer, assets and tools, editor built with Fenix | Game and app developers |
 | Fenix Designer | Visual composition producing versioned JSON + F# code | Humans and agents |
 | Fenix Studio | F# IDE: editor, projects, build/run, diagnostics | Humans |
 | Fenix AI | BYOK agent layer operating the same project through the same commands | Humans and agents |
@@ -124,7 +142,7 @@ IDE, the AI layer, and the machine interface that unifies them.
 
 | Stage | Meaning |
 |---|---|
-| Alpha (current) | Framework core works on Linux through SDL/Skia prototypes; designer and studio are prototypes |
+| Alpha (current) | Framework core works on Linux through SDL/WebGPU; a first 3D scene composes with the Fenix UI in one frame; designer and studio are prototypes |
 | Beta | Framework, designer, studio and agent layer usable end to end for real desktop apps; public packages |
 | 1.0 | Stable APIs, validated desktop platforms in CI, documented, packaged |
 | 2.0 | Additional platforms (macOS depth, mobile heads), ecosystem depth, accessibility |

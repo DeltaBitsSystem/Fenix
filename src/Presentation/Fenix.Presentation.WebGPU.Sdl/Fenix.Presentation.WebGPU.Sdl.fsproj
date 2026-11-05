@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="WebGpuSdlPresenter.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Fenix.Presentation\Fenix.Presentation.fsproj" />
+    <ProjectReference Include="..\..\Platform\Fenix.Platform.Sdl\Fenix.Platform.Sdl.fsproj" />
+    <ProjectReference Include="..\..\Gpu\Fenix.Gpu\Fenix.Gpu.fsproj" />
+    <ProjectReference Include="..\..\Rendering\Fenix.Render.WebGPU\Fenix.Render.WebGPU.fsproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Shaders.fs" />
+    <Compile Include="SceneRenderer.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Gpu\Fenix.Gpu\Fenix.Gpu.fsproj" />
+    <ProjectReference Include="..\Fenix.Engine.Core\Fenix.Engine.Core.fsproj" />
+  </ItemGroup>
+</Project>

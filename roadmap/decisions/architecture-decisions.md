@@ -380,3 +380,62 @@
 - Consequences: no RTL code in P7. `docs/i18n.md` states the limitation. A
   future ADR will define the logical-edge model and the shaping dependency;
   until then, new features must not pretend that `TextAlign.Right` is RTL.
+
+## ADR-0016 — WebGPU is the native rendering backend; FreeType owns text
+
+- Status: accepted; first slice implemented (2026-10-30).
+- Context: Fenix started with SkiaSharp as its only rasterizer. Skia owns its
+  own GPU context, cannot share a frame with an engine renderer, and hides the
+  pipeline state a 3D renderer needs. The product direction requires UI, 2D and
+  3D to draw into one device and one command submission, with deterministic
+  headless captures and first-party F#/WGSL code.
+- Decision: WebGPU (wgpu-native through `Silk.NET.WebGPU`) is the native
+  rendering backend. The stack is split into three layers:
+  1. `Fenix.Gpu`: instance, optional surface, adapter, device/queue, buffers,
+     textures, samplers, WGSL shader modules, bind groups, pipelines, surface
+     configuration, `ReadTexture`/`WriteTexture` with 256-byte row alignment.
+  2. `Fenix.Render.WebGPU`: the `ICanvas` implementation (SDF rounded
+     rectangles, gradients, shadows, scissor clips, 2D transforms) plus
+     FreeType glyph rasterization and a glyph atlas. Fonts are discovered
+     through fontconfig with explicit fallbacks.
+  3. `Fenix.Presentation.WebGPU.Sdl`: SDL3 surface extraction (Wayland, Xlib,
+     Win32), swapchain acquisition, resize/surface-loss handling, and a
+     presenter that records the scene and the UI into one encoder.
+  Skia remains as a reference and test backend during migration, not as a
+  runtime dependency of the new stack. It is removed once parity is reached.
+- Consequences: `Silk.NET.Core`, `Silk.NET.WebGPU` and
+  `Silk.NET.WebGPU.Native.Wgpu` are backend dependencies of `Fenix.Gpu` only;
+  no Silk or WebGPU handle crosses above that project. Text is FreeType, not
+  Skia. Shaders are WGSL written in F# source. `Render.run` does not change:
+  composition happens inside the presenter. Headless tests can create a
+  `GpuContext` without a surface, render to a texture and read it back.
+
+## ADR-0017 — The engine is a separate solution that composes through Fenix
+
+- Status: accepted; first slice implemented (2026-10-30).
+- Context: the next product milestone is a game engine with unified 2D/3D,
+  near-AAA fidelity, scale and tooling as long-term peers, and a UI editor
+  built with Fenix itself. Engine code must stay F#-only as well.
+- Decision: the engine lives in `engine/` in the same repository and builds on
+  Fenix instead of forking it:
+  1. `Fenix.Engine.Core` has no GPU dependency. It defines `Camera`,
+     `Transform`, `Mesh`, `Material`, `SceneObject`, `Scene`, built-in meshes
+     and `System.Numerics`-based math helpers. Gameplay, assets and tools grow
+     here without depending on WebGPU.
+  2. `Fenix.Engine.Render.WebGPU` implements `ISceneRenderer` with WGSL
+     pipelines for the sky, procedural grid and shaded meshes, depth testing,
+     a mesh cache and dynamic per-object uniforms.
+  3. `engine/samples/Sample.Scene3D` is the first milestone: an animated 3D
+     scene with a Fenix UI overlay, available as a window and as an offscreen
+     PNG capture.
+  A scene is a pure function `TimeSpan -> Scene`. The renderer owns only GPU
+  resources; simulation state never leaks into it. The presenter passes a
+  `SceneFrame` containing the shared encoder, offscreen target, size, timestamp
+  and elapsed time, so the scene and UI use one device and one submission.
+  The scene renders to an offscreen texture; `ICanvas.Clear` samples that
+  texture as the frame background, which keeps `Render.run` unchanged.
+- Consequences: deterministic scenes are reproducible frame by frame and can
+  be verified without a window. Later engine layers (ECS, animation, assets,
+  physics, editor) build above `Fenix.Engine.Core` without touching the
+  renderer. The engine solution and `Fenix.slnx` both build the samples, so
+  regressions surface in the normal build.
