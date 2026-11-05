@@ -7,7 +7,7 @@ open Fenix.Core
 open Fenix.Render
 open Fenix.Platform
 open Fenix.Platform.Sdl
-open Fenix.Presentation.Skia.Sdl
+open Fenix.Presentation.WebGPU.Sdl
 open Fenix.Layout
 open Fenix.Elmish
 open Fenix.Controls
@@ -185,7 +185,7 @@ let main _ =
         (application :> IApplicationHost)
             .CreateWindow("Fenix HTTP", { Width = 720f; Height = 620f })
 
-    use presenter = new SkiaSdlPresenter(host)
+    use presenter = new WebGpuSdlPresenter(host, None)
     let program = Program.mkProgram init (update host.Dispatcher) view
     Render.run host presenter (Color.rgb 15uy 23uy 42uy) theme mapInputToMsg view program
     (registry :> IDisposable).Dispose()

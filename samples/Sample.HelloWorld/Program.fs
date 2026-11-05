@@ -7,7 +7,7 @@ open Fenix.Dsl.Props
 open Fenix.Elmish
 open Fenix.Platform
 open Fenix.Platform.Sdl
-open Fenix.Presentation.Skia.Sdl
+open Fenix.Presentation.WebGPU.Sdl
 
 type Model = unit
 type Msg = NoOp
@@ -83,6 +83,6 @@ let main _ =
         (application :> IApplicationHost)
             .CreateWindow("Fenix HelloWorld", { Width = 800f; Height = 600f })
 
-    use presenter = new SkiaSdlPresenter(host)
+    use presenter = new WebGpuSdlPresenter(host, None)
     Render.run host presenter (Color.rgb 30uy 41uy 59uy) ExtendedTheme.Default mapInputToMsg view program
     0

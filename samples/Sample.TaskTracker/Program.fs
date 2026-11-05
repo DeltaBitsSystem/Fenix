@@ -4,7 +4,7 @@ open Fenix.Core
 open Fenix.Render
 open Fenix.Platform
 open Fenix.Platform.Sdl
-open Fenix.Presentation.Skia.Sdl
+open Fenix.Presentation.WebGPU.Sdl
 open Fenix.Layout
 open Fenix.Elmish
 open Fenix.Controls
@@ -324,6 +324,6 @@ let main _ =
         (application :> IApplicationHost)
             .CreateWindow("Fenix Task Tracker", { Width = 640f; Height = 780f })
 
-    use presenter = new SkiaSdlPresenter(host)
+    use presenter = new WebGpuSdlPresenter(host, None)
     Render.run host presenter (Color.rgb 15uy 23uy 42uy) theme mapInputToMsg view program
     0

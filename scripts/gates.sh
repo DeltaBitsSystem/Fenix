@@ -8,14 +8,16 @@ step() {
 }
 
 step "Format check (fantomas)"
-dotnet fantomas --check src/ tests/ samples/
+dotnet fantomas --check src/ tests/ samples/ engine/ benchmarks/
 
 step "Build (Fenix.slnx, Debug)"
 dotnet build Fenix.slnx -c Debug
 
-step "Silk grep gate"
-if grep -ri "silk" src/ tests/ samples/ --exclude-dir=bin --exclude-dir=obj; then
-  echo "Legacy Silk references found in the tree" >&2
+step "GPU backend boundary gate"
+silk_allow='^(src/Gpu/|src/Rendering/Fenix.Render.WebGPU/|src/Presentation/Fenix.Presentation.WebGPU.Sdl/|engine/src/Fenix.Engine.Render.WebGPU/|engine/samples/)'
+
+if grep -ri "silk" src/ tests/ samples/ engine/ --exclude-dir=bin --exclude-dir=obj | grep -vE "$silk_allow"; then
+  echo "Silk references outside the GPU backend projects" >&2
   exit 1
 fi
 
@@ -23,6 +25,14 @@ for project in Core Layout Dsl Elmish Controls Designer IDE Platform Ai; do
   step "Tests (Fenix.$project.Tests)"
   dotnet run --project "tests/Fenix.$project.Tests"
 done
+
+step "Tests (Fenix.Engine.Core.Tests)"
+dotnet run --project engine/tests/Fenix.Engine.Core.Tests
+
+if [[ "${FENIX_GPU_SMOKE:-0}" == "1" ]]; then
+  step "Smoke: WebGPU headless capture"
+  dotnet run --project engine/samples/Sample.Scene3D -- --capture /tmp/fenix-scene3d.png --time 0.5
+fi
 
 smoke() {
   local name=$1 project=$2

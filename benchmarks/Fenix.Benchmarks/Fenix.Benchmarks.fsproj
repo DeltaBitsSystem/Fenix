@@ -7,7 +7,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="FontBenchmarks.fs" />
     <Compile Include="LayoutBenchmarks.fs" />
     <Compile Include="PipelineBenchmarks.fs" />
     <Compile Include="BudgetReport.fs" />
@@ -25,7 +24,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
     <ProjectReference Include="..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
-    <ProjectReference Include="..\..\src\Rendering\Fenix.Render.Skia\Fenix.Render.Skia.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
   </ItemGroup>

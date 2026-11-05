@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup><Compile Include="SkiaSdlPresenter.fs" /></ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\Fenix.Presentation\Fenix.Presentation.fsproj" />
-    <ProjectReference Include="..\..\Platform\Fenix.Platform.Sdl\Fenix.Platform.Sdl.fsproj" />
-    <ProjectReference Include="..\..\Rendering\Fenix.Render.Skia\Fenix.Render.Skia.fsproj" />
-  </ItemGroup>
-</Project>

@@ -324,7 +324,7 @@ module CodeGenerator =
               "open Fenix.Dsl"
               "open Fenix.Platform"
               "open Fenix.Platform.Sdl"
-              "open Fenix.Presentation.Skia.Sdl"
+              "open Fenix.Presentation.WebGPU.Sdl"
               "open Fenix.Elmish"
               ""
               "let init () = MainFormView.initial, Cmd.none"
@@ -336,7 +336,7 @@ module CodeGenerator =
               "    let program = Program.mkProgram init update view"
               "    use application = new SdlApplicationHost()"
               "    let host = (application :> IApplicationHost).CreateWindow(\"Fenix App\", { Width = 800f; Height = 600f })"
-              "    use presenter = new SkiaSdlPresenter(host)"
+              "    use presenter = new WebGpuSdlPresenter(host, None)"
               "    Render.run host presenter (Color.rgb 30uy 30uy 30uy) ExtendedTheme.Default (fun _ -> None) view program"
               "    0"
               "" ]

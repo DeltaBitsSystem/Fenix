@@ -649,7 +649,7 @@ module IdeView =
                                 Color = processColor }
                     ) ]
               text
-                  "Skia raster (SDL3) | .NET 10"
+                  "WebGPU (SDL3) | .NET 10"
                   [ textStyle (
                         toTextStyle
                             { Theme.dark.Text.Secondary with

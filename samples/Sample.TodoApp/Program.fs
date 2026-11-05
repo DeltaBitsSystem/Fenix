@@ -4,7 +4,7 @@ open Fenix.Core
 open Fenix.Render
 open Fenix.Platform
 open Fenix.Platform.Sdl
-open Fenix.Presentation.Skia.Sdl
+open Fenix.Presentation.WebGPU.Sdl
 open Fenix.Layout
 open Fenix.Elmish
 open Fenix.Controls
@@ -244,6 +244,6 @@ let main _ =
         (application :> IApplicationHost)
             .CreateWindow("Fenix Todo App", { Width = 600f; Height = 600f })
 
-    use presenter = new SkiaSdlPresenter(host)
+    use presenter = new WebGpuSdlPresenter(host, None)
     Render.run host presenter surfaceColor ExtendedTheme.Default mapInputToMsg view program
     0

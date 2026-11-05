@@ -3,7 +3,7 @@ namespace Fenix.IDE
 open Fenix.Core
 open Fenix.Platform
 open Fenix.Platform.Sdl
-open Fenix.Presentation.Skia.Sdl
+open Fenix.Presentation.WebGPU.Sdl
 open Fenix.Elmish
 
 module Program =
@@ -17,7 +17,7 @@ module Program =
             (application :> IApplicationHost)
                 .CreateWindow("Fenix Studio IDE & GUI Designer", { Width = 1280f; Height = 800f })
 
-        use presenter = new SkiaSdlPresenter(host)
+        use presenter = new WebGpuSdlPresenter(host, None)
 
         IdeRuntime.setDispatcher host.Dispatcher
 

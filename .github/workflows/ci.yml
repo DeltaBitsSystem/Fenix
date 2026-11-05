@@ -57,16 +57,17 @@ jobs:
 
       - name: Format check
         if: runner.os == 'Linux'
-        run: dotnet fantomas --check src/ tests/ samples/
+        run: dotnet fantomas --check src/ tests/ samples/ engine/ benchmarks/
 
       - name: Build
         run: dotnet build Fenix.slnx -c Debug --no-restore
 
-      - name: Silk grep gate
+      - name: GPU backend boundary gate
         if: runner.os == 'Linux'
         run: |
-          if grep -ri "silk" src/ tests/ samples/ --exclude-dir=bin --exclude-dir=obj; then
-            echo "Legacy Silk references found in the tree" >&2
+          silk_allow='^(src/Gpu/|src/Rendering/Fenix.Render.WebGPU/|src/Presentation/Fenix.Presentation.WebGPU.Sdl/|engine/src/Fenix.Engine.Render.WebGPU/|engine/samples/)'
+          if grep -ri "silk" src/ tests/ samples/ engine/ --exclude-dir=bin --exclude-dir=obj | grep -vE "$silk_allow"; then
+            echo "Silk references outside the GPU backend projects" >&2
             exit 1
           fi
 
@@ -78,6 +79,16 @@ jobs:
             echo "==> Fenix.${project}.Tests"
             dotnet run --project "tests/Fenix.${project}.Tests" --no-build -c Debug
           done
+          echo "==> Fenix.Engine.Core.Tests"
+          dotnet run --project engine/tests/Fenix.Engine.Core.Tests --no-build -c Debug
+
+      - name: WebGPU headless smoke
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers
+          dotnet run --project engine/samples/Sample.Scene3D --no-build -c Debug -- --capture /tmp/scene3d.png --time 0.5
 
       - name: Cache SDL3 build
         if: runner.os == 'Linux'

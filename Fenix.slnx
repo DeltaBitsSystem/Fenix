@@ -32,8 +32,6 @@
     <Project Path="src/Platform/Fenix.Platform.Sdl/Fenix.Platform.Sdl.fsproj" />
     <Project Path="src/Presentation/Fenix.Presentation.WebGPU.Sdl/Fenix.Presentation.WebGPU.Sdl.fsproj" />
     <Project Path="src/Presentation/Fenix.Presentation/Fenix.Presentation.fsproj" />
-    <Project Path="src/Presentation/Fenix.Presentation.Skia.Sdl/Fenix.Presentation.Skia.Sdl.fsproj" />
-    <Project Path="src/Rendering/Fenix.Render.Skia/Fenix.Render.Skia.fsproj" />
     <Project Path="src/Rendering/Fenix.Render.WebGPU/Fenix.Render.WebGPU.fsproj" />
     <Project Path="src/Rendering/Fenix.Render/Fenix.Render.fsproj" />
     <Project Path="src/Gpu/Fenix.Gpu/Fenix.Gpu.fsproj" />

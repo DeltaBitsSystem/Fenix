@@ -17,10 +17,10 @@
   <ItemGroup>
     <ProjectReference Include="..\Fenix.Core\Fenix.Core.fsproj" />
     <ProjectReference Include="..\Rendering\Fenix.Render\Fenix.Render.fsproj" />
-    <ProjectReference Include="..\Rendering\Fenix.Render.Skia\Fenix.Render.Skia.fsproj" />
+    <ProjectReference Include="..\Rendering\Fenix.Render.WebGPU\Fenix.Render.WebGPU.fsproj" />
     <ProjectReference Include="..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
     <ProjectReference Include="..\Platform\Fenix.Platform.Sdl\Fenix.Platform.Sdl.fsproj" />
-    <ProjectReference Include="..\Presentation\Fenix.Presentation.Skia.Sdl\Fenix.Presentation.Skia.Sdl.fsproj" />
+    <ProjectReference Include="..\Presentation\Fenix.Presentation.WebGPU.Sdl\Fenix.Presentation.WebGPU.Sdl.fsproj" />
     <ProjectReference Include="..\Fenix.Layout\Fenix.Layout.fsproj" />
     <ProjectReference Include="..\Fenix.Dsl\Fenix.Dsl.fsproj" />
     <ProjectReference Include="..\Fenix.Controls\Fenix.Controls.fsproj" />

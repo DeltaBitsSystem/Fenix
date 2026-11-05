@@ -21,7 +21,7 @@ let main args =
 
         let _ =
             BenchmarkSwitcher
-                .FromAssembly(typeof<FontBenchmarks.FontBench>.Assembly)
+                .FromAssembly(typeof<LayoutBenchmarks.LayoutBench>.Assembly)
                 .RunAll(config, args)
 
         0
