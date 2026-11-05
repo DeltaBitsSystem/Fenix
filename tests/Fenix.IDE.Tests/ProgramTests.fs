@@ -79,11 +79,11 @@ let tests =
               executeButton.OnClick.Value()
 
               match dispatched with
-              | Some Compile -> ()
-              | _ -> failtest "The Execute menu item must dispatch Compile"
+              | Some BuildProject -> ()
+              | _ -> failtest "The Execute menu item must dispatch BuildProject"
 
-              let compiling, _ = Ide.update Compile initial
-              Expect.isTrue compiling.IsCompiling "The menu action must be handled"
+              let updated, _ = Ide.update BuildProject initial
+              Expect.equal updated.Process.Operation (Some BuildOperation) "The menu action must start a build"
           testCase "editing a document marks its project file dirty"
           <| fun () ->
               let initial = state ()
@@ -616,4 +616,109 @@ let tests =
                   let output = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult()
                   Expect.equal child.ExitCode 0 ("Generated code must actually compile:\n" + output)
               finally
-                  Directory.Delete(temporaryRoot, true) ]
+                  Directory.Delete(temporaryRoot, true)
+
+          testCase "process state moves through build run stop finish and failure"
+          <| fun () ->
+              let root = temporaryPath "fenix-process-state-"
+
+              let opened =
+                  match ProjectSystem.createProjectAt root (Some "ProcessApp") with
+                  | Ok value -> value
+                  | Result.Error message -> failtest message
+
+              try
+                  let initial = state ()
+
+                  let rooted =
+                      { initial with
+                          Project =
+                              { initial.Project with
+                                  RootPath = opened.Snapshot.RootPath
+                                  ProjectFilePath = Some opened.Snapshot.ProjectFilePath } }
+
+                  let building, commands = Ide.update BuildProject rooted
+                  Expect.equal building.Process.Status ProcessBuilding "Build enters the building state"
+                  Expect.equal building.Process.Operation (Some BuildOperation) "Build records its operation"
+                  Expect.hasLength commands 1 "Build starts one process"
+                  Expect.equal building.BottomPanelTab OutputTab "Output is revealed"
+
+                  let busy, busyCommands = Ide.update RunProject building
+                  Expect.isEmpty busyCommands "A run cannot start while building"
+                  Expect.equal busy.Process.Status ProcessBuilding "The active process is preserved"
+
+                  let stopping, stopCommands = Ide.update StopProject building
+                  Expect.equal stopping.Process.Status ProcessStopping "Stop enters the stopping state"
+                  Expect.hasLength stopCommands 1 "Stop cancels the active process"
+
+                  let output, _ =
+                      Ide.update
+                          (ProcessOutputReceived(building.Process.RunId, "12:00:00", StandardOutput, "hello"))
+                          building
+
+                  let line = output.OutputMessages |> List.last
+                  Expect.stringContains line.Text "stdout | hello" "Output keeps its stream marker"
+                  Expect.equal output.BottomPanelTab OutputTab "Streaming reveals the output panel"
+
+                  let stale, _ =
+                      Ide.update
+                          (ProcessOutputReceived(building.Process.RunId - 1, "12:00:00", StandardOutput, "stale"))
+                          building
+
+                  Expect.isEmpty stale.OutputMessages "Stale output is ignored"
+
+                  let finished, _ =
+                      Ide.update (ProcessCompleted(building.Process.RunId, "12:00:01", 2, false, None)) building
+
+                  Expect.equal finished.Process.Status (ProcessFinished 2) "The exit code is recorded"
+                  Expect.stringContains finished.StatusMessage "2" "The status bar reports the exit code"
+
+                  let failed, _ =
+                      Ide.update (ProcessCompleted(building.Process.RunId, "12:00:01", -1, false, Some "boom")) building
+
+                  Expect.equal failed.Process.Status (ProcessFailed "boom") "Start failures are reported"
+                  Expect.stringContains failed.StatusMessage "boom" "The failure is visible"
+
+                  let stopped, _ =
+                      Ide.update (ProcessCompleted(building.Process.RunId, "12:00:01", 137, true, None)) building
+
+                  Expect.equal stopped.Process.Status ProcessStopped "Cancellation is reported as stopped"
+
+                  let running, runCommands = Ide.update RunProject finished
+                  Expect.equal running.Process.Status ProcessRunning "Run enters the running state"
+                  Expect.hasLength runCommands 1 "Run starts one process"
+
+                  let rebuilt, _ = Ide.update BuildProject finished
+                  Expect.equal rebuilt.Process.Status ProcessBuilding "A finished process can be rebuilt"
+                  Expect.isTrue (ProcessState.isActive rebuilt.Process) "A running process disables commands"
+              finally
+                  Directory.Delete(root, true)
+
+          testCase "opening another project cancels and resets an active process"
+          <| fun () ->
+              let root = temporaryPath "fenix-process-switch-"
+
+              let opened =
+                  match ProjectSystem.createProjectAt root (Some "SwitchApp") with
+                  | Ok value -> value
+                  | Result.Error message -> failtest message
+
+              try
+                  let initial = state ()
+
+                  let running =
+                      { initial with
+                          Process =
+                              { RunId = 7
+                                Status = ProcessRunning
+                                Operation = Some RunOperation
+                                ProjectFile = Some opened.Snapshot.ProjectFilePath
+                                ProjectDirectory = Some opened.Snapshot.RootPath } }
+
+                  let next, commands = Ide.update (ProjectDialogCompleted(Ok opened)) running
+
+                  Expect.equal next.Process.Status ProcessIdle "A project switch resets the process state"
+                  Expect.equal next.Process.RunId 8 "Stale process completions cannot reach the new project"
+                  Expect.isTrue (not commands.IsEmpty) "The switch still loads the new project"
+              finally
+                  Directory.Delete(root, true) ]

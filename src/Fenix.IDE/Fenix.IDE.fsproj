@@ -5,6 +5,7 @@
   <ItemGroup>
     <Compile Include="ProjectSystem.fs" />
     <Compile Include="DesignCli.fs" />
+    <Compile Include="ProcessRunner.fs" />
     <Compile Include="Commands.fs" />
     <Compile Include="FSharpCompiler.fs" />
     <Compile Include="ErrorList.fs" />

@@ -6,6 +6,7 @@
     <Compile Include="ProgramTests.fs" />
     <Compile Include="CommandTests.fs" />
     <Compile Include="ProjectSystemTests.fs" />
+    <Compile Include="ProcessRunnerTests.fs" />
     <Compile Include="Tests.fs" />
   </ItemGroup>
   <ItemGroup>

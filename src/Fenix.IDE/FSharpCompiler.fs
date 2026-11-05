@@ -1,8 +1,7 @@
 namespace Fenix.IDE
 
 open System
-open System.Diagnostics
-open System.IO
+open System.Threading
 open Fenix.Core
 
 type ErrorSeverity =
@@ -26,6 +25,18 @@ type CompileResult =
       OutputAssembly: string option }
 
 module FSharpCompiler =
+    let private outputText (result: ProcessResult) =
+        result.Output |> List.map (fun line -> line.Text) |> String.concat "\n"
+
+    let private diagnostic severity message =
+        { FileName = ""
+          Line = 0
+          Column = 0
+          EndLine = 0
+          EndColumn = 0
+          Severity = severity
+          Message = message }
+
     let private parseOutputLine (line: string) : CompileError option =
         if line.Contains("error FS") || line.Contains("warning FS") then
             let severity =
@@ -33,120 +44,63 @@ module FSharpCompiler =
                 elif line.Contains("warning FS") then SeverityWarning
                 else SeverityInfo
 
-            Some
-                { FileName = ""
-                  Line = 0
-                  Column = 0
-                  EndLine = 0
-                  EndColumn = 0
-                  Severity = severity
-                  Message = line.Trim() }
+            Some(diagnostic severity (line.Trim()))
         else
             None
 
     let checkProject (project: FenixProject) : Async<CompileResult> =
         async {
-            try
-                let projectDir = project.RootPath
-                let fsprojPath = Directory.GetFiles(projectDir, "*.fsproj") |> Array.tryHead
-
-                match fsprojPath with
-                | None ->
-                    return
-                        { Success = false
-                          Errors =
-                            [ { FileName = ""
-                                Line = 0
-                                Column = 0
-                                EndLine = 0
-                                EndColumn = 0
-                                Severity = SeverityError
-                                Message = "No .fsproj file found" } ]
-                          Warnings = []
-                          OutputAssembly = None }
-                | Some fsproj ->
-                    let psi =
-                        ProcessStartInfo(
-                            FileName = "dotnet",
-                            Arguments = sprintf "build \"%s\" --no-restore" fsproj,
-                            WorkingDirectory = projectDir,
-                            RedirectStandardOutput = true,
-                            RedirectStandardError = true,
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        )
-
-                    let proc = Process.Start(psi)
-                    let stdout = proc.StandardOutput.ReadToEnd()
-                    let stderr = proc.StandardError.ReadToEnd()
-                    proc.WaitForExit()
-                    let errors = ResizeArray()
-                    let warnings = ResizeArray()
-
-                    for line in (stdout + "\n" + stderr).Split([| '\n' |]) do
-                        match parseOutputLine line with
-                        | Some e when e.Severity = SeverityError -> errors.Add(e)
-                        | Some e when e.Severity = SeverityWarning -> warnings.Add(e)
-                        | Some _ -> ()
-                        | None -> ()
-
-                    return
-                        { Success = proc.ExitCode = 0
-                          Errors = errors |> Seq.toList
-                          Warnings = warnings |> Seq.toList
-                          OutputAssembly = None }
-            with ex ->
+            match ProcessRunner.resolveProject project.RootPath with
+            | Error message ->
                 return
                     { Success = false
-                      Errors =
-                        [ { FileName = ""
-                            Line = 0
-                            Column = 0
-                            EndLine = 0
-                            EndColumn = 0
-                            Severity = SeverityError
-                            Message = ex.Message } ]
+                      Errors = [ diagnostic SeverityError message ]
                       Warnings = []
+                      OutputAssembly = None }
+            | Ok projectFile ->
+                let request = ProcessRunner.request BuildOperation projectFile
+                let result = ProcessRunner.run ignore CancellationToken.None request
+                let errors = ResizeArray()
+                let warnings = ResizeArray()
+
+                for line in result.Output do
+                    match parseOutputLine line.Text with
+                    | Some error when error.Severity = SeverityError -> errors.Add error
+                    | Some warning when warning.Severity = SeverityWarning -> warnings.Add warning
+                    | _ -> ()
+
+                let failure =
+                    result.Error
+                    |> Option.map (fun message -> [ diagnostic SeverityError message ])
+                    |> Option.defaultValue (List.ofSeq errors)
+
+                return
+                    { Success = result.ExitCode = 0 && result.Error.IsNone
+                      Errors = failure
+                      Warnings = List.ofSeq warnings
                       OutputAssembly = None }
         }
 
     let compileAndRun (project: FenixProject) : Async<Result<string, string>> =
         async {
-            let! result = checkProject project
+            let! check = checkProject project
 
-            if result.Success then
-                try
-                    let fsprojPath = Directory.GetFiles(project.RootPath, "*.fsproj") |> Array.tryHead
+            if not check.Success then
+                let errors =
+                    check.Errors |> List.map (fun error -> error.Message) |> String.concat "\n"
 
-                    match fsprojPath with
-                    | None -> return Result.Error "No .fsproj found"
-                    | Some fsproj ->
-                        let psi =
-                            ProcessStartInfo(
-                                FileName = "dotnet",
-                                Arguments = sprintf "run --project \"%s\"" fsproj,
-                                WorkingDirectory = project.RootPath,
-                                RedirectStandardOutput = true,
-                                RedirectStandardError = true,
-                                UseShellExecute = false,
-                                CreateNoWindow = true
-                            )
-
-                        let proc = Process.Start(psi)
-                        let stdout = proc.StandardOutput.ReadToEnd()
-                        let stderr = proc.StandardError.ReadToEnd()
-                        proc.WaitForExit(10000) |> ignore
-
-                        if proc.HasExited then
-                            return Ok(stdout + stderr)
-                        else
-                            proc.Kill() |> ignore
-                            return Result.Error "Process timed out"
-                with ex ->
-                    return Result.Error ex.Message
+                return Result.Error errors
             else
-                let errorSummary =
-                    result.Errors |> List.map (fun e -> e.Message) |> String.concat "\n"
+                match ProcessRunner.resolveProject project.RootPath with
+                | Error message -> return Result.Error message
+                | Ok projectFile ->
+                    let request = ProcessRunner.request RunOperation projectFile
+                    let result = ProcessRunner.run ignore CancellationToken.None request
+                    let text = outputText result
 
-                return Result.Error errorSummary
+                    return
+                        match result.Error with
+                        | Some message -> Result.Error message
+                        | None when result.ExitCode = 0 -> Ok text
+                        | None -> Result.Error text
         }

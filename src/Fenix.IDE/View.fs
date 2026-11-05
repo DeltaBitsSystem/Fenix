@@ -50,7 +50,7 @@ module IdeView =
                     paddingVertical 2f
                     paddingHorizontal 8f
                     textStyle (toTextStyle Theme.dark.Text.Secondary)
-                    onClick (fun () -> dispatch Compile) ] ]
+                    onClick (fun () -> dispatch BuildProject) ] ]
 
     let private fileMenu (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         if not state.FileMenuOpen then
@@ -133,6 +133,9 @@ module IdeView =
                       if available then
                           dispatch message) ]
 
+        let processActive = ProcessState.isActive state.Process
+        let canStop = ProcessState.canStop state.Process
+
         hstack
             [ background { Color = Theme.toolbar }
               border
@@ -209,21 +212,54 @@ module IdeView =
                     textStyle (
                         toTextStyle
                             { Theme.dark.Text.Secondary with
-                                Size = 11f }
+                                Size = 11f
+                                Color = if processActive then Theme.textMuted else Theme.textDim }
                     )
-                    onClick (fun () -> dispatch Compile) ]
+                    onClick (fun () ->
+                        if not processActive then
+                            dispatch BuildProject) ]
               button
                   "Run"
                   [ height 24f
                     paddingHorizontal 6f
-                    background { Color = Theme.accentGreen }
+                    background
+                        { Color =
+                            if processActive then
+                                Theme.surfaceBorder
+                            else
+                                Theme.accentGreen }
                     textStyle (
                         toTextStyle
                             { Theme.dark.Text.OnAccent with
                                 Size = 11f
-                                Bold = true }
+                                Bold = true
+                                Color =
+                                    if processActive then
+                                        Theme.textMuted
+                                    else
+                                        Theme.dark.Text.OnAccent.Color }
                     )
-                    onClick (fun () -> dispatch RunProject) ]
+                    onClick (fun () ->
+                        if not processActive then
+                            dispatch RunProject) ]
+              button
+                  "Stop"
+                  [ height 24f
+                    paddingHorizontal 6f
+                    background { Color = if canStop then Theme.dangerRed else Theme.surfaceBorder }
+                    textStyle (
+                        toTextStyle
+                            { Theme.dark.Text.Primary with
+                                Size = 11f
+                                Color =
+                                    if canStop then
+                                        Theme.dark.Text.OnAccent.Color
+                                    else
+                                        Theme.textMuted }
+                    )
+                    onClick (fun () ->
+                        if canStop then
+                            dispatch StopProject) ]
               button
                   "Save"
                   [ height 24f
@@ -352,27 +388,7 @@ module IdeView =
         let content =
             match state.BottomPanelTab with
             | OutputTab ->
-                let msgs = state.OutputMessages |> List.rev |> List.truncate 50
-
-                vstack
-                    [ gap 2f; padding 4f; grow 1f; overflow Overflow.Scroll ]
-                    [ for msg in msgs do
-                          let color =
-                              match msg.Kind with
-                              | Info -> Theme.textMuted
-                              | Warning -> Theme.dark.Warning
-                              | Error -> Theme.dangerRed
-                              | Build -> Theme.accentGreen
-                              | Debug -> Theme.accentBlue
-
-                          text
-                              (sprintf "[%s] %s" msg.Timestamp msg.Text)
-                              [ textStyle
-                                    { FontFamily = "Consolas, monospace"
-                                      Size = 12f
-                                      Color = color
-                                      Bold = false
-                                      Italic = false } ] ]
+                OutputPanel.create Theme.dark state.OutputMessages [ grow 1f ] (fun () -> dispatch ClearOutput)
             | ErrorsTab ->
                 let errs = state.ErrorListState.Errors |> List.truncate 50
 
@@ -593,6 +609,17 @@ module IdeView =
                   [ grow 1f ] ]
 
     let private statusBar (state: IdeState) : Element =
+        let processColor =
+            match state.Process.Status with
+            | ProcessBuilding
+            | ProcessRunning
+            | ProcessFinished 0 -> Theme.accentGreen
+            | ProcessStopping -> Theme.dark.Warning
+            | ProcessFinished _
+            | ProcessFailed _ -> Theme.dangerRed
+            | ProcessIdle
+            | ProcessStopped -> Theme.textMuted
+
         hstack
             [ background { Color = Theme.statusBar }
               border
@@ -612,6 +639,14 @@ module IdeView =
                                 Size = 12f
                                 Color = Theme.accentGreen
                                 Bold = true }
+                    ) ]
+              text
+                  (ProcessState.statusText state.Process)
+                  [ textStyle (
+                        toTextStyle
+                            { Theme.dark.Text.Secondary with
+                                Size = 11f
+                                Color = processColor }
                     ) ]
               text
                   "Skia raster (SDL3) | .NET 10"

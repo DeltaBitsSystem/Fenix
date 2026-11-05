@@ -1,5 +1,6 @@
 namespace Fenix.IDE
 
+open System.IO
 open Fenix.Core
 open Fenix.Controls
 open Fenix.Controls.Editor
@@ -15,6 +16,74 @@ type BottomPanelTab =
     | OutputTab
     | ErrorsTab
     | SearchTab
+
+type ProcessStatus =
+    | ProcessIdle
+    | ProcessBuilding
+    | ProcessRunning
+    | ProcessStopping
+    | ProcessFinished of exitCode: int
+    | ProcessStopped
+    | ProcessFailed of error: string
+
+type ProcessState =
+    { RunId: int
+      Status: ProcessStatus
+      Operation: ProcessOperation option
+      ProjectFile: string option
+      ProjectDirectory: string option }
+
+module ProcessState =
+    let initial =
+        { RunId = 0
+          Status = ProcessIdle
+          Operation = None
+          ProjectFile = None
+          ProjectDirectory = None }
+
+    let isActive state =
+        match state.Status with
+        | ProcessBuilding
+        | ProcessRunning
+        | ProcessStopping -> true
+        | ProcessIdle
+        | ProcessFinished _
+        | ProcessStopped
+        | ProcessFailed _ -> false
+
+    let canStop state =
+        match state.Status with
+        | ProcessBuilding
+        | ProcessRunning -> true
+        | ProcessIdle
+        | ProcessStopping
+        | ProcessFinished _
+        | ProcessStopped
+        | ProcessFailed _ -> false
+
+    let projectFile (project: FenixProject) : Result<string, string> =
+        match project.ProjectFilePath with
+        | Some path when File.Exists path -> Ok path
+        | _ ->
+            try
+                match Directory.GetFiles(project.RootPath, "*.fsproj") |> Array.sort with
+                | [| projectFile |] -> Ok projectFile
+                | [||] -> Result.Error "El proyecto no tiene un archivo .fsproj; guardalo antes de compilar."
+                | _ -> Result.Error "Hay varios archivos .fsproj; guarda el proyecto para fijar uno."
+            with ex ->
+                Result.Error ex.Message
+
+    let statusText state =
+        match state.Status with
+        | ProcessIdle -> "Proceso inactivo"
+        | ProcessBuilding -> "Compilando..."
+        | ProcessRunning -> "Ejecutando..."
+        | ProcessStopping -> "Deteniendo..."
+        | ProcessFinished 0 -> "Finalizado (codigo 0)"
+        | ProcessFinished exitCode -> sprintf "Fallo con codigo %d" exitCode
+        | ProcessStopped -> "Proceso detenido"
+        | ProcessFailed error -> "Error: " + error
+
 
 type ProjectDialogMode =
     | CreateProject
@@ -56,7 +125,7 @@ type IdeState =
       WarningCount: int
       CursorLine: int
       CursorCol: int
-      IsCompiling: bool
+      Process: ProcessState
       DesignDocumentPath: string
       FileMenuOpen: bool
       RecentProjects: string list
@@ -81,9 +150,12 @@ type IdeMsg =
     | CloseFile of fileId: string
     | EditorChanged of fileId: string * CodeEditorState
     | EditorKeyDown of key: Fenix.Platform.Key * modifiers: Fenix.Platform.KeyModifiers
-    | Compile
-    | CompilationDone of CompileResult
     | RunProject
+    | StopProject
+    | BuildProject
+    | ProcessOutputReceived of runId: int * timestamp: string * stream: ProcessStream * text: string
+    | ProcessCompleted of runId: int * timestamp: string * exitCode: int * cancelled: bool * error: string option
+    | ClearOutput
     | SaveProject
     | WorkspaceSaved of savedDocuments: Map<string, string> * savedDesign: DesignerNode * result: Result<unit, string>
     | SaveCompleted of fileId: string * savedText: string * result: Result<unit, string>
@@ -138,6 +210,15 @@ module internal IdeModel =
     let generatedDocumentPath = "MainFormView.Generated.fs"
     let designerDocumentPath = "MainForm.fenix.json"
     let documentPath = "MainForm.fs"
+    let maxOutputMessages = 1000
+
+    let appendOutput message messages =
+        let next = messages @ [ message ]
+
+        if next.Length > maxOutputMessages then
+            next |> List.skip (next.Length - maxOutputMessages)
+        else
+            next
 
     let setGeneratedCode code state =
         let documents =
@@ -315,7 +396,7 @@ module internal IdeModel =
           WarningCount = 0
           CursorLine = 1
           CursorCol = 1
-          IsCompiling = false
+          Process = ProcessState.initial
           DesignDocumentPath = designerDocumentPath
           FileMenuOpen = false
           RecentProjects = []

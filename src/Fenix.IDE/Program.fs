@@ -19,6 +19,8 @@ module Program =
 
         use presenter = new SkiaSdlPresenter(host)
 
+        IdeRuntime.setDispatcher host.Dispatcher
+
         let mapInput evt =
             match evt with
             | Fenix.Platform.Key keyEvent when keyEvent.Modifiers.Ctrl && keyEvent.Key = KeyO ->
@@ -36,6 +38,7 @@ module Program =
             | _ -> None
 
         Render.run host presenter Theme.canvas Theme.dark mapInput IdeView.view program
+        IdeRuntime.cancelRun () |> ignore
         0
 
     [<EntryPoint>]

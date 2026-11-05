@@ -4,6 +4,7 @@ open System
 open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
+open System.Threading
 open Expecto
 open Fenix.Designer
 open Fenix.IDE
@@ -57,6 +58,20 @@ let private runCli args =
     let exitCode = Commands.CommandCli.run args stdout stderr
     exitCode, stdout.ToString(), stderr.ToString()
 
+let private sdkAvailable =
+    lazy
+        (try
+            let request =
+                { FileName = "dotnet"
+                  Arguments = [ "--version" ]
+                  WorkingDirectory = Directory.GetCurrentDirectory()
+                  MaxRetainedLines = 10 }
+
+            let result = ProcessRunner.run ignore CancellationToken.None request
+            result.Error.IsNone && result.ExitCode = 0
+         with _ ->
+             false)
+
 let private expectedIds =
     [ "project.create"
       "project.open"
@@ -67,7 +82,10 @@ let private expectedIds =
       "design.inspect"
       "design.apply"
       "design.export"
-      "search" ]
+      "search"
+      "build"
+      "run"
+      "stop" ]
 
 let tests =
     testList
@@ -80,7 +98,9 @@ let tests =
 
               for command in Commands.Registry.all do
                   Expect.isFalse (String.IsNullOrWhiteSpace command.Summary) (sprintf "%s needs a summary" command.Id)
-                  Expect.isFalse command.Parameters.IsEmpty (sprintf "%s needs parameter metadata" command.Id)
+
+                  if command.Id <> "stop" then
+                      Expect.isFalse command.Parameters.IsEmpty (sprintf "%s needs parameter metadata" command.Id)
 
                   Expect.isTrue
                       (Commands.Registry.tryFind command.Id |> Option.isSome)
@@ -88,10 +108,11 @@ let tests =
           testCase "every command rejects missing required parameters"
           <| fun () ->
               for command in Commands.Registry.all do
-                  Expect.equal
-                      (errorCode command.Id "{}")
-                      "invalid_parameters"
-                      (sprintf "%s must reject an empty parameter object" command.Id)
+                  if command.Parameters |> List.exists (fun parameter -> parameter.Required) then
+                      Expect.equal
+                          (errorCode command.Id "{}")
+                          "invalid_parameters"
+                          (sprintf "%s must reject an empty parameter object" command.Id)
           testCase "command errors distinguish malformed JSON unknown commands and bad parameters"
           <| fun () ->
               Expect.equal (errorCode "missing.command" "{}") "unknown_command" "Unknown ids must fail cleanly"
@@ -327,6 +348,73 @@ let tests =
                       "The editor and the command use one matcher"
               finally
                   Directory.Delete(root, true)
+          testCase "build run and stop commands operate on a project with JSON results"
+          <| fun () ->
+              if not sdkAvailable.Value then
+                  Expecto.Tests.skiptest "The dotnet SDK is not available in this environment."
+
+              let root = temporaryRoot "fenix-command-process-"
+
+              try
+                  let projectPath = Path.Combine(root, "CliProcess")
+
+                  let opened =
+                      match ProjectSystem.createProjectAt projectPath (Some "CliProcess") with
+                      | Ok value -> value
+                      | Result.Error message -> failtest message
+
+                  let input = payload [ "project", stringNode opened.Snapshot.RootPath ]
+                  let build = execute "build" input
+
+                  Expect.equal (build.GetProperty("exitCode").GetInt32()) 0 "Build reports the process exit code"
+                  Expect.isTrue (build.GetProperty("success").GetBoolean()) "A successful build is reported"
+                  Expect.equal (build.GetProperty("command").GetString()) "build" "The result names the operation"
+                  Expect.isTrue (build.GetProperty("output").GetArrayLength() > 0) "Build output is returned"
+
+                  Expect.isFalse
+                      (String.IsNullOrWhiteSpace(build.GetProperty("summary").GetString()))
+                      "A summary is returned"
+
+                  let outputLines =
+                      build.GetProperty("output").EnumerateArray()
+                      |> Seq.map (fun item -> item.GetProperty("stream").GetString())
+                      |> Seq.toList
+
+                  Expect.isTrue
+                      (outputLines
+                       |> List.forall (fun stream -> stream = "stdout" || stream = "stderr"))
+                      "Every line is marked"
+
+                  Expect.isTrue
+                      (File.Exists(Path.Combine(projectPath, "bin", "Debug", "net10.0", "CliProcess.dll")))
+                      "Build produces the assembly"
+
+                  let run = execute "run" input
+                  Expect.equal (run.GetProperty("exitCode").GetInt32()) 0 "Run reports the process exit code"
+                  Expect.equal (run.GetProperty("command").GetString()) "run" "The result names the operation"
+
+                  let runText =
+                      run.GetProperty("output").EnumerateArray()
+                      |> Seq.map (fun item -> item.GetProperty("text").GetString())
+                      |> String.concat "\n"
+
+                  Expect.stringContains runText "Hello from Fenix" "Program output is returned"
+
+                  let stop = execute "stop" "{}"
+
+                  Expect.isFalse
+                      (stop.GetProperty("stopped").GetBoolean())
+                      "No process is active after a command returns"
+
+                  Expect.equal (stop.GetProperty("state").GetString()) "idle" "Stop reports the idle state"
+
+                  Expect.equal
+                      (errorCode "build" """{"project":""}""")
+                      "invalid_parameters"
+                      "Empty project paths are rejected"
+              finally
+                  Directory.Delete(root, true)
+
           testCase "command CLI lists ids with summaries"
           <| fun () ->
               let exitCode, stdout, stderr = runCli [| "commands" |]

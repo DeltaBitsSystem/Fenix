@@ -62,6 +62,81 @@ module Ide =
               ProjectSystem.Workspace.save state.Project.RootPath (IdeModel.workspaceState state)
               |> ignore ]
 
+    let private startProcess (operation: ProcessOperation) (runId: int) (projectFile: string) : Cmd<IdeMsg> =
+        [ fun dispatch ->
+              let token = IdeRuntime.beginRun ()
+              let request = ProcessRunner.request operation projectFile
+
+              let timestamp () =
+                  System.DateTime.Now.ToString("HH:mm:ss")
+
+              let post (line: ProcessOutputLine) =
+                  let stamp = timestamp ()
+
+                  IdeRuntime.post (fun () -> dispatch (ProcessOutputReceived(runId, stamp, line.Stream, line.Text)))
+
+              System.Threading.Tasks.Task.Run(
+                  System.Action(fun () ->
+                      post
+                          { Stream = StandardOutput
+                            Text = sprintf "$ dotnet %s" (String.concat " " request.Arguments) }
+
+                      let result =
+                          try
+                              ProcessRunner.run post token request
+                          with ex ->
+                              { ExitCode = -1
+                                Cancelled = token.IsCancellationRequested
+                                Output = []
+                                DroppedLines = 0
+                                Error = Some ex.Message }
+
+                      IdeRuntime.completeRun token
+
+                      let stamp = timestamp ()
+
+                      IdeRuntime.post (fun () ->
+                          dispatch (ProcessCompleted(runId, stamp, result.ExitCode, result.Cancelled, result.Error))))
+              )
+              |> ignore ]
+
+    let private beginProcess (operation: ProcessOperation) (state: IdeState) : IdeState * Cmd<IdeMsg> =
+        if ProcessState.isActive state.Process then
+            { state with
+                StatusMessage = "Hay un proceso en ejecucion; detenlo antes de continuar." },
+            Cmd.none
+        else
+            match ProcessState.projectFile state.Project with
+            | Result.Error message ->
+                { state with
+                    Process =
+                        { state.Process with
+                            Status = ProcessFailed message
+                            Operation = Some operation }
+                    StatusMessage = message },
+                Cmd.none
+            | Result.Ok projectFile ->
+                let runId = state.Process.RunId + 1
+                let directory = System.IO.Path.GetDirectoryName projectFile
+
+                let status, message =
+                    match operation with
+                    | BuildOperation ->
+                        ProcessBuilding, sprintf "Compilando %s..." (System.IO.Path.GetFileName projectFile)
+                    | RunOperation ->
+                        ProcessRunning, sprintf "Ejecutando %s..." (System.IO.Path.GetFileName projectFile)
+
+                { state with
+                    Process =
+                        { RunId = runId
+                          Status = status
+                          Operation = Some operation
+                          ProjectFile = Some projectFile
+                          ProjectDirectory = Some directory }
+                    BottomPanelTab = OutputTab
+                    StatusMessage = message },
+                startProcess operation runId projectFile
+
     let private mergeProjectSnapshot (snapshot: ProjectSnapshot) (files: ProjectFile list) =
         let existing = files |> List.map (fun file -> file.RelativePath, file) |> Map.ofList
 
@@ -294,6 +369,14 @@ module Ide =
                 let project, activeFile =
                     IdeModel.projectFromSnapshot opened.Snapshot opened.Workspace
 
+                let wasActive = ProcessState.isActive state.Process
+
+                let cancelProcess: Cmd<IdeMsg> =
+                    if wasActive then
+                        [ fun _ -> IdeRuntime.cancelRun () |> ignore ]
+                    else
+                        Cmd.none
+
                 let designDocumentPath =
                     opened.Snapshot.DesignDocument
                     |> Option.defaultValue IdeModel.designerDocumentPath
@@ -346,13 +429,16 @@ module Ide =
                         ProjectDialog = None
                         PendingClose = None
                         FilePrompt = None
+                        Process =
+                            { ProcessState.initial with
+                                RunId = state.Process.RunId + 1 }
                         RecentProjects =
                             project.RootPath :: state.RecentProjects
                             |> List.distinct
                             |> List.truncate ProjectSystem.maxRecentProjects
                         StatusMessage = sprintf "Proyecto '%s' abierto." project.Name }
 
-                next, loadTabs @ persistWorkspace next
+                next, loadTabs @ persistWorkspace next @ cancelProcess
 
         | OpenProjectPath path ->
             { state with
@@ -728,52 +814,89 @@ module Ide =
                                     CursorCol = newState.Cursor.Column + 1 },
                                 Cmd.none
 
-        | Compile ->
+        | BuildProject -> beginProcess BuildOperation state
+
+        | RunProject -> beginProcess RunOperation state
+
+        | StopProject ->
+            if ProcessState.canStop state.Process then
+                { state with
+                    Process =
+                        { state.Process with
+                            Status = ProcessStopping }
+                    StatusMessage = "Deteniendo proceso..." },
+                [ fun _ -> IdeRuntime.cancelRun () |> ignore ]
+            else
+                state, Cmd.none
+
+        | ProcessOutputReceived(runId, timestamp, stream, text) when runId = state.Process.RunId ->
+            let kind =
+                match stream, state.Process.Operation with
+                | StandardError, _ -> Error
+                | StandardOutput, Some RunOperation -> Debug
+                | StandardOutput, _ -> Build
+
+            let message =
+                { Timestamp = timestamp
+                  Kind = kind
+                  Text = sprintf "%s | %s" (ProcessRunner.streamName stream) text }
+
             { state with
-                IsCompiling = true
-                StatusMessage = "Compilando..." },
+                BottomPanelTab = OutputTab
+                OutputMessages = IdeModel.appendOutput message state.OutputMessages },
             Cmd.none
 
-        | CompilationDone result ->
-            let errors = result.Errors @ result.Warnings
-            let errCount = result.Errors |> List.length
-            let warnCount = result.Warnings |> List.length
-            let outputKind = if result.Success then Build else Error
+        | ProcessOutputReceived _ -> state, Cmd.none
 
-            let outputText =
-                if result.Success then
-                    "Compilacion exitosa"
-                else
-                    sprintf "%d errores, %d advertencias" errCount warnCount
+        | ProcessCompleted(runId, timestamp, exitCode, cancelled, error) when runId = state.Process.RunId ->
+            let kind =
+                match state.Process.Operation with
+                | Some RunOperation -> Debug
+                | None
+                | Some BuildOperation -> Build
+
+            let nextProcess, outputKind, outputText, statusMessage =
+                match error with
+                | Some message ->
+                    { state.Process with
+                        Status = ProcessFailed message },
+                    Error,
+                    sprintf "error | %s" message,
+                    "Error: " + message
+                | None when cancelled ->
+                    { state.Process with
+                        Status = ProcessStopped },
+                    Warning,
+                    "stop | proceso cancelado",
+                    "Proceso detenido."
+                | None when exitCode = 0 ->
+                    { state.Process with
+                        Status = ProcessFinished 0 },
+                    kind,
+                    "exit | codigo 0",
+                    "Finalizado (codigo 0)."
+                | None ->
+                    { state.Process with
+                        Status = ProcessFinished exitCode },
+                    Error,
+                    sprintf "exit | codigo %d" exitCode,
+                    sprintf "Fallo con codigo %d." exitCode
+
+            let message =
+                { Timestamp = timestamp
+                  Kind = outputKind
+                  Text = outputText }
 
             { state with
-                IsCompiling = false
-                ErrorCount = errCount
-                WarningCount = warnCount
-                ErrorListState =
-                    { state.ErrorListState with
-                        Errors = errors }
-                OutputMessages =
-                    state.OutputMessages
-                    @ [ { Timestamp = System.DateTime.Now.ToString("HH:mm:ss")
-                          Kind = outputKind
-                          Text = outputText } ]
-                StatusMessage =
-                    if result.Success then
-                        "Compilacion exitosa"
-                    else
-                        sprintf "Compilacion fallida: %d errores" errCount },
+                Process = nextProcess
+                BottomPanelTab = OutputTab
+                OutputMessages = IdeModel.appendOutput message state.OutputMessages
+                StatusMessage = statusMessage },
             Cmd.none
 
-        | RunProject ->
-            { state with
-                StatusMessage = "Ejecutando proyecto..."
-                OutputMessages =
-                    state.OutputMessages
-                    @ [ { Timestamp = System.DateTime.Now.ToString("HH:mm:ss")
-                          Kind = Debug
-                          Text = "Ejecutando proyecto Fenix..." } ] },
-            Cmd.none
+        | ProcessCompleted _ -> state, Cmd.none
+
+        | ClearOutput -> { state with OutputMessages = [] }, Cmd.none
 
         | SaveProject when state.DesignerLoadError.IsSome ->
             { state with

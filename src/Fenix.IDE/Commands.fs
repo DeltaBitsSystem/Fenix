@@ -4,6 +4,7 @@ open System
 open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
+open System.Threading
 open Fenix.Controls.Editor
 open Fenix.Designer
 
@@ -163,6 +164,8 @@ module Commands =
         let private recordRecent projectRoot =
             ProjectSystem.Recent.add (ProjectSystem.Recent.defaultPath ()) ProjectSystem.maxRecentProjects projectRoot
             |> ignore
+
+            IdeRuntime.setActiveProject (Some projectRoot)
 
         let createProject (path: string) (name: string option) =
             ProjectSystem.createProjectAt path name
@@ -473,6 +476,108 @@ module Commands =
                           "matches", jsonArray items ]
                 ))
 
+    let private processOperationName operation =
+        match operation with
+        | BuildOperation -> "build"
+        | RunOperation -> "run"
+
+    let private processTarget (input: JsonElement) =
+        let path =
+            match tryProperty "project" input with
+            | Some value -> value.GetString()
+            | None ->
+                IdeRuntime.activeProject ()
+                |> Option.defaultValue (Directory.GetCurrentDirectory())
+
+        ProcessRunner.resolveProject path
+
+    let private processResultJson operation projectFile (result: ProcessResult) =
+        let output =
+            result.Output
+            |> List.map (fun line ->
+                jsonObject
+                    [ "stream", jsonString (ProcessRunner.streamName line.Stream)
+                      "text", jsonString line.Text ])
+
+        let summaryLines =
+            result.Output
+            |> List.map (fun line -> line.Text)
+            |> List.filter (String.IsNullOrWhiteSpace >> not)
+            |> List.rev
+            |> List.truncate 12
+            |> List.rev
+
+        let summary =
+            match result.Error with
+            | Some message -> message
+            | None when result.Cancelled -> "Proceso cancelado."
+            | None when result.ExitCode = 0 -> sprintf "%s completado." (processOperationName operation)
+            | None -> summaryLines |> String.concat Environment.NewLine
+
+        jsonObject
+            [ "command", jsonString (processOperationName operation)
+              "project", jsonString (Path.GetFullPath projectFile)
+              "root", jsonString (Path.GetDirectoryName(Path.GetFullPath projectFile))
+              "exitCode", jsonInt result.ExitCode
+              "success", jsonBool (result.ExitCode = 0 && result.Error.IsNone && not result.Cancelled)
+              "cancelled", jsonBool result.Cancelled
+              "truncatedLines", jsonInt result.DroppedLines
+              "summary", jsonString summary
+              "output", jsonArray output ]
+
+    let private runProcess (operation: ProcessOperation) (input: JsonElement) =
+        processTarget input
+        |> Result.bind (fun projectFile ->
+            let token = IdeRuntime.beginRun ()
+
+            try
+                let result =
+                    ProcessRunner.run ignore token (ProcessRunner.request operation projectFile)
+
+                Ok(processResultJson operation projectFile result)
+            finally
+                IdeRuntime.completeRun token)
+
+    let private validateProjectParameter (input: JsonElement) =
+        match tryProperty "project" input with
+        | Some value when String.IsNullOrWhiteSpace(value.GetString()) ->
+            Error "El parametro 'project' no puede estar vacio."
+        | _ -> Ok()
+
+    let private buildCommand =
+        command
+            "build"
+            "Compila el proyecto activo con dotnet build y devuelve el codigo de salida y la salida."
+            [ parameter
+                  "project"
+                  TextParameter
+                  false
+                  "Directorio del proyecto o archivo .fsproj; por defecto el proyecto activo." ]
+            validateProjectParameter
+            (fun input -> runProcess BuildOperation input)
+
+    let private runCommand =
+        command
+            "run"
+            "Ejecuta el proyecto activo con dotnet run y devuelve el codigo de salida y la salida."
+            [ parameter
+                  "project"
+                  TextParameter
+                  false
+                  "Directorio del proyecto o archivo .fsproj; por defecto el proyecto activo." ]
+            validateProjectParameter
+            (fun input -> runProcess RunOperation input)
+
+    let private stopCommand =
+        command "stop" "Detiene el proceso de compilacion o ejecucion activo." [] (fun _ -> Ok()) (fun _ ->
+            let stopped = IdeRuntime.cancelRun ()
+
+            Ok(
+                jsonObject
+                    [ "stopped", jsonBool stopped
+                      "state", jsonString (if stopped then "stopping" else "idle") ]
+            ))
+
     let private commands =
         [ projectCreate
           projectOpen
@@ -483,7 +588,10 @@ module Commands =
           designInspect
           designApply
           designExport
-          search ]
+          search
+          buildCommand
+          runCommand
+          stopCommand ]
 
     module Registry =
         let all = commands
