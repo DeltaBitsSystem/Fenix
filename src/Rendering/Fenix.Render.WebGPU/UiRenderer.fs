@@ -760,11 +760,7 @@ type WebGpuUiRenderer
                             BlendFactor.One
                             BlendFactor.OneMinusSrcAlpha
                     | Screen ->
-                        blendState
-                            BlendFactor.One
-                            BlendFactor.OneMinusSrc
-                            BlendFactor.One
-                            BlendFactor.OneMinusSrcAlpha
+                        blendState BlendFactor.One BlendFactor.OneMinusSrc BlendFactor.One BlendFactor.OneMinusSrcAlpha
 
             let pipeline =
                 createPipeline
