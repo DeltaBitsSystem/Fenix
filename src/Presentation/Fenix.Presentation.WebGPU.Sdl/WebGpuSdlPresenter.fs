@@ -30,6 +30,18 @@ module internal SdlWindowProperties =
     [<Literal>]
     let X11Window = "SDL.window.x11.window"
 
+    [<Literal>]
+    let Win32Hwnd = "SDL.window.win32.hwnd"
+
+    [<Literal>]
+    let Win32Instance = "SDL.window.win32.instance"
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern nativeint SDL_Metal_CreateView(nativeint window)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern nativeint SDL_Metal_GetLayer(nativeint view)
+
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern uint32 SDL_GetWindowProperties(nativeint window)
 
@@ -73,20 +85,37 @@ module internal SdlWindowProperties =
             else
                 None
 
+        let win32 () =
+            let hwnd = SDL_GetPointerProperty(properties, Win32Hwnd, 0n)
+            let instance = SDL_GetPointerProperty(properties, Win32Instance, 0n)
+
+            if hwnd <> 0n then Some(Win32(hwnd, instance)) else None
+
+        let metal () =
+            let view = SDL_Metal_CreateView window
+            let layer = if view = 0n then 0n else SDL_Metal_GetLayer view
+
+            if layer <> 0n then Some(Metal layer) else None
+
+        let missing driver what =
+            invalidOp $"SDL reported the {driver} video driver but did not expose {what}."
+
         match videoDriver () with
         | "wayland" ->
             wayland ()
-            |> Option.defaultWith (fun () ->
-                invalidOp "SDL reported the Wayland video driver but did not expose a Wayland display and surface.")
+            |> Option.defaultWith (fun () -> missing "Wayland" "a Wayland display and surface")
         | "x11" ->
             xlib ()
+            |> Option.defaultWith (fun () -> missing "X11" "an X11 display and window")
+        | "windows"
+        | "win32" -> win32 () |> Option.defaultWith (fun () -> missing "Windows" "an HWND")
+        | "cocoa" ->
+            metal ()
             |> Option.defaultWith (fun () ->
-                invalidOp "SDL reported the X11 video driver but did not expose an X11 display and window.")
+                missing "Cocoa" "a Metal layer; the window must be created with SDL_WINDOW_METAL")
         | driver ->
-            wayland ()
-            |> Option.orElseWith xlib
-            |> Option.defaultWith (fun () ->
-                invalidOp $"The SDL video driver '{driver}' cannot provide a WebGPU surface.")
+            invalidOp
+                $"The SDL video driver '{driver}' cannot provide a WebGPU surface; supported drivers are wayland, x11, windows and cocoa."
 
 /// Fenix presenter that renders the engine scene and the Fenix UI with WebGPU into an
 /// SDL window. Both share one GpuDevice, one frame encoder and one submission.

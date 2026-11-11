@@ -18,6 +18,7 @@ type SurfaceSource =
     | Wayland of display: nativeint * surface: nativeint
     | Xlib of display: nativeint * window: uint64
     | Win32 of hwnd: nativeint * hinstance: nativeint
+    | Metal of layer: nativeint
 
 type GpuValidationError = { Kind: string; Message: string }
 
@@ -854,6 +855,11 @@ type GpuDevice
                 chainValue.Hwnd <- NativePtr.toVoidPtr (NativePtr.ofNativeInt<byte> hwnd)
                 chainValue.Hinstance <- NativePtr.toVoidPtr (NativePtr.ofNativeInt<byte> hinstance)
                 descriptor.NextInChain <- chain chainValue (sizeof<SurfaceDescriptorFromWindowsHWND>)
+            | Metal layer ->
+                let mutable chainValue = SurfaceDescriptorFromMetalLayer()
+                chainValue.Chain.SType <- SType.SurfaceDescriptorFromMetalLayer
+                chainValue.Layer <- NativePtr.toVoidPtr (NativePtr.ofNativeInt<byte> layer)
+                descriptor.NextInChain <- chain chainValue (sizeof<SurfaceDescriptorFromMetalLayer>)
 
             let surface = api.InstanceCreateSurface(instance, &descriptor)
             Native.checkPointer "window surface" surface

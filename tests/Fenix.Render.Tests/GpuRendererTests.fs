@@ -211,6 +211,35 @@ let tests =
                       baseline
                       $"resize cycles return to baseline (baseline={baseline}, actual={gpu.ResourceCount})")
 
+          testCase "Two targets on one device survive ten resize and recreate cycles" (fun _ ->
+              match tryGpu () with
+              | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
+              | Some gpu ->
+                  use gpu = gpu
+                  let baseline = gpu.ResourceCount
+
+                  for index in 0..9 do
+                      let size = 16 + index * 8
+                      use rendererA = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                      use rendererB = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+
+                      let first =
+                          renderFrame gpu rendererA size size (fun canvas -> canvas.Clear(Color.rgb 255uy 0uy 0uy))
+
+                      let second =
+                          renderFrame gpu rendererB (size + 8) (size + 8) (fun canvas ->
+                              canvas.Clear(Color.rgb 0uy 255uy 0uy))
+
+                      expectPixel first (size / 2) (size / 2) (255uy, 0uy, 0uy, 255uy) 1
+                      expectPixel second ((size + 8) / 2) ((size + 8) / 2) (0uy, 255uy, 0uy, 255uy) 1
+
+                  Expect.isEmpty (gpu.TakeValidationErrors()) "no validation errors across cycles"
+
+                  Expect.equal
+                      gpu.ResourceCount
+                      baseline
+                      $"recreate cycles return to baseline (baseline={baseline}, actual={gpu.ResourceCount})")
+
           testCase "A text-heavy scene keeps instance upload bytes bounded" (fun _ ->
               match tryGpu () with
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
@@ -634,6 +663,34 @@ let tests =
                           canvas.PopLayer())
 
                   expectPixel multiply 16 16 (0uy, 255uy, 0uy, 255uy) 4)
+
+          testCase "Screen blend mode inverts and multiplies the complements" (fun _ ->
+              match tryGpu () with
+              | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
+              | Some gpu ->
+                  use gpu = gpu
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+
+                  let screen =
+                      renderFrame gpu renderer 32 32 (fun canvas ->
+                          canvas.Clear(Color.rgb 128uy 128uy 0uy)
+
+                          canvas.PushLayer
+                              { LayerOptions.Default with
+                                  BlendMode = Screen }
+
+                          canvas.DrawRect(
+                              { X = 0f
+                                Y = 0f
+                                Width = 32f
+                                Height = 32f },
+                              Some { Color = Color.rgb 128uy 0uy 128uy },
+                              None
+                          )
+
+                          canvas.PopLayer())
+
+                  expectPixel screen 16 16 (192uy, 128uy, 128uy, 255uy) 4)
 
           testCase "Layer blur and backdrop blur stay within the transient budget" (fun _ ->
               match tryGpu () with
