@@ -46,6 +46,7 @@ struct Instance {
     @location(1) uv: vec4<f32>,
     @location(2) color: vec4<f32>,
     @location(3) params: vec4<f32>,
+    @location(4) extra: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -54,7 +55,9 @@ struct VertexOutput {
     @location(1) halfSize: vec2<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) color: vec4<f32>,
-    @location(4) params: vec4<f32>,
+    @location(4) @interpolate(flat) params: vec4<f32>,
+    @location(5) @interpolate(flat) rawUv: vec4<f32>,
+    @location(6) @interpolate(flat) extra: vec4<f32>,
 };
 
 @vertex
@@ -84,6 +87,8 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32, instance: Instance) -> Verte
     output.uv = mix(instance.uv.xy, instance.uv.zw, corner);
     output.color = instance.color;
     output.params = instance.params;
+    output.rawUv = instance.uv;
+    output.extra = instance.extra;
     return output;
 }
 
@@ -96,6 +101,42 @@ fn srgbToLinear(c: vec3<f32>) -> vec3<f32> {
     let low = c / 12.92;
     let high = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
     return select(low, high, c > vec3<f32>(0.04045));
+}
+
+fn erfApprox(x: vec2<f32>) -> vec2<f32> {
+    let s = sign(x);
+    let a = abs(x);
+    var t = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    t = t * t;
+    return s - s / (t * t);
+}
+
+fn gaussian(x: f32, sigma: f32) -> f32 {
+    return exp(-(x * x) / (2.0 * sigma * sigma)) / (2.5066282746 * sigma);
+}
+
+fn shadowRow(x: f32, y: f32, sigma: f32, corner: f32, halfSize: vec2<f32>) -> f32 {
+    let delta = min(halfSize.y - corner - abs(y), 0.0);
+    let curved = halfSize.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
+    let integral = 0.5 + 0.5 * erfApprox((vec2<f32>(x) + vec2<f32>(-curved, curved)) * (0.70710678 / sigma));
+    return integral.y - integral.x;
+}
+
+fn roundedBoxShadow(halfSize: vec2<f32>, point: vec2<f32>, sigma: f32, corner: f32) -> f32 {
+    let low = point.y - halfSize.y;
+    let high = point.y + halfSize.y;
+    let start = clamp(-3.0 * sigma, low, high);
+    let finish = clamp(3.0 * sigma, low, high);
+    let step = (finish - start) / 6.0;
+    var y = start + step * 0.5;
+    var value = 0.0;
+
+    for (var i = 0; i < 6; i = i + 1) {
+        value = value + shadowRow(point.x, point.y - y, sigma, corner, halfSize) * gaussian(y, sigma) * step;
+        y = y + step;
+    }
+
+    return value;
 }
 
 @fragment
@@ -121,11 +162,28 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             coverage = 1.0 - smoothstep(-aa, aa, distance);
         }
     } else if (kind == 3) {
-        let soft = max(input.params.w, aa);
-        coverage = 1.0 - smoothstep(-soft, soft, distance);
+        let shadowHalf = input.rawUv.xy;
+        let sigma = input.params.w;
+
+        if (sigma < 0.3) {
+            coverage = 1.0 - smoothstep(-aa, aa, sdRoundBox(input.local, shadowHalf, input.params.y));
+        } else {
+            coverage = roundedBoxShadow(shadowHalf, input.local, sigma, input.params.y);
+        }
     } else if (kind == 5) {
         let strokeDistance = abs(distance) - input.params.z * 0.5;
         coverage = 1.0 - smoothstep(-aa, aa, strokeDistance);
+    } else if (kind >= 8) {
+        let unit = input.local / input.halfSize * 0.5 + vec2<f32>(0.5);
+        let t = dot(unit, input.rawUv.xy) + input.rawUv.z;
+        let start = input.rawUv.w;
+        let finish = input.params.w;
+        let lowOpen = kind == 9 || kind == 11;
+        let highOpen = kind == 10 || kind == 11;
+        let inside = (lowOpen || t >= start) && (highOpen || t < finish);
+        let span = max(finish - start, 0.000001);
+        color = mix(input.color, input.extra, clamp((t - start) / span, 0.0, 1.0));
+        coverage = select(0.0, 1.0 - smoothstep(-aa, aa, distance), inside);
     } else if (kind != 7) {
         coverage = 1.0 - smoothstep(-aa, aa, distance);
     }
@@ -229,7 +287,7 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let value = textureSampleLevel(sourceTexture, sourceSampler, input.uv, 0.0);
-    return vec4<f32>(value.rgb, value.a * params.opacity);
+    return value * params.opacity;
 }
 """
 
@@ -364,10 +422,10 @@ type private PhysicalMetrics =
 type WebGpuUiRenderer
     (device: GpuDevice, targetFormat: TextureFormat, ?missingGlyphPolicy: MissingGlyphPolicy, ?imageCacheBytes: int64) =
     [<Literal>]
-    let InstanceFloats = 16
+    let InstanceFloats = 20
 
     [<Literal>]
-    let InstanceStride = 64UL
+    let InstanceStride = 80UL
 
     [<Literal>]
     let PathVertexFloats = 6
@@ -567,7 +625,13 @@ type WebGpuUiRenderer
                        parameters.Format <- VertexFormat.Float32x4
                        parameters.Offset <- 48UL
                        parameters.ShaderLocation <- 3u
-                       parameters |]
+                       parameters
+
+                       let mutable extra = VertexAttribute()
+                       extra.Format <- VertexFormat.Float32x4
+                       extra.Offset <- 64UL
+                       extra.ShaderLocation <- 4u
+                       extra |]
                 else
                     [| let mutable position = VertexAttribute()
                        position.Format <- VertexFormat.Float32x2
@@ -646,6 +710,9 @@ type WebGpuUiRenderer
     let normalBlend =
         blendState BlendFactor.SrcAlpha BlendFactor.OneMinusSrcAlpha BlendFactor.One BlendFactor.OneMinusSrcAlpha
 
+    let premultipliedBlend =
+        blendState BlendFactor.One BlendFactor.OneMinusSrcAlpha BlendFactor.One BlendFactor.OneMinusSrcAlpha
+
     let replaceBlend =
         blendState BlendFactor.One BlendFactor.Zero BlendFactor.One BlendFactor.Zero
 
@@ -684,11 +751,16 @@ type WebGpuUiRenderer
                     replaceBlend
                 else
                     match mode with
-                    | Normal -> normalBlend
-                    | Additive -> blendState BlendFactor.SrcAlpha BlendFactor.One BlendFactor.One BlendFactor.One
-                    | Multiply -> blendState BlendFactor.Dst BlendFactor.Zero BlendFactor.DstAlpha BlendFactor.Zero
+                    | Normal -> premultipliedBlend
+                    | Additive -> blendState BlendFactor.One BlendFactor.One BlendFactor.One BlendFactor.One
+                    | Multiply ->
+                        blendState
+                            BlendFactor.Dst
+                            BlendFactor.OneMinusSrcAlpha
+                            BlendFactor.One
+                            BlendFactor.OneMinusSrcAlpha
                     | Screen ->
-                        blendState BlendFactor.OneMinusDst BlendFactor.One BlendFactor.One BlendFactor.OneMinusSrcAlpha
+                        blendState BlendFactor.One BlendFactor.OneMinusSrc BlendFactor.One BlendFactor.OneMinusSrcAlpha
 
             let pipeline =
                 createPipeline
@@ -957,7 +1029,7 @@ type WebGpuUiRenderer
                 activeQuad <- Some(instances.Count / InstanceFloats, scissor, group)
                 true
 
-    let addInstance
+    let addInstanceExtra
         (matrix: Matrix3x2)
         (rect: Rect)
         (u0: float32)
@@ -969,6 +1041,7 @@ type WebGpuUiRenderer
         (radius: float32)
         (strokeWidth: float32)
         (blur: float32)
+        (extra: Vector4)
         (group: GpuBindGroup)
         =
         if rect.Width > 0f && rect.Height > 0f then
@@ -996,6 +1069,26 @@ type WebGpuUiRenderer
                     instances.Add(radius * transformScale)
                     instances.Add(strokeWidth * transformScale)
                     instances.Add blur
+                    instances.Add extra.X
+                    instances.Add extra.Y
+                    instances.Add extra.Z
+                    instances.Add extra.W
+
+    let addInstance
+        (matrix: Matrix3x2)
+        (rect: Rect)
+        (u0: float32)
+        (v0: float32)
+        (u1: float32)
+        (v1: float32)
+        (color: Vector4)
+        (kind: float32)
+        (radius: float32)
+        (strokeWidth: float32)
+        (blur: float32)
+        (group: GpuBindGroup)
+        =
+        addInstanceExtra matrix rect u0 v0 u1 v1 color kind radius strokeWidth blur Vector4.Zero group
 
     let addQuad
         (rect: Rect)
@@ -1017,83 +1110,66 @@ type WebGpuUiRenderer
 
         let start, finish =
             match gradient.Direction with
-            | GradientDirection.ToTop -> Vector2(midX, rect.Y), Vector2(midX, rect.Bottom)
-            | GradientDirection.ToBottom -> Vector2(midX, rect.Bottom), Vector2(midX, rect.Y)
-            | GradientDirection.ToLeft -> Vector2(rect.X, midY), Vector2(rect.Right, midY)
-            | GradientDirection.ToRight -> Vector2(rect.Right, midY), Vector2(rect.X, midY)
-            | GradientDirection.ToTopLeft -> Vector2(rect.X, rect.Y), Vector2(rect.Right, rect.Bottom)
-            | GradientDirection.ToTopRight -> Vector2(rect.Right, rect.Y), Vector2(rect.X, rect.Bottom)
-            | GradientDirection.ToBottomLeft -> Vector2(rect.X, rect.Bottom), Vector2(rect.Right, rect.Y)
-            | GradientDirection.ToBottomRight -> Vector2(rect.Right, rect.Bottom), Vector2(rect.X, rect.Y)
+            | GradientDirection.ToTop -> Vector2(midX, rect.Bottom), Vector2(midX, rect.Y)
+            | GradientDirection.ToBottom -> Vector2(midX, rect.Y), Vector2(midX, rect.Bottom)
+            | GradientDirection.ToLeft -> Vector2(rect.Right, midY), Vector2(rect.X, midY)
+            | GradientDirection.ToRight -> Vector2(rect.X, midY), Vector2(rect.Right, midY)
+            | GradientDirection.ToTopLeft -> Vector2(rect.Right, rect.Bottom), Vector2(rect.X, rect.Y)
+            | GradientDirection.ToTopRight -> Vector2(rect.X, rect.Bottom), Vector2(rect.Right, rect.Y)
+            | GradientDirection.ToBottomLeft -> Vector2(rect.Right, rect.Y), Vector2(rect.X, rect.Bottom)
+            | GradientDirection.ToBottomRight -> Vector2(rect.X, rect.Y), Vector2(rect.Right, rect.Bottom)
             | GradientDirection.Angle degrees ->
                 let radians = float degrees * Math.PI / 180.0
                 let dx = float32 (cos radians)
                 let dy = float32 (sin radians)
-                let halfW = rect.Width / 2f
-                let halfH = rect.Height / 2f
-                Vector2(midX - dx * halfW, midY - dy * halfH), Vector2(midX + dx * halfW, midY + dy * halfH)
+                let reach = abs dx * rect.Width / 2f + abs dy * rect.Height / 2f
+                Vector2(midX - dx * reach, midY - dy * reach), Vector2(midX + dx * reach, midY + dy * reach)
 
         let stops = gradient.Stops |> Array.sortBy (fun stop -> stop.Offset)
+        let direction = finish - start
+        let lengthSquared = Vector2.Dot(direction, direction)
 
-        let colorAt (point: Vector2) =
-            let direction = finish - start
-            let lengthSquared = direction.LengthSquared()
+        let spans =
+            Array.init (max 0 (stops.Length - 1)) id
+            |> Array.filter (fun index -> stops[index + 1].Offset - stops[index].Offset > 1e-6f)
 
-            let t =
-                if lengthSquared <= 1e-8f then
+        if stops.Length = 0 then
+            ()
+        elif spans.Length = 0 || lengthSquared <= 1e-8f then
+            addQuad rect 0f 0f 0f 0f (colorToVector stops[stops.Length - 1].Color) 0f radius 0f 0f
+        else
+            let gx = rect.Width * direction.X / lengthSquared
+            let gy = rect.Height * direction.Y / lengthSquared
+            let offset = Vector2.Dot(Vector2(rect.X, rect.Y) - start, direction) / lengthSquared
+
+            spans
+            |> Array.iteri (fun position index ->
+                let left = stops[index]
+                let right = stops[index + 1]
+                let openLow = position = 0
+                let openHigh = position = spans.Length - 1
+
+                let kind =
+                    match openLow, openHigh with
+                    | false, false -> 8f
+                    | true, false -> 9f
+                    | false, true -> 10f
+                    | true, true -> 11f
+
+                addInstanceExtra
+                    state.Transform
+                    rect
+                    gx
+                    gy
+                    offset
+                    left.Offset
+                    (colorToVector left.Color)
+                    kind
+                    radius
                     0f
-                else
-                    max 0f (min 1f (Vector2.Dot(point - start, direction) / lengthSquared))
-
-            if stops.Length = 0 then
-                Vector4.Zero
-            elif t <= stops[0].Offset then
-                colorToVector stops[0].Color
-            elif t >= stops[stops.Length - 1].Offset then
-                colorToVector stops[stops.Length - 1].Color
-            else
-                let mutable result = colorToVector stops[stops.Length - 1].Color
-                let mutable index = 0
-                let mutable found = false
-
-                while index < stops.Length - 1 && not found do
-                    let left = stops[index]
-                    let right = stops[index + 1]
-
-                    if t >= left.Offset && t <= right.Offset then
-                        let span = right.Offset - left.Offset
-                        let localT = if span <= 0f then 0f else (t - left.Offset) / span
-                        result <- Vector4.Lerp(colorToVector left.Color, colorToVector right.Color, localT)
-                        found <- true
-
-                    index <- index + 1
-
-                result
-
-        let cells = 8
-        let cellWidth = rect.Width / float32 cells
-        let cellHeight = rect.Height / float32 cells
-
-        for row in 0 .. cells - 1 do
-            for column in 0 .. cells - 1 do
-                let x0 = rect.X + float32 column * cellWidth
-                let y0 = rect.Y + float32 row * cellHeight
-                let color = colorAt (Vector2(x0 + cellWidth / 2f, y0 + cellHeight / 2f))
-
-                addQuad
-                    { X = x0
-                      Y = y0
-                      Width = cellWidth
-                      Height = cellHeight }
-                    0f
-                    0f
-                    0f
-                    0f
-                    color
-                    7f
-                    0f
-                    0f
-                    0f
+                    right.Offset
+                    (colorToVector right.Color)
+                    defaultQuadGroup)
 
     let appendPathTriangles (positions: (float32 * float32)[]) (color: Vector4) =
         if positions.Length > 0 then
@@ -1141,25 +1217,35 @@ type WebGpuUiRenderer
                   Width = rect.Width + shadow.Spread * 2f
                   Height = rect.Height + shadow.Spread * 2f }
 
-            let padding = max 0.5f (shadow.Blur * 1.5f)
+            if shadowRect.Width > 0f && shadowRect.Height > 0f then
+                let blur = max 0f shadow.Blur
+                let padding = max 0.5f (blur * 1.5f)
 
-            let paddedRect =
-                { X = shadowRect.X - padding
-                  Y = shadowRect.Y - padding
-                  Width = shadowRect.Width + padding * 2f
-                  Height = shadowRect.Height + padding * 2f }
+                let paddedRect =
+                    { X = shadowRect.X - padding
+                      Y = shadowRect.Y - padding
+                      Width = shadowRect.Width + padding * 2f
+                      Height = shadowRect.Height + padding * 2f }
 
-            addQuad
-                paddedRect
-                0f
-                0f
-                0f
-                0f
-                (colorToVector shadow.Color)
-                3f
-                (clampRadius shadowRect radius)
-                0f
-                (max 0f shadow.Blur)
+                let m = state.Transform
+                let determinant = abs (m.M11 * m.M22 - m.M12 * m.M21)
+                let transformScale = if determinant <= 1e-6f then 1f else sqrt determinant
+                let corner = clampRadius shadowRect (radius + max shadow.Spread 0f)
+
+                addInstanceExtra
+                    state.Transform
+                    paddedRect
+                    (shadowRect.Width * 0.5f * transformScale)
+                    (shadowRect.Height * 0.5f * transformScale)
+                    0f
+                    0f
+                    (colorToVector shadow.Color)
+                    3f
+                    corner
+                    0f
+                    (blur * 0.5f * transformScale)
+                    Vector4.Zero
+                    defaultQuadGroup
 
     let trimTransientPool () =
         let mutable total = transientPool.Values |> Seq.sumBy (fun pool -> pool.Count)
@@ -2289,20 +2375,23 @@ type WebGpuUiRenderer
                         let targetAspect = destRect.Width / destRect.Height
 
                         if options.Fit = Contain || options.Fit = ScaleDown then
-                            if sourceAspect > targetAspect then
-                                let height = destRect.Width / sourceAspect
+                            let containScale =
+                                min (destRect.Width / source.Width) (destRect.Height / source.Height)
 
-                                targetRect <-
-                                    { destRect with
-                                        Y = destRect.Y + (destRect.Height - height) / 2f
-                                        Height = height }
-                            else
-                                let width = destRect.Height * sourceAspect
+                            let fitScale =
+                                if options.Fit = ScaleDown then
+                                    min 1f containScale
+                                else
+                                    containScale
 
-                                targetRect <-
-                                    { destRect with
-                                        X = destRect.X + (destRect.Width - width) / 2f
-                                        Width = width }
+                            let fittedWidth = source.Width * fitScale
+                            let fittedHeight = source.Height * fitScale
+
+                            targetRect <-
+                                { X = destRect.X + (destRect.Width - fittedWidth) / 2f
+                                  Y = destRect.Y + (destRect.Height - fittedHeight) / 2f
+                                  Width = fittedWidth
+                                  Height = fittedHeight }
                         elif sourceAspect > targetAspect then
                             let height = source.Width / targetAspect
 

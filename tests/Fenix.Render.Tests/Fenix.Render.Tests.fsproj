@@ -4,6 +4,7 @@
     <Compile Include="RenderTests.fs" />
     <Compile Include="Golden.fs" />
     <Compile Include="GpuRendererTests.fs" />
+    <Compile Include="RendererDefectTests.fs" />
     <Compile Include="GoldenTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
