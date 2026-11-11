@@ -30,8 +30,8 @@ step "Tests (Fenix.Engine.Core.Tests)"
 dotnet run --project engine/tests/Fenix.Engine.Core.Tests
 
 if [[ "${FENIX_GPU_SMOKE:-0}" == "1" ]]; then
-  step "Tests: WebGPU renderer (GPU required)"
-  dotnet run --project tests/Fenix.Render.Tests
+  step "Tests: WebGPU renderer and goldens (GPU required)"
+  FENIX_GPU_REQUIRED=1 dotnet run --project tests/Fenix.Render.Tests
   step "Smoke: WebGPU headless capture"
   dotnet run --project engine/samples/Sample.Scene3D -- --capture /tmp/fenix-scene3d.png --time 0.5
 fi

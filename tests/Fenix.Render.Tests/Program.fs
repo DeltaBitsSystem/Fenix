@@ -7,4 +7,9 @@ let main argv =
     runTestsWithCLIArgs
         []
         argv
-        (testList "Fenix.Render.Tests" [ UnitTests.tests; RenderTests.tests; GpuRendererTests.tests ])
+        (testList
+            "Fenix.Render.Tests"
+            [ UnitTests.tests
+              RenderTests.tests
+              GpuRendererTests.tests
+              GoldenTests.tests ])
