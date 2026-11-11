@@ -18,9 +18,11 @@ reinventing it (vision pillar 5).
 - [ ] Desktop-plus-web sample: a Fenix app talking to a local F# web server
       (Falco or Giraffe), documented.
 - [ ] JSON, logging and HTTP conventions documented with working examples.
-- [ ] Dependency policy documented: how a third-party library enters the stack.
-- [ ] Community baseline: issue templates, security policy, contribution guide
-      updated.
+- [x] Dependency policy documented: how a third-party library enters the stack.
+      (2026-11-11: `docs/dependency-policy.md`, with `docs/ecosystem.md` as the curated table.)
+- [x] Community baseline: issue templates, security policy, contribution guide
+      updated. (2026-11-11: CONTRIBUTING, SECURITY, issue forms and the PR template
+      refreshed; the repository has no remote, so the Security tab and advisory links are unverified.)
 
 ## Tasks
 

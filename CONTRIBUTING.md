@@ -35,8 +35,13 @@ dotnet run --project tests/Fenix.IDE.Tests
 dotnet run --project tests/Fenix.Platform.Tests
 dotnet run --project tests/Fenix.Ai.Tests
 
-# Run every suite in order
+dotnet run --project engine/tests/Fenix.Engine.Core.Tests
+
+# Run every suite in order (format, build, suites, smoke runs)
 scripts/gates.sh
+
+# Also run the GPU renderer tests and the headless capture (needs a WebGPU adapter)
+FENIX_GPU_SMOKE=1 scripts/gates.sh
 
 # Filter tests (Expecto arguments)
 dotnet run --project tests/Fenix.Layout.Tests -- --filter "test name"
@@ -103,12 +108,14 @@ The task ID in the commit subject is how a change is traced back to the plan.
 
 ### Architecture Rules
 
-Strict dependency direction — a lower layer must never reference a higher layer:
+Strict dependency direction — a lower layer must never reference a higher layer.
+The full rules are in [AGENTS.md](AGENTS.md) and `roadmap/architecture.md`:
 
 - `Fenix.Core` is the base; `Fenix.Render` and `Fenix.Platform` are independent siblings that must not reference each other.
 - `Fenix.Presentation` is the only abstraction allowed to compose a platform window with a render canvas.
 - `Fenix.Dsl`, `Fenix.Controls`, and `Fenix.Elmish` build above the core layers; `Fenix.Designer` and `Fenix.IDE` sit on top.
-- Backend implementations (Skia, SDL) must only implement interfaces from their abstraction layer, and only `Fenix.Presentation.Skia.Sdl` may reference both a platform backend and a renderer backend.
+- Backend implementations (WebGPU, SDL) must only implement interfaces from their abstraction layer, and only `Fenix.Presentation.WebGPU.Sdl` may reference both a platform backend and a renderer backend.
+- Silk.NET may be referenced only from the GPU backend projects; `scripts/gates.sh` enforces this. See [docs/dependency-policy.md](docs/dependency-policy.md).
 - Use interfaces (`ICanvas`, `IWindow`, `IApplicationHost`, `IFrameScheduler`, `IDispatcher`, `IPresenter`) for all backend abstractions.
 
 ### Elmish Patterns
@@ -138,7 +145,10 @@ Strict dependency direction — a lower layer must never reference a higher laye
 
 ## AI-Assisted Contributions
 
-AI agents are first-class contributors, but a human owns every change.
+AI agents are first-class contributors, but a human owns every change. Agents
+follow the task loop in [ROADMAP.md](ROADMAP.md#how-an-ai-agent-implements-this-roadmap):
+pick the first unchecked task whose dependencies are met, make the smallest durable
+change, run the gates, update the task row, and make one task one commit.
 
 - Give the agent `AGENTS.md` and the phase plan, not just the immediate file.
 - Require the agent to build and test the projects it touched.
@@ -193,16 +203,20 @@ src/
 ├── Fenix.Controls/                Widget library
 ├── Fenix.Designer/                Visual designer
 ├── Fenix.IDE/                     Fenix Studio
+├── Gpu/
+│   └── Fenix.Gpu/                 Shared WebGPU context and resource ownership
 ├── Rendering/
 │   ├── Fenix.Render/              Rendering interfaces (ICanvas)
-│   └── Fenix.Render.Skia/         SkiaSharp implementation
+│   └── Fenix.Render.WebGPU/       WebGPU canvas and FreeType text
 ├── Platform/
 │   ├── Fenix.Platform/            Platform contracts (IWindow, IApplicationHost)
 │   ├── Fenix.Platform.Sdl/        SDL3 implementation
 │   └── Fenix.Platform.Headless/   Headless fakes for tests
 └── Presentation/
     ├── Fenix.Presentation/        IPresenter, FrameInfo
-    └── Fenix.Presentation.Skia.Sdl/  Window-to-canvas bridge (Skia over SDL)
+    └── Fenix.Presentation.WebGPU.Sdl/  Window-to-canvas bridge (WebGPU over SDL)
+
+engine/                            First engine slice (GPU-free core, WebGPU renderer, samples, tests)
 ```
 
 **Key principle**: If you need to add a new file, first check whether it belongs in an existing project or requires a new one. New projects are expensive — exhaust existing projects first.
@@ -222,6 +236,9 @@ Label conventions for maintainers are in [docs/labels.md](docs/labels.md).
 
 - [AGENTS.md](AGENTS.md) — code conventions, architecture rules, AI workflow
 - [ROADMAP.md](ROADMAP.md) — phase index and exit criteria
+- [docs/dependency-policy.md](docs/dependency-policy.md) — how a third-party library enters the stack
+- [docs/release-checklist.md](docs/release-checklist.md) — release steps and versioning rules
+- [CHANGELOG.md](CHANGELOG.md) — release history
 - [docs/async.md](docs/async.md) — cancellable async commands and HTTP
 - [docs/labels.md](docs/labels.md) — issue and roadmap label conventions
 - [SECURITY.md](SECURITY.md) — private vulnerability reporting

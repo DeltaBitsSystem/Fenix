@@ -20,8 +20,9 @@ accessibility baseline, generated documentation and a release process.
 - [ ] Accessibility baseline: keyboard-only operability of every stock control,
       semantic names for controls, contrast check, one platform bridge prototyped.
 - [ ] API documentation generated from XML docs; guides published.
-- [ ] Release checklist, CHANGELOG, semver policy and third-party notices in
-      place.
+- [x] Release checklist, CHANGELOG, semver policy and third-party notices in
+      place. (2026-11-11: `docs/release-checklist.md`, `CHANGELOG.md`, `THIRD-PARTY-NOTICES.md`.
+      The release script and dry run remain open under P7.T8.)
 
 ## Tasks
 

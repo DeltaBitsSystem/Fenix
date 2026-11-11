@@ -276,7 +276,7 @@ The roadmap documents planned work; it is not a claim that those features are pr
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, testing, and pull request conventions, and [AGENTS.md](AGENTS.md) for development conventions, code style, testing workflow, and AI-assisted contribution guidelines. Report vulnerabilities privately through [SECURITY.md](SECURITY.md); never open a public security issue.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, testing, and pull request conventions, and [AGENTS.md](AGENTS.md) for development conventions, code style, testing workflow, and AI-assisted contribution guidelines. Report vulnerabilities privately through [SECURITY.md](SECURITY.md); never open a public security issue. Release history is in [CHANGELOG.md](CHANGELOG.md), the release process in [docs/release-checklist.md](docs/release-checklist.md), and the rules for adding a dependency in [docs/dependency-policy.md](docs/dependency-policy.md).
 
 Key points:
 
@@ -307,4 +307,4 @@ Fenix is **F#-native from the ground up**. The immutable MVU model, functional D
 
 Fenix is in active development. The GUI framework is alpha-quality, while the visual designer and IDE are functional prototypes. There is no database or persistence layer yet. Current focus and next steps are tracked in [ROADMAP.md](ROADMAP.md). Validated and unverified platforms are listed in [docs/platforms.md](docs/platforms.md).
 
-**License**: MIT -- see [LICENSE](LICENSE).
+**License**: MIT -- see [LICENSE](LICENSE). Third-party packages and bundled fonts are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
