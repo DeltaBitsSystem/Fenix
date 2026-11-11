@@ -2043,6 +2043,53 @@ type WebGpuUiRenderer
         // Release transients acquired by this frame but keep the pool bounded.
         trimTransientPool ()
 
+    member private _.DrawPathWith
+        (
+            path: Path,
+            fill: FillStyle option,
+            stroke: StrokeStyle option,
+            options: PathStrokeOptions
+        ) =
+        let emit (mesh: PathMesh) (color: Vector4) =
+            if not mesh.IsEmpty then
+                flushQuads ()
+                let first = pathVertices.Count / PathVertexFloats
+
+                for index in mesh.Indices do
+                    let vertex = mesh.Vertices[index]
+                    let position = Vector2.Transform(Vector2(vertex.Px, vertex.Py), state.Transform)
+                    pathVertices.Add position.X
+                    pathVertices.Add position.Y
+                    pathVertices.Add color.X
+                    pathVertices.Add color.Y
+                    pathVertices.Add color.Z
+                    pathVertices.Add color.W
+
+                batchCount <- batchCount + 1
+
+                currentLayerItems()
+                    .Add(
+                        DrawPath
+                            { FirstVertex = first
+                              VertexCount = mesh.Indices.Length
+                              Scissor = currentScissor () }
+                    )
+
+        fill
+        |> Option.iter (fun style ->
+            let mesh = pathCache.GetOrAdd(path, true, 0f, options, scale, 0.35f)
+            emit mesh (colorToVector style.Color))
+
+        stroke
+        |> Option.iter (fun style ->
+            if style.Width > 0f then
+                let mesh = pathCache.GetOrAdd(path, false, style.Width, options, scale, 0.35f)
+                emit mesh (colorToVector style.Color))
+
+    interface IStyledPathCanvas with
+        member this.DrawPathStroked(path, fill, stroke, options) =
+            this.DrawPathWith(path, fill, Some stroke, options)
+
     interface IRenderStatsSource with
         member this.Stats = this.Stats
 
@@ -2366,42 +2413,8 @@ type WebGpuUiRenderer
 
                 stroke |> Option.iter (fun style -> addStroke rect radius style)
 
-        member _.DrawPath(path, fill, stroke) =
-            let emit (mesh: PathMesh) (color: Vector4) =
-                if not mesh.IsEmpty then
-                    flushQuads ()
-                    let first = pathVertices.Count / PathVertexFloats
-
-                    for index in mesh.Indices do
-                        let vertex = mesh.Vertices[index]
-                        let position = Vector2.Transform(Vector2(vertex.Px, vertex.Py), state.Transform)
-                        pathVertices.Add position.X
-                        pathVertices.Add position.Y
-                        pathVertices.Add color.X
-                        pathVertices.Add color.Y
-                        pathVertices.Add color.Z
-                        pathVertices.Add color.W
-
-                    batchCount <- batchCount + 1
-
-                    currentLayerItems()
-                        .Add(
-                            DrawPath
-                                { FirstVertex = first
-                                  VertexCount = mesh.Indices.Length
-                                  Scissor = currentScissor () }
-                        )
-
-            fill
-            |> Option.iter (fun style ->
-                let mesh = pathCache.GetOrAdd(path, true, 0f, scale, 0.35f)
-                emit mesh (colorToVector style.Color))
-
-            stroke
-            |> Option.iter (fun style ->
-                if style.Width > 0f then
-                    let mesh = pathCache.GetOrAdd(path, false, style.Width, scale, 0.35f)
-                    emit mesh (colorToVector style.Color))
+        member this.DrawPath(path, fill, stroke) =
+            this.DrawPathWith(path, fill, stroke, PathStrokeOptions.Default)
 
         member _.PushLayer(options) =
             flushQuads ()

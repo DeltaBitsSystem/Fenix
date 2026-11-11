@@ -27,3 +27,12 @@ type ICanvas =
     abstract member PushLayer: LayerOptions -> unit
     abstract member PopLayer: unit -> unit
     abstract member DrawImage: ImageHandle * destRect: Rect * options: ImageOptions -> unit
+
+type IStyledPathCanvas =
+    abstract member DrawPathStroked: Path * fill: FillStyle option * stroke: StrokeStyle * PathStrokeOptions -> unit
+
+module CanvasPaths =
+    let drawPathStroked (canvas: ICanvas) path fill (stroke: StrokeStyle) options =
+        match canvas with
+        | :? IStyledPathCanvas as styled -> styled.DrawPathStroked(path, fill, stroke, options)
+        | _ -> canvas.DrawPath(path, fill, Some stroke)

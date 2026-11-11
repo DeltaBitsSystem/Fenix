@@ -26,6 +26,26 @@ type TessellationCacheStats =
       Misses: int64
       Evictions: int64 }
 
+type LineJoin =
+    | Miter
+    | Round
+    | Bevel
+
+type LineCap =
+    | Butt
+    | Round
+    | Square
+
+type PathStrokeOptions =
+    { Join: LineJoin
+      Cap: LineCap
+      MiterLimit: float32 }
+
+    static member Default =
+        { Join = LineJoin.Round
+          Cap = LineCap.Round
+          MiterLimit = 4f }
+
 type private Contour = { Points: Point list; Closed: bool }
 
 module PathTessellator =
@@ -338,76 +358,224 @@ module PathTessellator =
         indices.Add(index + 1)
         indices.Add(index + 2)
 
-    let private addCircle
+    let private addFan
         (vertices: ResizeArray<PathVertex>)
         (indices: ResizeArray<int>)
         (center: Point)
         (radius: float32)
+        (startAngle: float32)
+        (sweep: float32)
+        (tolerance: float32)
         =
-        let segments = 12
+        let step =
+            if radius <= tolerance then
+                MathF.PI / 4f
+            else
+                2f * MathF.Acos(max -1f (min 1f (1f - tolerance / radius)))
+
+        let step = max (MathF.PI / 32f) (min (MathF.PI / 4f) step)
+        let steps = max 2 (int (MathF.Ceiling(MathF.Abs sweep / step)))
         let centerIndex = vertices.Count
         vertices.Add { Px = center.X; Py = center.Y }
 
-        for index in 0..segments do
-            let angle = MathF.PI * 2f * float32 index / float32 segments
+        for index in 0..steps do
+            let angle = startAngle + sweep * float32 index / float32 steps
 
             vertices.Add
                 { Px = center.X + cos angle * radius
                   Py = center.Y + sin angle * radius }
 
-        for index in 0 .. segments - 1 do
+        for index in 0 .. steps - 1 do
             indices.Add centerIndex
             indices.Add(centerIndex + index + 1)
             indices.Add(centerIndex + index + 2)
 
-    let stroke (path: Path) (width: float32) (tolerance: float32) : PathMesh =
+    let private dedupe (points: Point[]) =
+        let result = ResizeArray<Point>()
+
+        for point in points do
+            if result.Count = 0 || not (closeEnough result[result.Count - 1] point) then
+                result.Add point
+
+        result.ToArray()
+
+    let strokeWith (options: PathStrokeOptions) (path: Path) (width: float32) (tolerance: float32) : PathMesh =
         let contours = flattenPath path tolerance
         let vertices = ResizeArray<PathVertex>()
         let indices = ResizeArray<int>()
         let half = max 0f width * 0.5f
+        let tolerance = max 0.01f tolerance
+
+        let point (x: float32) (y: float32) : Point = { X = x; Y = y }
+
+        let direction (a: Point) (b: Point) =
+            let dx = b.X - a.X
+            let dy = b.Y - a.Y
+            let length = sqrt (dx * dx + dy * dy)
+            struct (dx / length, dy / length)
+
+        let addSegment (start: Point) (finish: Point) =
+            let struct (dx, dy) = direction start finish
+            let nx = -dy * half
+            let ny = dx * half
+
+            addTriangle
+                vertices
+                indices
+                (point (start.X + nx) (start.Y + ny))
+                (point (finish.X + nx) (finish.Y + ny))
+                (point (finish.X - nx) (finish.Y - ny))
+
+            addTriangle
+                vertices
+                indices
+                (point (start.X + nx) (start.Y + ny))
+                (point (finish.X - nx) (finish.Y - ny))
+                (point (start.X - nx) (start.Y - ny))
+
+        let addJoin (p: Point) (struct (d0x, d0y)) (struct (d1x, d1y)) =
+            let cross = d0x * d1y - d0y * d1x
+            let dot = d0x * d1x + d0y * d1y
+
+            if abs cross < 1e-4f && dot > 0f then
+                ()
+            elif abs cross < 1e-4f then
+                match options.Join with
+                | LineJoin.Round ->
+                    let startAngle = MathF.Atan2(d0x, -d0y)
+                    addFan vertices indices p half startAngle (-MathF.PI) tolerance
+                | _ -> ()
+            else
+                let s = if cross > 0f then -1f else 1f
+                let a = point (p.X + s * -d0y * half) (p.Y + s * d0x * half)
+                let b = point (p.X + s * -d1y * half) (p.Y + s * d1x * half)
+
+                let bevel () = addTriangle vertices indices p a b
+
+                match options.Join with
+                | LineJoin.Bevel -> bevel ()
+                | LineJoin.Miter ->
+                    let ratio = 1f / sqrt ((1f + dot) * 0.5f)
+
+                    if ratio <= options.MiterLimit then
+                        let scale = s * half / (1f + dot)
+                        let tip = point (p.X + (-d0y - d1y) * scale) (p.Y + (d0x + d1x) * scale)
+                        addTriangle vertices indices p a tip
+                        addTriangle vertices indices p tip b
+                    else
+                        bevel ()
+                | LineJoin.Round ->
+                    let angleA = MathF.Atan2(s * d0x, s * -d0y)
+                    let angleB = MathF.Atan2(s * d1x, s * -d1y)
+                    let mutable sweep = angleB - angleA
+
+                    while sweep > MathF.PI do
+                        sweep <- sweep - 2f * MathF.PI
+
+                    while sweep < -MathF.PI do
+                        sweep <- sweep + 2f * MathF.PI
+
+                    addFan vertices indices p half angleA sweep tolerance
+
+        let addCap (p: Point) (struct (dx, dy)) =
+            match options.Cap with
+            | LineCap.Butt -> ()
+            | LineCap.Square ->
+                let nx = -dy * half
+                let ny = dx * half
+                let ex = dx * half
+                let ey = dy * half
+
+                addTriangle
+                    vertices
+                    indices
+                    (point (p.X + nx) (p.Y + ny))
+                    (point (p.X + nx + ex) (p.Y + ny + ey))
+                    (point (p.X - nx + ex) (p.Y - ny + ey))
+
+                addTriangle
+                    vertices
+                    indices
+                    (point (p.X + nx) (p.Y + ny))
+                    (point (p.X - nx + ex) (p.Y - ny + ey))
+                    (point (p.X - nx) (p.Y - ny))
+            | LineCap.Round ->
+                let startAngle = MathF.Atan2(dx, -dy)
+                addFan vertices indices p half startAngle (-MathF.PI) tolerance
 
         if half > 0f then
             for contour in contours do
-                let points = contour.Points |> Array.ofList
+                let mutable points = dedupe (Array.ofList contour.Points)
 
-                for index in 0 .. points.Length - 2 do
-                    let start = points[index]
-                    let finish = points[index + 1]
-                    let dx = finish.X - start.X
-                    let dy = finish.Y - start.Y
-                    let length = sqrt (dx * dx + dy * dy)
+                let closed =
+                    contour.Closed
+                    && points.Length > 2
+                    && closeEnough points[0] points[points.Length - 1]
 
-                    if length > 1e-5f then
-                        let nx = -dy / length * half
-                        let ny = dx / length * half
+                if closed then
+                    points <- Array.sub points 0 (points.Length - 1)
 
-                        addTriangle
-                            vertices
-                            indices
-                            { X = start.X + nx; Y = start.Y + ny }
-                            { X = finish.X + nx; Y = finish.Y + ny }
-                            { X = finish.X - nx; Y = finish.Y - ny }
+                let count = points.Length
+
+                if count = 1 then
+                    match options.Cap with
+                    | LineCap.Round -> addFan vertices indices points[0] half 0f (2f * MathF.PI) tolerance
+                    | LineCap.Square ->
+                        let p = points[0]
 
                         addTriangle
                             vertices
                             indices
-                            { X = start.X + nx; Y = start.Y + ny }
-                            { X = finish.X - nx; Y = finish.Y - ny }
-                            { X = start.X - nx; Y = start.Y - ny }
+                            (point (p.X - half) (p.Y - half))
+                            (point (p.X + half) (p.Y - half))
+                            (point (p.X + half) (p.Y + half))
 
-                for point in points do
-                    addCircle vertices indices point half
+                        addTriangle
+                            vertices
+                            indices
+                            (point (p.X - half) (p.Y - half))
+                            (point (p.X + half) (p.Y + half))
+                            (point (p.X - half) (p.Y + half))
+                    | LineCap.Butt -> ()
+                elif count >= 2 then
+                    let segmentCount = if closed then count else count - 1
+
+                    let segmentDirection index =
+                        direction points[index % count] points[(index + 1) % count]
+
+                    for index in 0 .. segmentCount - 1 do
+                        addSegment points[index % count] points[(index + 1) % count]
+
+                    if closed then
+                        for index in 0 .. count - 1 do
+                            addJoin
+                                points[index]
+                                (segmentDirection ((index + count - 1) % count))
+                                (segmentDirection index)
+                    else
+                        for index in 1 .. count - 2 do
+                            addJoin points[index] (segmentDirection (index - 1)) (segmentDirection index)
+
+                        let struct (sx, sy) = segmentDirection 0
+                        addCap points[0] (struct (-sx, -sy))
+                        addCap points[count - 1] (segmentDirection (count - 2))
 
         { Vertices = vertices.ToArray()
           Indices = indices.ToArray()
           TriangleCount = indices.Count / 3 }
 
-    let tessellate (path: Path) (fillEnabled: bool) (strokeWidth: float32) (tolerance: float32) : PathMesh =
+    let tessellateWith
+        (options: PathStrokeOptions)
+        (path: Path)
+        (fillEnabled: bool)
+        (strokeWidth: float32)
+        (tolerance: float32)
+        : PathMesh =
         let filled = if fillEnabled then fill path tolerance else PathMesh.Empty
 
         let stroked =
             if strokeWidth > 0f then
-                stroke path strokeWidth tolerance
+                strokeWith options path strokeWidth tolerance
             else
                 PathMesh.Empty
 
@@ -434,7 +602,7 @@ type internal TessellationEntry =
 /// Bounded tessellation mesh cache shared by paint and measurement paths.
 type TessellationCache(maxEntries: int, maxBytes: int64) =
     let entries =
-        Dictionary<struct (Path * bool * float32 * float32), TessellationEntry>()
+        Dictionary<struct (Path * bool * PathStrokeOptions * float32 * float32), TessellationEntry>()
 
     let mutable bytes = 0L
     let mutable hits = 0L
@@ -445,7 +613,7 @@ type TessellationCache(maxEntries: int, maxBytes: int64) =
     let meshBytes (mesh: PathMesh) =
         int64 mesh.Vertices.Length * 8L + int64 mesh.Indices.Length * 4L
 
-    let remove (key: struct (Path * bool * float32 * float32)) =
+    let remove (key: struct (Path * bool * PathStrokeOptions * float32 * float32)) =
         match entries.TryGetValue key with
         | true, entry ->
             bytes <- bytes - entry.Bytes
@@ -454,7 +622,7 @@ type TessellationCache(maxEntries: int, maxBytes: int64) =
         | _ -> false
 
     let evictOne () =
-        let mutable candidate: (struct (Path * bool * float32 * float32) * TessellationEntry) option =
+        let mutable candidate: (struct (Path * bool * PathStrokeOptions * float32 * float32) * TessellationEntry) option =
             None
 
         for pair in entries do
@@ -475,10 +643,11 @@ type TessellationCache(maxEntries: int, maxBytes: int64) =
             path: Path,
             fillEnabled: bool,
             strokeWidth: float32,
+            options: PathStrokeOptions,
             scale: float32,
             tolerance: float32
         ) : PathMesh =
-        let key = struct (path, fillEnabled, strokeWidth, max 0.1f scale)
+        let key = struct (path, fillEnabled, options, strokeWidth, max 0.1f scale)
         clock <- clock + 1L
 
         match entries.TryGetValue key with
@@ -490,7 +659,7 @@ type TessellationCache(maxEntries: int, maxBytes: int64) =
             misses <- misses + 1L
 
             let mesh =
-                PathTessellator.tessellate path fillEnabled strokeWidth (tolerance / max 0.1f scale)
+                PathTessellator.tessellateWith options path fillEnabled strokeWidth (tolerance / max 0.1f scale)
 
             let size = meshBytes mesh
 

@@ -7,6 +7,25 @@ open Expecto
 open Fenix.Core
 open Fenix.Render
 
+let private linePath x0 y0 x1 y1 =
+    let builder = PathBuilder()
+    builder.MoveTo(x0, y0)
+    builder.LineTo(x1, y1)
+    builder.Build()
+
+let private cornerPath (_: float32) =
+    let builder = PathBuilder()
+    builder.MoveTo(0f, 0f)
+    builder.LineTo(100f, 0f)
+    builder.LineTo(100f, 100f)
+    builder.Build()
+
+let private maxX (mesh: PathMesh) =
+    mesh.Vertices |> Array.map (fun v -> v.Px) |> Array.max
+
+let private minX (mesh: PathMesh) =
+    mesh.Vertices |> Array.map (fun v -> v.Px) |> Array.min
+
 let private rgba (r: byte) (g: byte) (b: byte) (a: byte) =
     { Width = 1
       Height = 1
@@ -222,8 +241,98 @@ let tests =
                     let builder = PathBuilder()
                     builder.MoveTo(0f, 0f)
                     builder.LineTo(100f, 0f)
-                    let mesh = PathTessellator.stroke (builder.Build()) 4f 0.25f
+
+                    let mesh =
+                        PathTessellator.strokeWith PathStrokeOptions.Default (builder.Build()) 4f 0.25f
+
                     Expect.isGreaterThan mesh.TriangleCount 0 "stroke triangles")
+
+                testCase "Butt caps add no geometry beyond the segment quad" (fun _ ->
+                    let options =
+                        { PathStrokeOptions.Default with
+                            Cap = LineCap.Butt }
+
+                    let mesh = PathTessellator.strokeWith options (linePath 0f 0f 100f 0f) 10f 0.25f
+                    Expect.equal mesh.TriangleCount 2 "quad only"
+                    Expect.equal (maxX mesh) 100f "no extension at the end"
+                    Expect.equal (minX mesh) 0f "no extension at the start")
+
+                testCase "Square caps extend by half the width" (fun _ ->
+                    let options =
+                        { PathStrokeOptions.Default with
+                            Cap = LineCap.Square }
+
+                    let mesh = PathTessellator.strokeWith options (linePath 0f 0f 100f 0f) 10f 0.25f
+                    Expect.equal mesh.TriangleCount 6 "quad plus two cap quads"
+                    Expect.isTrue (abs (maxX mesh - 105f) < 1e-3f) "end extension"
+                    Expect.isTrue (abs (minX mesh + 5f) < 1e-3f) "start extension")
+
+                testCase "Round caps add fans that stay within the cap radius" (fun _ ->
+                    let options =
+                        { PathStrokeOptions.Default with
+                            Cap = LineCap.Round }
+
+                    let mesh = PathTessellator.strokeWith options (linePath 0f 0f 100f 0f) 10f 0.25f
+                    Expect.isGreaterThan mesh.TriangleCount 6 "fan triangles"
+                    Expect.isTrue (maxX mesh > 104f && maxX mesh <= 105f + 1e-3f) "round extent"
+                    Expect.isTrue (minX mesh < -4f && minX mesh >= -5f - 1e-3f) "round extent")
+
+                testCase "Bevel joins add one triangle at the corner" (fun _ ->
+                    let options =
+                        { PathStrokeOptions.Default with
+                            Join = LineJoin.Bevel
+                            Cap = LineCap.Butt }
+
+                    let mesh = PathTessellator.strokeWith options (cornerPath 90f) 10f 0.25f
+                    Expect.equal mesh.TriangleCount 5 "two quads plus bevel")
+
+                testCase "Miter joins extend to the miter tip within the limit" (fun _ ->
+                    let options =
+                        { PathStrokeOptions.Default with
+                            Join = LineJoin.Miter
+                            Cap = LineCap.Butt }
+
+                    let mesh = PathTessellator.strokeWith options (cornerPath 90f) 10f 0.25f
+                    Expect.equal mesh.TriangleCount 6 "two quads plus miter"
+                    Expect.isTrue (abs (maxX mesh - 105f) < 1e-3f) "miter tip x"
+
+                    Expect.isTrue
+                        (mesh.Vertices
+                         |> Array.exists (fun v -> abs (v.Px - 105f) < 1e-3f && abs (v.Py + 5f) < 1e-3f))
+                        "miter tip")
+
+                testCase "Miter joins beyond the limit fall back to bevel" (fun _ ->
+                    let options =
+                        { Join = LineJoin.Miter
+                          Cap = LineCap.Butt
+                          MiterLimit = 1.2f }
+
+                    let mesh = PathTessellator.strokeWith options (cornerPath 90f) 10f 0.25f
+                    Expect.equal mesh.TriangleCount 5 "bevel fallback"
+                    Expect.isTrue (maxX mesh < 100.5f + 5f) "no tip")
+
+                testCase "Round joins add a fan around the corner" (fun _ ->
+                    let options =
+                        { PathStrokeOptions.Default with
+                            Join = LineJoin.Round
+                            Cap = LineCap.Butt }
+
+                    let mesh = PathTessellator.strokeWith options (cornerPath 90f) 10f 0.25f
+                    Expect.isGreaterThan mesh.TriangleCount 5 "fan triangles"
+                    Expect.isTrue (maxX mesh <= 105f + 1e-3f) "stays inside the miter")
+
+                testCase "Collinear points add no join geometry" (fun _ ->
+                    let builder = PathBuilder()
+                    builder.MoveTo(0f, 0f)
+                    builder.LineTo(50f, 0f)
+                    builder.LineTo(100f, 0f)
+
+                    let options =
+                        { PathStrokeOptions.Default with
+                            Cap = LineCap.Butt }
+
+                    let mesh = PathTessellator.strokeWith options (builder.Build()) 10f 0.25f
+                    Expect.equal mesh.TriangleCount 4 "two quads")
 
                 testCase "A circle without an explicit MoveTo starts at its arc" (fun _ ->
                     let mesh = PathTessellator.fill (Path.Circle({ X = 20f; Y = 20f }, 16f)) 0.25f
@@ -242,7 +351,7 @@ let tests =
                                   Width = float32 index
                                   Height = 10f }
 
-                        cache.GetOrAdd(path, true, 0f, 1f, 0.25f) |> ignore
+                        cache.GetOrAdd(path, true, 0f, PathStrokeOptions.Default, 1f, 0.25f) |> ignore
 
                     let stats = cache.Stats
                     Expect.isLessThanOrEqual stats.Entries 8 "entry budget"
@@ -255,6 +364,6 @@ let tests =
                               Width = 10f
                               Height = 10f }
 
-                    cache.GetOrAdd(path, true, 0f, 1f, 0.25f) |> ignore
-                    cache.GetOrAdd(path, true, 0f, 1f, 0.25f) |> ignore
+                    cache.GetOrAdd(path, true, 0f, PathStrokeOptions.Default, 1f, 0.25f) |> ignore
+                    cache.GetOrAdd(path, true, 0f, PathStrokeOptions.Default, 1f, 0.25f) |> ignore
                     Expect.isGreaterThan cache.Stats.Hits 0L "hits") ] ]
