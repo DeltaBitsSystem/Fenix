@@ -664,6 +664,34 @@ let tests =
 
                   expectPixel multiply 16 16 (0uy, 255uy, 0uy, 255uy) 4)
 
+          testCase "Screen blend mode inverts and multiplies the complements" (fun _ ->
+              match tryGpu () with
+              | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
+              | Some gpu ->
+                  use gpu = gpu
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+
+                  let screen =
+                      renderFrame gpu renderer 32 32 (fun canvas ->
+                          canvas.Clear(Color.rgb 128uy 128uy 0uy)
+
+                          canvas.PushLayer
+                              { LayerOptions.Default with
+                                  BlendMode = Screen }
+
+                          canvas.DrawRect(
+                              { X = 0f
+                                Y = 0f
+                                Width = 32f
+                                Height = 32f },
+                              Some { Color = Color.rgb 128uy 0uy 128uy },
+                              None
+                          )
+
+                          canvas.PopLayer())
+
+                  expectPixel screen 16 16 (192uy, 128uy, 128uy, 255uy) 4)
+
           testCase "Layer blur and backdrop blur stay within the transient budget" (fun _ ->
               match tryGpu () with
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
