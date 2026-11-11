@@ -62,7 +62,13 @@ let tests =
 
               withFrame 64 64 (fun canvas ->
                   canvas.Clear Color.White
-                  canvas.DrawImage(image, rect 0f 0f 64f 64f, { ImageOptions.Default with Fit = ScaleDown }))
+
+                  canvas.DrawImage(
+                      image,
+                      rect 0f 0f 64f 64f,
+                      { ImageOptions.Default with
+                          Fit = ScaleDown }
+                  ))
               <| fun frame ->
                   expectPixel frame 32 32 (255, 0, 0, 255) 2
                   expectPixel frame 27 27 (255, 255, 255, 255) 2
@@ -71,7 +77,13 @@ let tests =
 
               withFrame 64 64 (fun canvas ->
                   canvas.Clear Color.White
-                  canvas.DrawImage(image, rect 0f 0f 64f 64f, { ImageOptions.Default with Fit = Contain }))
+
+                  canvas.DrawImage(
+                      image,
+                      rect 0f 0f 64f 64f,
+                      { ImageOptions.Default with
+                          Fit = Contain }
+                  ))
               <| fun frame -> expectPixel frame 5 5 (255, 0, 0, 255) 2
 
               withFrame 64 32 (fun canvas ->
@@ -80,11 +92,122 @@ let tests =
                   canvas.DrawImage(
                       ImageHandle(solid 40 0uy 0uy 255uy),
                       rect 0f 0f 64f 32f,
-                      { ImageOptions.Default with Fit = ScaleDown }
+                      { ImageOptions.Default with
+                          Fit = ScaleDown }
                   ))
               <| fun frame ->
                   expectPixel frame 32 16 (0, 0, 255, 255) 2
                   expectPixel frame 32 2 (0, 0, 255, 255) 2
                   expectPixel frame 32 29 (0, 0, 255, 255) 2
                   expectPixel frame 5 16 (255, 255, 255, 255) 2
-                  expectPixel frame 60 16 (255, 255, 255, 255) 2) ]
+                  expectPixel frame 60 16 (255, 255, 255, 255) 2)
+
+          testCase "Linear gradients are smooth and start at the first stop" (fun _ ->
+              let gradient direction stops =
+                  { Direction = direction
+                    Stops = stops |> Array.map (fun (offset, color) -> { Color = color; Offset = offset }) }
+
+              let red = Color.rgb 255uy 0uy 0uy
+              let blue = Color.rgb 0uy 0uy 255uy
+
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear Color.White
+                  canvas.DrawRectGradient(rect 0f 0f 64f 64f, gradient ToBottom [| 0f, red; 1f, blue |], None))
+              <| fun frame ->
+                  let r0, _, b0, _ = pixel frame 32 1
+                  let r1, _, b1, _ = pixel frame 32 62
+                  Expect.isGreaterThan r0 240 "top is the first stop"
+                  Expect.isGreaterThan b1 240 "bottom is the last stop"
+                  Expect.isLessThan b0 15 "top has little blue"
+                  Expect.isLessThan r1 15 "bottom has little red"
+
+                  let distinct =
+                      [ 0..63 ]
+                      |> List.map (fun y -> let r, _, _, _ = pixel frame 32 y in r)
+                      |> List.distinct
+
+                  Expect.isGreaterThan distinct.Length 40 "a smooth ramp has many distinct levels"
+
+                  let steps =
+                      [ 3..61 ]
+                      |> List.map (fun y ->
+                          let a, _, _, _ = pixel frame 32 (y - 1)
+                          let b, _, _, _ = pixel frame 32 y
+                          abs (a - b))
+
+                  Expect.isLessThanOrEqual (List.max steps) 8 "neighbouring rows differ by a small step"
+
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear Color.White
+                  canvas.DrawRectGradient(rect 0f 0f 64f 64f, gradient ToRight [| 0f, red; 1f, blue |], None))
+              <| fun frame ->
+                  expectPixel frame 1 32 (252, 0, 3, 255) 8
+                  expectPixel frame 62 32 (3, 0, 252, 255) 8
+
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear Color.White
+                  canvas.DrawRectGradient(rect 0f 0f 64f 64f, gradient ToTop [| 0f, red; 1f, blue |], None))
+              <| fun frame ->
+                  expectPixel frame 32 62 (252, 0, 3, 255) 8
+                  expectPixel frame 32 1 (3, 0, 252, 255) 8
+
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear Color.White
+                  canvas.DrawRectGradient(rect 0f 0f 64f 64f, gradient ToBottomRight [| 0f, red; 1f, blue |], None))
+              <| fun frame ->
+                  let r0, _, _, _ = pixel frame 2 2
+                  let _, _, b1, _ = pixel frame 61 61
+                  Expect.isGreaterThan r0 235 "top left is the first stop"
+                  Expect.isGreaterThan b1 235 "bottom right is the last stop"
+
+              withFrame 90 20 (fun canvas ->
+                  canvas.Clear Color.White
+
+                  canvas.DrawRectGradient(
+                      rect 0f 0f 90f 20f,
+                      gradient
+                          ToRight
+                          [| 0f, Color.rgb 255uy 0uy 0uy
+                             0.5f, Color.rgb 0uy 255uy 0uy
+                             1f, Color.rgb 0uy 0uy 255uy |],
+                      None
+                  ))
+              <| fun frame ->
+                  expectPixel frame 45 10 (0, 255, 0, 255) 12
+                  expectPixel frame 22 10 (128, 128, 0, 255) 14
+                  expectPixel frame 67 10 (0, 128, 128, 255) 14
+                  let r, g, b, _ = pixel frame 44 10
+                  let r2, g2, b2, _ = pixel frame 46 10
+                  Expect.isLessThan (abs (r - r2) + abs (g - g2) + abs (b - b2)) 20 "no seam at the middle stop"
+
+              withFrame 90 20 (fun canvas ->
+                  canvas.Clear Color.White
+
+                  canvas.DrawRectGradient(
+                      rect 0f 0f 90f 20f,
+                      gradient
+                          ToRight
+                          [| 0f, Color.rgb 255uy 0uy 0uy
+                             0.5f, Color.rgb 255uy 0uy 0uy
+                             0.5f, Color.rgb 0uy 0uy 255uy
+                             1f, Color.rgb 0uy 0uy 255uy |],
+                      None
+                  ))
+              <| fun frame ->
+                  expectPixel frame 20 10 (255, 0, 0, 255) 2
+                  expectPixel frame 70 10 (0, 0, 255, 255) 2
+
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear Color.White
+
+                  canvas.DrawRoundedRectGradient(
+                      rect 0f 0f 64f 64f,
+                      24f,
+                      gradient ToBottom [| 0f, red; 1f, blue |],
+                      None
+                  ))
+              <| fun frame ->
+                  expectPixel frame 0 0 (255, 255, 255, 255) 2
+                  expectPixel frame 63 63 (255, 255, 255, 255) 2
+                  let r, _, _, _ = pixel frame 32 2
+                  Expect.isGreaterThan r 230 "rounded body is filled") ]
