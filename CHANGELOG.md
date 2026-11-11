@@ -1,0 +1,103 @@
+# Changelog
+
+All notable changes to Fenix are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versioning follows the policy in [docs/release-checklist.md](docs/release-checklist.md#versioning).
+
+Fenix is alpha software. No version has been released yet, and public APIs may
+change. The repository tag `baseline-2026-10` marks the git baseline reset
+(ADR-0012).
+
+## [Unreleased]
+
+Entries summarize the git history by area. Short commit IDs are in parentheses.
+
+### Platform
+
+- Added the v2 platform and presentation projects to the solutions (`6d7815e`).
+- Chose direct P/Invoke for SDL3 interop (`ce81aad`).
+- Completed the SDL host and window lifecycle (`f618729`).
+- Mapped SDL3 input to platform events (`94679dc`).
+- Implemented clipboard, cursor and text input services (`1435dd7`).
+- Covered the runtime behavior list with headless tests (`ccefa17`).
+- Completed input routing (`8502a16`), focus manager and focus ring (`fbffb1b`),
+  keyboard navigation hardening (`16d6dfc`) and pointer drag events with capture (`15c2f1f`).
+- Requested a repaint after delivered input events (`0151ac6`).
+- Closed the platform v2 migration and validated samples and the IDE on screen (`3014758`, `404d127`).
+- Documented the platform support matrix (`50b6157`) and deferred native Wayland
+  layer-shell support (`1a95510`).
+
+### Renderer
+
+- Added the WebGPU UI stack and the first engine slice (`70d4d10`).
+- Rendered all surfaces through WebGPU after removing Skia (`4abc29e`).
+- Checkpointed renderer P10 work (`2323df7`).
+- Earlier Skia-over-SDL presentation work (`aedd092`, `7ed9e93`, `19a4bbf`) was superseded by the WebGPU path.
+
+### Layout
+
+- Fixed layout invalidation and cache semantics (`dd80b4e`).
+- Cleaned measure hot paths (`b4d8f27`).
+- Added text wrapping and multi-line paint (`2fdb73d`) and a wrapped text alignment regression test (`b79d628`).
+
+### Controls
+
+- Added the shared text editing core (`f7b3485`), TextInput caret, selection, scrolling
+  and clipboard (`06e4050`), and a stable TextInput state key (`b85839a`).
+- Added interaction states and markers (`ab39140`, `8d9777a`) and a headless interaction suite (`99412f2`).
+- Added a multi-line F# tokenizer (`e6e6db2`) and CodeEditor interaction (`6a62824`).
+- Added Slider drag (`a686b6c`), ComboBox interaction (`28093da`) and Splitter drag (`e14e5ca`).
+- Added ScrollContainer and OutputPanel (`af3850a`), TreeView, ListView and DataGrid (`3c6578d`),
+  TabControl and DocumentTabs (`0c8df8a`) and modal Dialog (`f474f62`).
+- Added English default labels with `createWithLabels` for built-in controls (`aa6bff1`).
+- Refreshed the interactive samples and completed roadmap phase P2 (`72dca89`).
+- Fixed IDE search after the shared editing core change (`4aa983c`).
+
+### Designer
+
+- Added designer geometry (`cf62105`), real drop targets (`bc9ad5c`), designer hover (`7dff1ac`)
+  and dragging controls from the toolbox (`ee4dacd`).
+
+### Studio (IDE)
+
+- Added the command registry and CLI (`0e75130`).
+- Split the IDE into model update and view (`0d1b6b8`).
+- Added a real project system (`e554ac9`) and build and run from the IDE (`b7f03bb`).
+- Checkpointed Studio and task runtime work (`2323df7`).
+
+### AI
+
+- Added `Fenix.Ai` contracts and ADR-0009 (`44eb91c`).
+- Added an OpenAI-compatible chat provider (`10b2109`) and an Anthropic Messages provider (`ca053d5`).
+- Added external agent adapters (`043d5cb`), ChatGPT plan sign-in (`dc1124b`),
+  the credential policy and model catalog (`3203360`).
+- Wired the `Fenix.Ai` suite into CI and the gates script (`5186913`).
+
+### Engine
+
+- Added the first engine slice on WebGPU (`70d4d10`).
+
+### Ecosystem, production and tooling
+
+- Baseline build health: root solution build, gates script and CI building the root solution
+  (`980dba0`, `fc0abae`), and a README and CONTRIBUTING truth pass (`c4f04f4`).
+- Marked legacy roadmap documents as historical (`bd78927`).
+- Published the ecosystem policy (`646d999`) and ADR-0010 on package naming and the dependency graph (`d77e6f7`).
+- Added cancellable async commands and an HTTP sample (`32313f2`) and a samples gallery (`5cde0ef`).
+- Added community baseline files, including the security policy (`5002f5f`).
+- Added a CI matrix (`9ea2db9`) and performance budgets with benchmark CI (`3a39440`).
+- Added release, community and dependency documentation: this changelog, the release
+  checklist and versioning policy, third-party notices, the dependency policy, contribution
+  and security guidance, and issue and pull request templates.
+- Normalized repository formatting with Fantomas 6.0.4 (`921fa40`).
+
+### Removed
+
+- Deleted the v1 Silk backend (`f531496`) and the orphan `Fenix.Render` Types stub (`4054ebb`).
+- Removed Skia from the rendering path (`4abc29e`).
+
+### Fixed
+
+- Fixed layout invalidation and cache semantics (`dd80b4e`).
+- Fixed IDE search after the shared editing core change (`4aa983c`).
