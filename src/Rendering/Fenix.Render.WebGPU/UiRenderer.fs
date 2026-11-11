@@ -2289,20 +2289,23 @@ type WebGpuUiRenderer
                         let targetAspect = destRect.Width / destRect.Height
 
                         if options.Fit = Contain || options.Fit = ScaleDown then
-                            if sourceAspect > targetAspect then
-                                let height = destRect.Width / sourceAspect
+                            let containScale =
+                                min (destRect.Width / source.Width) (destRect.Height / source.Height)
 
-                                targetRect <-
-                                    { destRect with
-                                        Y = destRect.Y + (destRect.Height - height) / 2f
-                                        Height = height }
-                            else
-                                let width = destRect.Height * sourceAspect
+                            let fitScale =
+                                if options.Fit = ScaleDown then
+                                    min 1f containScale
+                                else
+                                    containScale
 
-                                targetRect <-
-                                    { destRect with
-                                        X = destRect.X + (destRect.Width - width) / 2f
-                                        Width = width }
+                            let fittedWidth = source.Width * fitScale
+                            let fittedHeight = source.Height * fitScale
+
+                            targetRect <-
+                                { X = destRect.X + (destRect.Width - fittedWidth) / 2f
+                                  Y = destRect.Y + (destRect.Height - fittedHeight) / 2f
+                                  Width = fittedWidth
+                                  Height = fittedHeight }
                         elif sourceAspect > targetAspect then
                             let height = source.Width / targetAspect
 
