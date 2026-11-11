@@ -40,7 +40,7 @@ No XAML, CSS, JavaScript or C# in first-party source.
 
 Third-party .NET dependencies are allowed, but only behind F#-facing
 abstractions, and only in backend projects that implement framework interfaces
-(SkiaSharp, SDL, FSharp.Compiler.Service, database drivers, HTTP libraries).
+(WebGPU, FreeType, SDL, FSharp.Compiler.Service, database drivers, HTTP libraries).
 
 ### 2. Human and AI parity: the dual-interface principle
 
@@ -90,7 +90,7 @@ Fenix integrates the standard .NET ecosystem instead of replacing it:
 | Packages | NuGet | a new package manager |
 | Build | MSBuild / `dotnet` | a new build system |
 | Compilation | FSharp.Compiler.Service | a new compiler |
-| Drawing | WebGPU (wgpu-native) with FreeType text; Skia is transitional | a new rasterizer |
+| Drawing | WebGPU (wgpu-native) with FreeType text | a new rasterizer |
 | Windows/input | SDL3 | a new window system |
 | Data | SQLite, PostgreSQL, SQL Server drivers | a new database |
 | Web | Giraffe, Falco, Saturn, ASP.NET Core | a new web server |

@@ -1,0 +1,260 @@
+module Fenix.Render.Tests.UnitTests
+
+open System
+open System.IO
+open System.IO.Compression
+open Expecto
+open Fenix.Core
+open Fenix.Render
+
+let private rgba (r: byte) (g: byte) (b: byte) (a: byte) =
+    { Width = 1
+      Height = 1
+      Pixels = [| r; g; b; a |] }
+
+let private image width height (pixels: byte[]) =
+    { Width = width
+      Height = height
+      Pixels = pixels }
+
+let private crcTable =
+    let table = Array.zeroCreate<uint32> 256
+
+    for n in 0..255 do
+        let mutable c = uint32 n
+
+        for _ in 0..7 do
+            c <-
+                if c &&& 1u <> 0u then
+                    0xEDB88320u ^^^ (c >>> 1)
+                else
+                    c >>> 1
+
+        table[n] <- c
+
+    table
+
+let private crc32 (data: byte[]) =
+    let mutable crc = 0xFFFFFFFFu
+
+    for value in data do
+        crc <- crcTable[int ((crc ^^^ uint32 value) &&& 0xFFu)] ^^^ (crc >>> 8)
+
+    crc ^^^ 0xFFFFFFFFu
+
+let private be32 (value: uint32) =
+    [| byte (value >>> 24); byte (value >>> 16); byte (value >>> 8); byte value |]
+
+let private chunk (kind: string) (data: byte[]) =
+    let typeBytes = Text.Encoding.ASCII.GetBytes kind
+
+    Array.concat
+        [ be32 (uint32 data.Length)
+          typeBytes
+          data
+          be32 (crc32 (Array.append typeBytes data)) ]
+
+let private pngBytes (width: int) (height: int) (colorType: byte) (channels: int) (pixels: byte[]) =
+    let signature = [| 137uy; 80uy; 78uy; 71uy; 13uy; 10uy; 26uy; 10uy |]
+
+    let header =
+        Array.concat
+            [ be32 (uint32 width)
+              be32 (uint32 height)
+              [| 8uy; colorType; 0uy; 0uy; 0uy |] ]
+
+    let raw = ResizeArray<byte>()
+    let stride = width * channels
+
+    for row in 0 .. height - 1 do
+        raw.Add 0uy
+        raw.AddRange(Array.sub pixels (row * stride) stride)
+
+    use compressed = new MemoryStream()
+
+    (use zlib = new ZLibStream(compressed, CompressionLevel.Optimal, true)
+     zlib.Write(raw.ToArray(), 0, raw.Count))
+
+    Array.concat
+        [ signature
+          chunk "IHDR" header
+          chunk "IDAT" (compressed.ToArray())
+          chunk "IEND" Array.empty ]
+
+let tests =
+    testList
+        "Fenix.Render.Unit"
+        [ testList
+              "RenderStats"
+              [ testCase "Empty stats satisfy the documented invariants" (fun _ ->
+                    let stats = RenderStats.Empty
+                    Expect.equal stats.FrameNumber 0L "frame"
+                    Expect.equal stats.DrawCalls 0 "draws"
+                    Expect.equal stats.Instances 0 "instances"
+                    Expect.equal stats.UploadBytes 0L "upload"
+                    Expect.equal stats.GlyphAtlasPages 0 "pages"
+                    Expect.isTrue (stats.EstimatedGpuBytes >= 0L) "GPU bytes are non-negative") ]
+
+          testList
+              "Png"
+              [ testCase "Decodes an RGBA fixture to tightly packed pixels" (fun _ ->
+                    let pixels =
+                        [| 255uy
+                           0uy
+                           0uy
+                           255uy
+                           0uy
+                           255uy
+                           0uy
+                           128uy
+                           0uy
+                           0uy
+                           255uy
+                           255uy
+                           255uy
+                           255uy
+                           255uy
+                           0uy |]
+
+                    let bytes = pngBytes 2 2 6uy 4 pixels
+
+                    match Png.decode bytes with
+                    | Error message -> failtest message
+                    | Ok decoded ->
+                        Expect.equal decoded.Width 2 "width"
+                        Expect.equal decoded.Height 2 "height"
+                        Expect.equal decoded.Pixels pixels "pixels")
+
+                testCase "Decodes an RGB fixture and expands alpha" (fun _ ->
+                    let bytes = pngBytes 1 2 2uy 3 [| 10uy; 20uy; 30uy; 40uy; 50uy; 60uy |]
+
+                    match Png.decode bytes with
+                    | Error message -> failtest message
+                    | Ok decoded ->
+                        Expect.equal
+                            decoded.Pixels
+                            [| 10uy; 20uy; 30uy; 255uy; 40uy; 50uy; 60uy; 255uy |]
+                            "RGB expansion")
+
+                testCase "Decodes grayscale and gray-alpha fixtures" (fun _ ->
+                    match Png.decode (pngBytes 2 1 0uy 1 [| 12uy; 200uy |]) with
+                    | Error message -> failtest message
+                    | Ok decoded ->
+                        Expect.equal decoded.Pixels [| 12uy; 12uy; 12uy; 255uy; 200uy; 200uy; 200uy; 255uy |] "gray"
+
+                    match Png.decode (pngBytes 1 1 4uy 2 [| 10uy; 90uy |]) with
+                    | Error message -> failtest message
+                    | Ok decoded -> Expect.equal decoded.Pixels [| 10uy; 10uy; 10uy; 90uy |] "gray alpha")
+
+                testCase "Rejects data without a PNG signature" (fun _ ->
+                    match Png.decode [| 1uy; 2uy; 3uy |] with
+                    | Error _ -> ()
+                    | Ok _ -> failtest "Invalid data must not decode") ]
+
+          testList
+              "ImageCache"
+              [ testCase "A hundred images stay under the byte budget" (fun _ ->
+                    let cache = ImageCache(64L * 1024L * 1024L)
+                    let pixels = Array.create (64 * 64 * 4) 255uy
+
+                    for index in 1..100 do
+                        cache.Add($"image-{index}", 1L, image 64 64 pixels) |> ignore
+
+                    let stats = cache.Stats
+                    Expect.equal stats.Entries 100 "entries"
+                    Expect.isTrue (stats.Bytes <= 64L * 1024L * 1024L) "byte budget")
+
+                testCase "LRU eviction preserves pinned entries" (fun _ ->
+                    let cache = ImageCache(32L * 1024L)
+                    let pixels = Array.create (16 * 16 * 4) 255uy
+                    cache.Add("pinned", 1L, image 16 16 pixels) |> ignore
+                    cache.Pin "pinned"
+
+                    for index in 1..20 do
+                        cache.Add($"other-{index}", 1L, image 16 16 pixels) |> ignore
+
+                    Expect.isSome (cache.TryGet("pinned", 1L)) "pinned entry is retained"
+                    Expect.isTrue (cache.Stats.Bytes >= 0L) "bytes are accounted")
+
+                testCase "A changed version misses and reloads" (fun _ ->
+                    let cache = ImageCache(1024L)
+                    let pixels = Array.create (4 * 4 * 4) 255uy
+                    cache.Add("asset", 1L, image 4 4 pixels) |> ignore
+                    Expect.isSome (cache.TryGet("asset", 1L)) "hit"
+                    Expect.isNone (cache.TryGet("asset", 2L)) "version miss") ]
+
+          testList
+              "PathTessellator"
+              [ testCase "A rectangle fills to two triangles with the expected area" (fun _ ->
+                    let path =
+                        Path.Rectangle
+                            { X = 0f
+                              Y = 0f
+                              Width = 100f
+                              Height = 50f }
+
+                    let mesh = PathTessellator.fill path 0.25f
+                    Expect.equal mesh.TriangleCount 2 "triangles"
+
+                    let area =
+                        [ for index in 0..3 .. mesh.Indices.Length - 3 do
+                              let a = mesh.Vertices[mesh.Indices[index]]
+                              let b = mesh.Vertices[mesh.Indices[index + 1]]
+                              let c = mesh.Vertices[mesh.Indices[index + 2]]
+
+                              yield abs ((b.Px - a.Px) * (c.Py - a.Py) - (b.Py - a.Py) * (c.Px - a.Px)) * 0.5f ]
+                        |> List.sum
+
+                    Expect.isTrue (abs (area - 5000f) < 1f) $"area was {area}")
+
+                testCase "Curves and arcs flatten into connected contours" (fun _ ->
+                    let builder = PathBuilder()
+                    builder.MoveTo(0f, 0f)
+                    builder.CubicTo(0f, 50f, 50f, 50f, 50f, 0f)
+                    builder.QuadraticTo(50f, -20f, 0f, 0f)
+                    builder.ArcTo({ X = 25f; Y = 25f }, 10f, 10f, 0f, MathF.PI)
+                    let path = builder.Build()
+                    let contours = PathTessellator.flatten path 0.2f
+                    Expect.isGreaterThan contours.Length 0 "contours"
+                    Expect.isGreaterThan contours[0].Length 12 "curve points")
+
+                testCase "Strokes expand lines into triangles" (fun _ ->
+                    let builder = PathBuilder()
+                    builder.MoveTo(0f, 0f)
+                    builder.LineTo(100f, 0f)
+                    let mesh = PathTessellator.stroke (builder.Build()) 4f 0.25f
+                    Expect.isGreaterThan mesh.TriangleCount 0 "stroke triangles")
+
+                testCase "A circle without an explicit MoveTo starts at its arc" (fun _ ->
+                    let mesh = PathTessellator.fill (Path.Circle({ X = 20f; Y = 20f }, 16f)) 0.25f
+                    Expect.isGreaterThan mesh.TriangleCount 0 "circle triangles"
+                    Expect.isLessThan mesh.Vertices[0].Px 37f "first point is on the circle"
+                    Expect.isGreaterThan mesh.Vertices[0].Px 3f "first point is on the circle")
+
+                testCase "The mesh cache is bounded and reports hits" (fun _ ->
+                    let cache = TessellationCache(8, 64L * 1024L)
+
+                    for index in 1..100 do
+                        let path =
+                            Path.Rectangle
+                                { X = 0f
+                                  Y = 0f
+                                  Width = float32 index
+                                  Height = 10f }
+
+                        cache.GetOrAdd(path, true, 0f, 1f, 0.25f) |> ignore
+
+                    let stats = cache.Stats
+                    Expect.isLessThanOrEqual stats.Entries 8 "entry budget"
+                    Expect.isGreaterThan stats.Misses 0L "misses"
+
+                    let path =
+                        Path.Rectangle
+                            { X = 0f
+                              Y = 0f
+                              Width = 10f
+                              Height = 10f }
+
+                    cache.GetOrAdd(path, true, 0f, 1f, 0.25f) |> ignore
+                    cache.GetOrAdd(path, true, 0f, 1f, 0.25f) |> ignore
+                    Expect.isGreaterThan cache.Stats.Hits 0L "hits") ] ]

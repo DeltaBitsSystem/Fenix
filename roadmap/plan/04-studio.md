@@ -44,6 +44,15 @@ exposes every IDE operation to scripts and agents.
 
 ## Notes
 
+- Local Studio rework (2026-11-06): native shell, palette/rail, contextual
+  code/design/review, persisted splitters/settings, protected saves/reloads and
+  close, navigable build diagnostics, local tests, approved NuGet changes and
+  read-only Git are implemented. Evidence, commands and remaining limitations:
+  [Studio local](../../docs/studio-local.md). This does not complete P4's FCS
+  milestones or the approved integral redesign; native interaction validation
+  remains separate from controller integration and offscreen GPU captures.
+  Chat/agent/provider/cost/AI permissions are explicitly outside this delivery.
+
 - The command registry is the backbone of P5: the AI layer calls commands, not
   internal functions. Keep parameters JSON-serializable and results
   deterministic.

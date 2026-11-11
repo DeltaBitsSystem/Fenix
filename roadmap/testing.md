@@ -1,26 +1,28 @@
 # Testing Strategy
 
-> Last updated: 2026-10-21. Counts verified by running every suite.
+> Last updated: 2026-11-06. Counts verified by running every suite.
 > Roadmap context: [ROADMAP.md](../ROADMAP.md). Baseline: [audit-2026-10-17.md](audit-2026-10-17.md).
 
 All test projects are Expecto console applications. Run them with
 `dotnet run`; `dotnet test` does not discover these tests and silently passes
 with zero tests.
 
-## Current coverage (2026-10-21)
+## Current coverage (2026-11-06)
 
 | Project | Tests | Status |
 |---|---:|---|
 | `Fenix.Core.Tests` | 27 | Passing |
 | `Fenix.Layout.Tests` | 145 | Passing; incremental layout and text layout |
 | `Fenix.Dsl.Tests` | 32 | Passing; paint states, wrapping and truncation |
-| `Fenix.Elmish.Tests` | 84 | Passing; runtime, focus, input routing, clipboard, modal focus trap, cancellable async commands and the headless interaction suite |
-| `Fenix.Controls.Tests` | 361 | Passing; editing model, tokenizer, TabControl/DocumentTabs, TreeView/ListView/DataGrid, scroll panels, Dialog and interaction states |
-| `Fenix.Designer.Tests` | 27 | Passing |
-| `Fenix.IDE.Tests` | 35 | Passing; includes real compilation of an exported project |
+| `Fenix.Elmish.Tests` | 87 | Passing; fresh handlers between frames, explicit focus, disabled buttons, runtime and interaction suite |
+| `Fenix.Controls.Tests` | 368 | Passing; typed property inputs, editing, splitter proportions, vector icons, diff, tabs, trees, grids and dialogs |
+| `Fenix.Designer.Tests` | 52 | Passing; clipboard IDs, resize snap/minimum, selection and atomic gesture undo |
+| `Fenix.IDE.Tests` | 76 | Passing; real controller edit/save/design/build/run, protected batch save/close, stale gesture rejection, local runners, NuGet argv and persistence; sequenced because runtime process ownership is shared |
 | `Fenix.Platform.Tests` | 29 | Passing; SDL input mapping and services |
-| `Fenix.Ai.Tests` | 46 | Passing; OpenAI-compatible and Anthropic providers plus external agent adapters against fake servers |
-| **Executable total** | **786** | All green |
+| `Fenix.Ai.Tests` | 119 | Passing against fake providers; no paid API calls |
+| `Fenix.Engine.Core.Tests` | 7 | Passing |
+| `Fenix.Render.Tests` | 6 | Passing with GPU required on Linux/Vulkan |
+| **Executable total** | **948** | All green; GPU run uses `FENIX_GPU_SMOKE=1` |
 
 ## Required commands
 

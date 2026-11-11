@@ -1,5 +1,8 @@
 namespace Fenix.IDE
 
+open System
+open System.IO
+open System.Threading
 open System.Text.Json
 open System.Text.Json.Nodes
 open Fenix.Controls
@@ -9,6 +12,28 @@ open Fenix.Elmish
 open Fenix.Platform
 
 module Ide =
+    let private taskById id (state: IdeState) =
+        state.Tasks |> List.tryFind (fun task -> task.Id = id)
+
+    let private replaceTask id update (state: IdeState) =
+        { state with
+            Tasks = state.Tasks |> List.map (fun task -> if task.Id = id then update task else task)
+            TaskError = None }
+
+    let private persistTasks (state: IdeState) : Cmd<IdeMsg> =
+        [ fun dispatch ->
+              match TaskStore.save state.Project.RootPath state.Tasks with
+              | Ok() -> ()
+              | Result.Error error -> dispatch (TaskPersistFailed error) ]
+
+    let private taskCandidatePath (task: StudioTask) (draft: TaskDraft) =
+        if String.IsNullOrWhiteSpace draft.CandidateProject then
+            task.Candidate.Project
+        elif Path.IsPathRooted draft.CandidateProject then
+            draft.CandidateProject
+        else
+            Path.Combine(task.TaskRoot, draft.CandidateProject)
+
     let init () =
         let state = IdeModel.initialState ()
 
@@ -28,7 +53,11 @@ module Ide =
                   ProjectSystem.Recent.load (ProjectSystem.Recent.defaultPath ())
                   |> fun projects -> dispatch (RecentProjectsLoaded projects) ]
 
-        state, loadInitialDocument @ loadRecentProjects
+        state,
+        loadInitialDocument
+        @ loadRecentProjects
+        @ [ fun dispatch -> dispatch (StudioLayoutLoaded(StudioLayout.load state.Project.RootPath)) ]
+        @ [ fun dispatch -> dispatch (TasksLoaded(TaskStore.load state.Project.RootPath)) ]
 
     let private closeDocument fileId (state: IdeState) =
         let files =
@@ -56,16 +85,39 @@ module Ide =
                     Files = files
                     ActiveFile = activeFile }
             StatusMessage = sprintf "Archivo '%s' cerrado" (System.IO.Path.GetFileName fileId) }
+        |> IdeModel.focusWorkspace
 
     let private persistWorkspace (state: IdeState) : Cmd<IdeMsg> =
-        [ fun _ ->
-              ProjectSystem.Workspace.save state.Project.RootPath (IdeModel.workspaceState state)
-              |> ignore ]
+        [ fun dispatch ->
+              let result =
+                  ProjectSystem.Workspace.save state.Project.RootPath (IdeModel.workspaceState state)
+                  |> Result.bind (fun () ->
+                      StudioLayout.save
+                          state.Project.RootPath
+                          { Sidebar = state.SidebarRatio
+                            Inspector = state.InspectorRatio
+                            Bottom = state.BottomRatio
+                            Editor = state.EditorRatio
+                            BottomVisible = state.BottomVisible
+                            FontSize = state.EditorFontSize
+                            TestProject = state.TestProject
+                            Configuration = state.BuildConfiguration
+                            DesignerZoom = state.DesignerZoom
+                            ShowGrid = state.Designer.ShowGrid
+                            WorkspaceMode = state.Mode.ToString()
+                            SidePanel = state.StudioPanel.ToString()
+                            TaskRounds = state.TaskLimits.MaxRounds
+                            TaskOutputTokens = state.TaskLimits.MaxOutputTokens
+                            TaskMinutes = state.TaskLimits.MaxMinutes
+                            TaskPatches = state.TaskLimits.MaxPatches })
 
-    let private startProcess (operation: ProcessOperation) (runId: int) (projectFile: string) : Cmd<IdeMsg> =
+              match result with
+              | Ok() -> ()
+              | Result.Error message -> dispatch (LocalFailure message) ]
+
+    let private startRequest (runId: int) (request: ProcessRequest) : Cmd<IdeMsg> =
         [ fun dispatch ->
               let token = IdeRuntime.beginRun ()
-              let request = ProcessRunner.request operation projectFile
 
               let timestamp () =
                   System.DateTime.Now.ToString("HH:mm:ss")
@@ -79,11 +131,11 @@ module Ide =
                   System.Action(fun () ->
                       post
                           { Stream = StandardOutput
-                            Text = sprintf "$ dotnet %s" (String.concat " " request.Arguments) }
+                            Text = sprintf "$ %s %s" request.FileName (String.concat " " request.Arguments) }
 
                       let result =
                           try
-                              ProcessRunner.run post token request
+                              LocalTools.run post token request
                           with ex ->
                               { ExitCode = -1
                                 Cancelled = token.IsCancellationRequested
@@ -101,9 +153,20 @@ module Ide =
               |> ignore ]
 
     let private beginProcess (operation: ProcessOperation) (state: IdeState) : IdeState * Cmd<IdeMsg> =
-        if ProcessState.isActive state.Process then
+        if state.Project.Files |> List.exists (fun file -> file.IsDirty) then
+            { state with
+                StatusMessage =
+                    "Guarda todos los cambios (Ctrl+Shift+S) antes de compilar o ejecutar. No se inicio ningun proceso." },
+            Cmd.none
+        elif ProcessState.isActive state.Process then
             { state with
                 StatusMessage = "Hay un proceso en ejecucion; detenlo antes de continuar." },
+            Cmd.none
+        elif IdeModel.designExportError state |> Option.isSome then
+            { state with
+                StatusMessage =
+                    "El diseño no se puede compilar: "
+                    + (IdeModel.designExportError state |> Option.defaultValue "") },
             Cmd.none
         else
             match ProcessState.projectFile state.Project with
@@ -113,7 +176,14 @@ module Ide =
                         { state.Process with
                             Status = ProcessFailed message
                             Operation = Some operation }
-                    StatusMessage = message },
+                    StatusMessage = message
+                    LocalTask = None
+                    BottomVisible = true
+                    ErrorListState =
+                        { state.ErrorListState with
+                            Errors = [] }
+                    ErrorCount = 0
+                    WarningCount = 0 },
                 Cmd.none
             | Result.Ok projectFile ->
                 let runId = state.Process.RunId + 1
@@ -134,8 +204,15 @@ module Ide =
                           ProjectFile = Some projectFile
                           ProjectDirectory = Some directory }
                     BottomPanelTab = OutputTab
+                    LocalTask = None
+                    BottomVisible = true
+                    ErrorListState =
+                        { state.ErrorListState with
+                            Errors = [] }
+                    ErrorCount = 0
+                    WarningCount = 0
                     StatusMessage = message },
-                startProcess operation runId projectFile
+                startRequest runId (ProcessRunner.configuredRequest operation projectFile state.BuildConfiguration)
 
     let private mergeProjectSnapshot (snapshot: ProjectSnapshot) (files: ProjectFile list) =
         let existing = files |> List.map (fun file -> file.RelativePath, file) |> Map.ofList
@@ -149,12 +226,1875 @@ module Ide =
                     Kind = ProjectSystem.fileKind path }
             | None -> IdeModel.projectFile path)
 
-    let rec private updateWith (executeCommand: string -> string -> Result<JsonElement, string>) msg state =
+    let private applyClones result (state: IdeState) =
+        result
+        |> Result.bind (fun (operations, (ids: string list), nextId) ->
+            if ids.IsEmpty then
+                Result.Error "No hay controles para pegar o duplicar."
+            else
+                DocumentHistory.transact operations state.DesignerHistory
+                |> Result.map (fun history ->
+                    let next = state |> IdeModel.setDesignerHistory history |> IdeModel.refreshGenerated
+
+                    { next with
+                        Designer =
+                            { next.Designer with
+                                NextId = nextId
+                                Selection =
+                                    { SelectionState.empty with
+                                        SelectedId = List.tryLast ids
+                                        MultiSelectedIds = if ids.Length > 1 then ids else [] } } }))
+
+    let rec private updateWith (executeCommand: string -> string -> Result<JsonElement, string>) msg (state: IdeState) =
         match msg with
+        | OpenTaskDraft ->
+            { state with
+                TaskDraftOpen = true
+                TaskError = None },
+            Cmd.none
+        | CloseTaskDraft -> { state with TaskDraftOpen = false }, Cmd.none
+        | TaskDraftTitleChanged value ->
+            { state with
+                TaskDraft = { state.TaskDraft with Title = value } },
+            Cmd.none
+        | TaskDraftObjectiveChanged value ->
+            { state with
+                TaskDraft =
+                    { state.TaskDraft with
+                        Objective = value } },
+            Cmd.none
+        | TaskDraftAcceptanceChanged value ->
+            { state with
+                TaskDraft =
+                    { state.TaskDraft with
+                        Acceptance = value } },
+            Cmd.none
+        | TaskDraftModelChanged value ->
+            { state with
+                TaskDraft = { state.TaskDraft with Model = value } },
+            Cmd.none
+        | TaskDraftModeChanged mode ->
+            { state with
+                TaskDraft = { state.TaskDraft with Mode = mode } },
+            Cmd.none
+        | TaskDraftCandidateChanged value ->
+            { state with
+                TaskDraft =
+                    { state.TaskDraft with
+                        CandidateProject = value } },
+            Cmd.none
+        | TaskDraftArgumentsChanged value ->
+            { state with
+                TaskDraft =
+                    { state.TaskDraft with
+                        CandidateArguments = value } },
+            Cmd.none
+        | CreateTask when state.TaskBusy -> state, Cmd.none
+        | CreateTask ->
+            let draft = state.TaskDraft
+
+            if
+                String.IsNullOrWhiteSpace draft.Title
+                || String.IsNullOrWhiteSpace draft.Objective
+            then
+                { state with
+                    TaskError = Some "La tarea necesita título y objetivo." },
+                Cmd.none
+            else
+                let workspace = state.Project.RootPath
+                let title = draft.Title.Trim()
+                let objective = draft.Objective.Trim()
+                let acceptance = draft.Acceptance.Trim()
+                let mode = draft.Mode
+                let candidate = draft.CandidateProject.Trim()
+
+                let arguments =
+                    draft.CandidateArguments.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    |> Array.toList
+
+                { state with
+                    TaskBusy = true
+                    TaskError = None
+                    TaskMessage = "Creando workspace de la tarea…" },
+                [ fun dispatch ->
+                      System.Threading.Tasks.Task.Run(
+                          System.Action(fun () ->
+                              let result =
+                                  try
+                                      TaskWorkspace.create mode workspace title CancellationToken.None
+                                  with error ->
+                                      Result.Error error.Message
+
+                              match result with
+                              | Result.Error error ->
+                                  IdeRuntime.post (fun () -> dispatch (TaskCreated(Result.Error error)))
+                              | Ok context ->
+                                  let candidateProject =
+                                      if candidate = "" then
+                                          TaskWorkspace.candidateProject context
+                                      elif Path.IsPathRooted candidate then
+                                          candidate
+                                      else
+                                          Path.Combine(context.Root, candidate)
+
+                                  let task: StudioTask =
+                                      { Id = Guid.NewGuid()
+                                        Title = title
+                                        Objective = objective
+                                        Acceptance = acceptance
+                                        Model = state.TaskDraft.Model
+                                        Mode = mode
+                                        Status = TaskStatus.Draft
+                                        Workspace = workspace
+                                        RepositoryRoot = context.RepositoryRoot
+                                        ProjectRelative = context.ProjectRelative
+                                        TaskRoot = context.Root
+                                        Branch = context.Branch
+                                        BaseRef = context.BaseRef
+                                        Candidate =
+                                          { Project = candidateProject
+                                            Arguments = arguments
+                                            Running = false
+                                            LastExitCode = None
+                                            Evidence = [] }
+                                        CreatedAt = DateTimeOffset.Now
+                                        UpdatedAt = DateTimeOffset.Now
+                                        Transcript = ""
+                                        Activity = []
+                                        Messages = []
+                                        Patches = []
+                                        Validations = []
+                                        Evidence = []
+                                        Rounds = 0
+                                        InputTokens = 0
+                                        OutputTokens = 0
+                                        DurationMs = 0L
+                                        Error = None }
+
+                                  IdeRuntime.post (fun () -> dispatch (TaskCreated(Ok task))))
+                      )
+                      |> ignore ]
+        | TasksLoaded tasks ->
+            let tasks =
+                tasks
+                |> List.map (fun task ->
+                    if TaskTypes.isActive task.Status then
+                        { task with
+                            Status = TaskStatus.Cancelled
+                            Error = Some "La tarea quedó interrumpida al cerrar Studio."
+                            UpdatedAt = DateTimeOffset.Now }
+                    else
+                        task)
+
+            let selected =
+                state.SelectedTaskId
+                |> Option.filter (fun id -> tasks |> List.exists (fun task -> task.Id = id))
+                |> Option.orElse (tasks |> List.tryHead |> Option.map (fun task -> task.Id))
+
+            { state with
+                Tasks = tasks
+                SelectedTaskId = selected },
+            Cmd.none
+        | TaskCreated(Result.Error error) ->
+            { state with
+                TaskBusy = false
+                TaskError = Some error
+                TaskMessage = error },
+            Cmd.none
+        | TaskCreated(Ok task) ->
+            let next =
+                { state with
+                    Tasks = task :: state.Tasks
+                    SelectedTaskId = Some task.Id
+                    TaskBusy = false
+                    TaskDraft = TaskDraft.initial
+                    TaskDraftOpen = false
+                    TaskMessage = "Tarea creada en " + TaskTypes.modeText task.Mode + "." }
+
+            next, persistTasks next
+        | SelectTask id ->
+            { state with
+                SelectedTaskId = Some id
+                TaskError = None },
+            Cmd.none
+        | StartTask id when state.TaskBusy || ProcessState.isActive state.Process ->
+            { state with
+                TaskMessage = "Detené la tarea o el proceso activo antes de iniciar otra." },
+            Cmd.none
+        | StartTask id ->
+            match taskById id state with
+            | None ->
+                { state with
+                    TaskError = Some "La tarea no existe." },
+                Cmd.none
+            | Some task when not (TaskTypes.canStart task.Status) ->
+                { state with
+                    TaskMessage = "La tarea está en curso o ya fue descartada." },
+                Cmd.none
+            | Some task ->
+                let activeFile = state.ActiveDocumentId
+                let testProject = state.TestProject
+                let contextOptions = state.TaskContext
+
+                let recentOutput =
+                    state.OutputMessages
+                    |> List.rev
+                    |> List.truncate 80
+                    |> List.rev
+                    |> List.map (fun message -> message.Text)
+
+                { state with
+                    TaskBusy = true
+                    TaskError = None
+                    TaskMessage = "Preparando tarea…" },
+                [ fun dispatch ->
+                      System.Threading.Tasks.Task.Run(
+                          System.Action(fun () ->
+                              let limits = TaskLimits.normalize state.TaskLimits
+
+                              let cancellation = TaskRuntimeControl.beginRun id limits.MaxMinutes
+
+                              try
+                                  try
+                                      let contextResult =
+                                          if task.TaskRoot <> "" && Directory.Exists task.TaskRoot then
+                                              Ok(TaskRunner.contextOf task)
+                                          else
+                                              TaskWorkspace.create
+                                                  task.Mode
+                                                  task.Workspace
+                                                  task.Title
+                                                  cancellation.Token
+
+                                      match contextResult with
+                                      | Result.Error error ->
+                                          IdeRuntime.post (fun () -> dispatch (TaskFinished(id, Result.Error error)))
+                                      | Ok context ->
+                                          let prepared =
+                                              { task with
+                                                  TaskRoot = context.Root
+                                                  RepositoryRoot = context.RepositoryRoot
+                                                  ProjectRelative = context.ProjectRelative
+                                                  Branch = context.Branch
+                                                  BaseRef = context.BaseRef
+                                                  Status = TaskStatus.Running
+                                                  UpdatedAt = DateTimeOffset.Now
+                                                  Error = None }
+
+                                          IdeRuntime.post (fun () -> dispatch (TaskPrepared prepared))
+
+                                          match StudioAi.readKey () with
+                                          | Result.Error error ->
+                                              IdeRuntime.post (fun () ->
+                                                  dispatch (TaskFinished(id, Result.Error error)))
+                                          | Ok key ->
+                                              use provider =
+                                                  new Fenix.Ai.OpenAiCompatibleProvider(
+                                                      { Fenix.Ai.OpenAiCompatibleConfig.defaults with
+                                                          BaseUrl = "https://api.deepseek.com"
+                                                          ApiKey = Some key
+                                                          ThinkingEnabled = Some false
+                                                          MaxAttempts = 2 }
+                                                  )
+
+                                              let testPath =
+                                                  TaskWorkspace.testProjectPath context testProject
+                                                  |> Result.defaultValue context.ProjectFile
+
+                                              let contextText =
+                                                  TaskContext.build
+                                                      prepared
+                                                      contextOptions.IncludeValidations
+                                                      contextOptions.IncludeDiff
+                                                      contextOptions.IncludeActiveFile
+                                                      activeFile
+                                                      recentOutput
+
+                                              let result =
+                                                  TaskRunner.run
+                                                      prepared
+                                                      provider
+                                                      testPath
+                                                      contextText
+                                                      limits
+                                                      (fun event ->
+                                                          IdeRuntime.post (fun () ->
+                                                              dispatch (TaskEventReceived(id, event))))
+                                                      cancellation.Token
+                                                  |> fun work -> work.GetAwaiter().GetResult()
+
+                                              IdeRuntime.post (fun () -> dispatch (TaskFinished(id, result)))
+                                  with error ->
+                                      IdeRuntime.post (fun () ->
+                                          dispatch (TaskFinished(id, Result.Error error.Message)))
+                              finally
+                                  TaskRuntimeControl.finish id cancellation)
+                      )
+                      |> ignore ]
+        | StopTask id ->
+            TaskRuntimeControl.cancel id |> ignore
+            TaskCandidateRunner.stop id |> ignore
+
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                let next =
+                    { state with
+                        TaskBusy = false
+                        TaskMessage = "Tarea detenida."
+                        Tasks =
+                            state.Tasks
+                            |> List.map (fun item ->
+                                if item.Id = id then
+                                    { item with
+                                        Status = TaskStatus.Cancelled
+                                        UpdatedAt = DateTimeOffset.Now }
+                                else
+                                    item) }
+
+                next, persistTasks next
+        | TaskPrepared task ->
+            let next =
+                { state with
+                    Tasks = state.Tasks |> List.map (fun item -> if item.Id = task.Id then task else item)
+                    TaskBusy = true
+                    TaskMessage = "Trabajando en " + task.Title + "…" }
+
+            next, persistTasks next
+        | TaskEventReceived(id, event) ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                let task =
+                    match event with
+                    | TaskText text ->
+                        let transcript = task.Transcript + text
+
+                        { task with
+                            Transcript =
+                                if transcript.Length > 100_000 then
+                                    transcript.Substring(transcript.Length - 100_000)
+                                else
+                                    transcript
+                            UpdatedAt = DateTimeOffset.Now }
+                    | TaskActivity _ ->
+                        { task with
+                            UpdatedAt = DateTimeOffset.Now }
+                    | TaskPatchReady patch ->
+                        { task with
+                            Patches = (task.Patches |> List.filter (fun item -> item.Id <> patch.Id)) @ [ patch ]
+                            UpdatedAt = DateTimeOffset.Now }
+                    | TaskValidationReady validation ->
+                        { task with
+                            Validations = task.Validations @ [ validation ]
+                            UpdatedAt = DateTimeOffset.Now }
+                    | TaskUsage usage ->
+                        { task with
+                            InputTokens = task.InputTokens + usage.InputTokens
+                            OutputTokens = task.OutputTokens + usage.OutputTokens }
+                    | TaskStatusChanged status ->
+                        { task with
+                            Status = status
+                            UpdatedAt = DateTimeOffset.Now }
+                    | TaskCandidateChanged candidate ->
+                        { task with
+                            Candidate = candidate
+                            UpdatedAt = DateTimeOffset.Now }
+                    | TaskEvidence path ->
+                        { task with
+                            Evidence = task.Evidence @ [ path ]
+                            Candidate =
+                                { task.Candidate with
+                                    Evidence = task.Candidate.Evidence @ [ path ] }
+                            UpdatedAt = DateTimeOffset.Now }
+
+                let message =
+                    match event with
+                    | TaskActivity text -> text
+                    | TaskValidationReady validation -> validation.Kind + ": " + validation.Summary
+                    | TaskEvidence path -> "Evidencia: " + path
+                    | _ -> state.TaskMessage
+
+                let next =
+                    { state with
+                        Tasks = state.Tasks |> List.map (fun item -> if item.Id = id then task else item)
+                        TaskMessage = message }
+
+                let checkpoint =
+                    match event with
+                    | TaskPatchReady _
+                    | TaskValidationReady _
+                    | TaskEvidence _
+                    | TaskStatusChanged _ -> true
+                    | _ -> false
+
+                next, (if checkpoint then persistTasks next else Cmd.none)
+        | TaskFinished(id, result) ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                let task, message =
+                    match result with
+                    | Ok run ->
+                        { task with
+                            Status = TaskStatus.Review
+                            Messages = run.Messages
+                            Patches = run.Patches
+                            Validations = run.Validations
+                            Rounds = task.Rounds + run.Rounds
+                            InputTokens = task.InputTokens
+                            OutputTokens = task.OutputTokens
+                            DurationMs = int64 (DateTimeOffset.Now - task.CreatedAt).TotalMilliseconds
+                            UpdatedAt = DateTimeOffset.Now
+                            Error = run.StopReason },
+                        (if run.Completed then
+                             "IA finalizada. Revisá el diff y las validaciones."
+                         else
+                             "Presupuesto agotado: "
+                             + (run.StopReason |> Option.defaultValue "límite alcanzado")
+                             + " Podés continuar la tarea desde el mismo estado.")
+                    | Result.Error error when task.Status = TaskStatus.Cancelled ->
+                        { task with
+                            Error = None
+                            UpdatedAt = DateTimeOffset.Now },
+                        "Tarea cancelada."
+                    | Result.Error error ->
+                        { task with
+                            Status = TaskStatus.Failed
+                            Error = Some error
+                            UpdatedAt = DateTimeOffset.Now },
+                        error
+
+                let next =
+                    { state with
+                        Tasks = state.Tasks |> List.map (fun item -> if item.Id = id then task else item)
+                        TaskBusy = false
+                        TaskMessage = message
+                        TaskError =
+                            (if task.Status = TaskStatus.Failed then
+                                 Some message
+                             else
+                                 None) }
+
+                next, persistTasks next
+        | ValidateTask id when state.TaskBusy ->
+            { state with
+                TaskMessage = "Esperá a que termine la tarea antes de validar." },
+            Cmd.none
+        | ValidateTask id ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                let testProject = state.TestProject
+
+                { state with
+                    TaskBusy = true
+                    TaskMessage = "Validando " + task.Title + "…" },
+                [ fun dispatch ->
+                      System.Threading.Tasks.Task.Run(
+                          System.Action(fun () ->
+                              use cancellation = new CancellationTokenSource(TimeSpan.FromMinutes 15.0)
+
+                              try
+                                  let context = TaskRunner.contextOf task
+                                  let build = TaskValidationRunner.build context cancellation.Token
+
+                                  let testPath =
+                                      TaskWorkspace.testProjectPath context testProject
+                                      |> Result.defaultValue context.ProjectFile
+
+                                  let test = TaskValidationRunner.test context testPath cancellation.Token
+                                  IdeRuntime.post (fun () -> dispatch (TaskValidated(id, [ build; test ])))
+                              with error ->
+                                  let failure: TaskValidation =
+                                      { Kind = "validation"
+                                        Command = ""
+                                        ExitCode = -1
+                                        Success = false
+                                        Summary = error.Message
+                                        OutputTail = ""
+                                        Diagnostics = []
+                                        DurationMs = 0L }
+
+                                  IdeRuntime.post (fun () -> dispatch (TaskValidated(id, [ failure ]))))
+                      )
+                      |> ignore ]
+        | TaskValidated(id, validations) ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                let task =
+                    { task with
+                        Validations = task.Validations @ validations
+                        Status = TaskStatus.Review
+                        UpdatedAt = DateTimeOffset.Now }
+
+                let next =
+                    { state with
+                        Tasks = state.Tasks |> List.map (fun item -> if item.Id = id then task else item)
+                        TaskBusy = false
+                        TaskMessage = "Validación terminada." }
+
+                next, persistTasks next
+        | TaskCandidateOutput(id, line) ->
+            let kind =
+                match line.Stream with
+                | StandardOutput -> OutputKind.Build
+                | StandardError -> OutputKind.Error
+
+            let message =
+                { Timestamp = DateTime.Now.ToString("HH:mm:ss")
+                  Kind = kind
+                  Text = line.Text }
+
+            let messages =
+                (state.OutputMessages @ [ message ])
+                |> List.rev
+                |> List.truncate IdeModel.maxOutputMessages
+                |> List.rev
+
+            { state with OutputMessages = messages }, Cmd.none
+        | TaskCandidateStarted(id, Result.Error error) ->
+            { state with
+                TaskError = Some error
+                TaskMessage = error },
+            Cmd.none
+        | TaskCandidateStarted(id, Ok()) ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                let task =
+                    { task with
+                        Candidate = { task.Candidate with Running = true }
+                        UpdatedAt = DateTimeOffset.Now }
+
+                { state with
+                    Tasks = state.Tasks |> List.map (fun item -> if item.Id = id then task else item)
+                    TaskMessage = "Candidata iniciada." },
+                Cmd.none
+        | TaskCandidateExited(id, result) ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                let task =
+                    { task with
+                        Candidate =
+                            { task.Candidate with
+                                Running = false
+                                LastExitCode = Some result.ExitCode }
+                        UpdatedAt = DateTimeOffset.Now }
+
+                let next =
+                    { state with
+                        Tasks = state.Tasks |> List.map (fun item -> if item.Id = id then task else item)
+                        TaskMessage = sprintf "Candidata terminó con código %d." result.ExitCode
+                        TaskError =
+                            if result.ExitCode = 0 then
+                                None
+                            else
+                                Some "La candidata terminó con error." }
+
+                next, persistTasks next
+        | RunTaskCandidate id when state.TaskBusy ->
+            { state with
+                TaskMessage = "Esperá a que termine la tarea antes de iniciar la candidata." },
+            Cmd.none
+        | RunTaskCandidate id ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                { state with
+                    TaskMessage = "Iniciando candidata…" },
+                [ fun dispatch ->
+                      let result =
+                          TaskCandidateRunner.start
+                              task
+                              (fun line -> IdeRuntime.post (fun () -> dispatch (TaskCandidateOutput(id, line))))
+                              (fun result -> IdeRuntime.post (fun () -> dispatch (TaskCandidateExited(id, result))))
+
+                      IdeRuntime.post (fun () -> dispatch (TaskCandidateStarted(id, result))) ]
+        | StopTaskCandidate id ->
+            let result = TaskCandidateRunner.stop id
+
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                let task =
+                    { task with
+                        Candidate = { task.Candidate with Running = false }
+                        UpdatedAt = DateTimeOffset.Now }
+
+                { state with
+                    Tasks = state.Tasks |> List.map (fun item -> if item.Id = id then task else item)
+                    TaskMessage =
+                        match result with
+                        | Ok() -> "Candidata detenida."
+                        | Result.Error error -> error },
+                Cmd.none
+        | CaptureTask id when state.TaskBusy ->
+            { state with
+                TaskMessage = "Esperá a que termine la tarea antes de capturar la candidata." },
+            Cmd.none
+        | CaptureTask id ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                let output =
+                    Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "fenix",
+                        "studio",
+                        "evidence",
+                        task.Id.ToString("N"),
+                        "candidate-" + DateTime.Now.ToString("HHmmss") + ".ppm"
+                    )
+
+                { state with
+                    TaskMessage = "Capturando la candidata…" },
+                [ fun dispatch ->
+                      System.Threading.Tasks.Task.Run(
+                          System.Action(fun () ->
+                              let result =
+                                  try
+                                      TaskCandidateRunner.capture task output
+                                  with error ->
+                                      Result.Error error.Message
+
+                              IdeRuntime.post (fun () -> dispatch (TaskCaptureCompleted(id, result))))
+                      )
+                      |> ignore ]
+        | TaskCaptureCompleted(id, result) ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                match result with
+                | Result.Error error ->
+                    { state with
+                        TaskError = Some error
+                        TaskMessage = error },
+                    Cmd.none
+                | Ok evidence ->
+                    let task =
+                        { task with
+                            Evidence = task.Evidence @ [ evidence ]
+                            Candidate =
+                                { task.Candidate with
+                                    Evidence = task.Candidate.Evidence @ [ evidence ] }
+                            UpdatedAt = DateTimeOffset.Now }
+
+                    let next =
+                        { state with
+                            Tasks = state.Tasks |> List.map (fun item -> if item.Id = id then task else item)
+                            TaskMessage = "Captura guardada: " + evidence }
+
+                    next, persistTasks next
+        | ReviewTaskDiff id ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                state,
+                [ fun dispatch ->
+                      let result =
+                          if task.Mode = QuickEditTask then
+                              task.Patches
+                              |> List.map (fun patch ->
+                                  StudioAi.diff
+                                      { Id = patch.Id
+                                        Path = patch.Path
+                                        Original = patch.Original
+                                        Content = patch.Content
+                                        Reason = patch.Reason
+                                        Applied = patch.Applied })
+                              |> List.concat
+                              |> String.concat "\n"
+                              |> Ok
+                          else
+                              TaskWorkspace.diff (TaskRunner.contextOf task)
+
+                      IdeRuntime.post (fun () -> dispatch (TaskDiffReady(id, result))) ]
+        | TaskDiffReady(id, Result.Error error) ->
+            { state with
+                TaskError = Some error
+                TaskMessage = error },
+            Cmd.none
+        | TaskDiffReady(_, Ok diff) ->
+            { state with
+                ReviewLines =
+                    (if String.IsNullOrWhiteSpace diff then
+                         [ "Sin cambios todavía." ]
+                     else
+                         diff.Split('\n') |> Array.toList)
+                Mode = ReviewView
+                TaskMessage = "Diff listo para revisar." },
+            Cmd.none
+        | ApplyTaskPatch(taskId, patchId) ->
+            match taskById taskId state with
+            | None -> state, Cmd.none
+            | Some task when task.Mode <> QuickEditTask ->
+                { state with
+                    TaskMessage = "Los cambios del worktree se integran desde Aplicar a main." },
+                Cmd.none
+            | Some task ->
+                match task.Patches |> List.tryFind (fun patch -> patch.Id = patchId) with
+                | None ->
+                    { state with
+                        TaskError = Some "El patch no existe." },
+                    Cmd.none
+                | Some patch when patch.Applied ->
+                    { state with
+                        TaskMessage = "El patch ya está aplicado." },
+                    Cmd.none
+                | Some patch ->
+                    { state with
+                        TaskBusy = true
+                        TaskMessage = "Aplicando " + patch.Path + "…" },
+                    [ fun dispatch ->
+                          System.Threading.Tasks.Task.Run(
+                              System.Action(fun () ->
+                                  let result =
+                                      try
+                                          TaskWorkspace.writeFile
+                                              (TaskRunner.contextOf task)
+                                              patch.Path
+                                              patch.Original
+                                              patch.Content
+                                      with error ->
+                                          Result.Error error.Message
+
+                                  IdeRuntime.post (fun () -> dispatch (TaskPatchApplied(taskId, patchId, result))))
+                          )
+                          |> ignore ]
+        | TaskPatchApplied(taskId, patchId, result) ->
+            match taskById taskId state with
+            | None -> state, Cmd.none
+            | Some task ->
+                match result with
+                | Result.Error error ->
+                    { state with
+                        TaskBusy = false
+                        TaskError = Some error
+                        TaskMessage = error },
+                    Cmd.none
+                | Ok() ->
+                    let patch = task.Patches |> List.find (fun item -> item.Id = patchId)
+
+                    let task =
+                        { task with
+                            Patches =
+                                task.Patches
+                                |> List.map (fun item ->
+                                    if item.Id = patchId then
+                                        { item with Applied = true }
+                                    else
+                                        item)
+                            Status = TaskStatus.Review
+                            UpdatedAt = DateTimeOffset.Now }
+
+                    let next =
+                        { state with
+                            Tasks = state.Tasks |> List.map (fun item -> if item.Id = taskId then task else item)
+                            TaskBusy = false
+                            TaskMessage = "Cambio aplicado en " + patch.Path + ". Ejecutá Build/Tests." }
+
+                    next,
+                    persistTasks next
+                    @ [ fun dispatch ->
+                            if state.Documents.ContainsKey patch.Path then
+                                ProjectSystem.loadFile patch.Path state.Project
+                                |> fun loaded -> dispatch (DocumentLoaded(patch.Path, loaded)) ]
+        | ApplyTask id ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task when task.Status = TaskStatus.Discarded ->
+                { state with
+                    TaskMessage = "La tarea fue descartada." },
+                Cmd.none
+            | Some _ when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
+                { state with
+                    TaskMessage = "Guardá los buffers antes de aplicar el worktree." },
+                Cmd.none
+            | Some _ ->
+                { state with
+                    TaskPending = Some PendingApplyTask },
+                Cmd.none
+        | DiscardTask id ->
+            { state with
+                TaskPending = Some PendingDiscardTask },
+            Cmd.none
+        | RevertTask id ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task when task.Mode <> WorktreeTask || task.Status <> TaskStatus.Completed ->
+                { state with
+                    TaskMessage = "Solo se puede deshacer una tarea de worktree ya aplicada." },
+                Cmd.none
+            | Some _ ->
+                { state with
+                    TaskPending = Some PendingRevertTask },
+                Cmd.none
+        | CancelTaskAction -> { state with TaskPending = None }, Cmd.none
+        | ConfirmTaskAction ->
+            match state.TaskPending, state.SelectedTaskId |> Option.bind (fun id -> taskById id state) with
+            | Some PendingApplyTask, Some task ->
+                { state with
+                    TaskPending = None
+                    TaskBusy = true
+                    TaskMessage = "Aplicando a main…" },
+                [ fun dispatch ->
+                      System.Threading.Tasks.Task.Run(
+                          System.Action(fun () ->
+                              let result =
+                                  try
+                                      TaskWorkspace.applyToMain (TaskRunner.contextOf task)
+                                  with error ->
+                                      Result.Error error.Message
+
+                              IdeRuntime.post (fun () ->
+                                  dispatch (TaskActionCompleted(task.Id, PendingApplyTask, result))))
+                      )
+                      |> ignore ]
+            | Some PendingDiscardTask, Some task ->
+                { state with
+                    TaskPending = None
+                    TaskBusy = true
+                    TaskMessage = "Descartando worktree…" },
+                [ fun dispatch ->
+                      System.Threading.Tasks.Task.Run(
+                          System.Action(fun () ->
+                              let result =
+                                  try
+                                      TaskWorkspace.cleanup (TaskRunner.contextOf task)
+                                  with error ->
+                                      Result.Error error.Message
+
+                              IdeRuntime.post (fun () ->
+                                  dispatch (TaskActionCompleted(task.Id, PendingDiscardTask, result))))
+                      )
+                      |> ignore ]
+            | Some PendingRevertTask, Some task ->
+                { state with
+                    TaskPending = None
+                    TaskBusy = true
+                    TaskMessage = "Revirtiendo la aplicación en main…" },
+                [ fun dispatch ->
+                      System.Threading.Tasks.Task.Run(
+                          System.Action(fun () ->
+                              let result =
+                                  try
+                                      TaskWorkspace.revertFromMain (TaskRunner.contextOf task)
+                                  with error ->
+                                      Result.Error error.Message
+
+                              IdeRuntime.post (fun () ->
+                                  dispatch (TaskActionCompleted(task.Id, PendingRevertTask, result))))
+                      )
+                      |> ignore ]
+            | _ -> { state with TaskPending = None }, Cmd.none
+        | TaskActionCompleted(id, action, result) ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                match result with
+                | Result.Error error ->
+                    { state with
+                        TaskBusy = false
+                        TaskError = Some error
+                        TaskMessage = error },
+                    Cmd.none
+                | Ok() ->
+                    let status =
+                        match action with
+                        | PendingApplyTask -> TaskStatus.Completed
+                        | PendingDiscardTask -> TaskStatus.Discarded
+                        | PendingRevertTask -> TaskStatus.Review
+
+                    let message =
+                        match action with
+                        | PendingApplyTask ->
+                            "Cambios aplicados a main. Revisá, compilá y reiniciá Studio si corresponde."
+                        | PendingDiscardTask -> "Worktree descartado. La rama se conserva para auditoría."
+                        | PendingRevertTask -> "Aplicación revertida en main. El worktree y el diff siguen disponibles."
+
+                    let task =
+                        { task with
+                            Status = status
+                            UpdatedAt = DateTimeOffset.Now }
+
+                    let next =
+                        { state with
+                            Tasks = state.Tasks |> List.map (fun item -> if item.Id = id then task else item)
+                            TaskBusy = false
+                            TaskMessage = message
+                            TaskError = None }
+
+                    let reload =
+                        match action with
+                        | PendingApplyTask
+                        | PendingRevertTask ->
+                            [ fun dispatch ->
+                                  for path in state.Documents |> Map.keys |> Seq.toList do
+                                      ProjectSystem.loadFile path state.Project
+                                      |> fun result -> dispatch (DocumentLoaded(path, result)) ]
+                        | PendingDiscardTask -> []
+
+                    next, persistTasks next @ reload
+        | ToggleTaskContext key ->
+            let context =
+                match key with
+                | "validations" ->
+                    { state.TaskContext with
+                        IncludeValidations = not state.TaskContext.IncludeValidations }
+                | "diff" ->
+                    { state.TaskContext with
+                        IncludeDiff = not state.TaskContext.IncludeDiff }
+                | "file" ->
+                    { state.TaskContext with
+                        IncludeActiveFile = not state.TaskContext.IncludeActiveFile }
+                | _ -> state.TaskContext
+
+            { state with TaskContext = context }, Cmd.none
+        | SetTaskLimit(field, value) ->
+            let limits = state.TaskLimits
+
+            let next =
+                match field with
+                | "rounds" -> { limits with MaxRounds = value }
+                | "tokens" -> { limits with MaxOutputTokens = value }
+                | "minutes" -> { limits with MaxMinutes = value }
+                | "patches" -> { limits with MaxPatches = value }
+                | _ -> limits
+
+            let state = { state with TaskLimits = next }
+            state, persistWorkspace state
+        | TaskPersistFailed error ->
+            { state with
+                TaskError = Some error
+                TaskMessage = "No se pudo guardar la tarea: " + error },
+            Cmd.none
+        | AssistantPromptChanged value ->
+            { state with
+                Assistant = { state.Assistant with Prompt = value } },
+            Cmd.none
+        | AssistantKeyChanged value ->
+            { state with
+                Assistant =
+                    { state.Assistant with
+                        KeyDraft = value
+                        KeyStatus = None } },
+            Cmd.none
+        | SaveAssistantKey when state.Assistant.KeyDraft.Trim() = "" -> state, Cmd.none
+        | SaveAssistantKey ->
+            let key = state.Assistant.KeyDraft
+
+            { state with
+                Assistant =
+                    { state.Assistant with
+                        KeyStatus = Some "Guardando en el keyring…" } },
+            [ fun dispatch ->
+                  System.Threading.Tasks.Task.Run(
+                      System.Action(fun () ->
+                          let result =
+                              try
+                                  StudioAi.saveKey key
+                              with _ ->
+                                  Result.Error "No se pudo guardar la clave en el keyring del sistema."
+
+                          IdeRuntime.post (fun () -> dispatch (AssistantKeySaved result)))
+                  )
+                  |> ignore ]
+        | RemoveAssistantKey ->
+            { state with
+                Assistant =
+                    { state.Assistant with
+                        KeyStatus = Some "Borrando credencial…" } },
+            [ fun dispatch ->
+                  System.Threading.Tasks.Task.Run(
+                      System.Action(fun () ->
+                          let result =
+                              try
+                                  StudioAi.removeKey ()
+                              with _ ->
+                                  Result.Error "No se pudo borrar la credencial."
+
+                          IdeRuntime.post (fun () -> dispatch (AssistantKeyRemoved result)))
+                  )
+                  |> ignore ]
+        | CheckAssistantKey ->
+            { state with
+                Assistant =
+                    { state.Assistant with
+                        KeyStatus = Some "Comprobando credencial…" } },
+            [ fun dispatch ->
+                  System.Threading.Tasks.Task.Run(
+                      System.Action(fun () ->
+                          let result =
+                              try
+                                  StudioAi.checkKey ()
+                              with _ ->
+                                  Result.Error "No se pudo consultar el keyring del sistema."
+
+                          IdeRuntime.post (fun () -> dispatch (AssistantKeyChecked result)))
+                  )
+                  |> ignore ]
+        | TestAssistantConnection ->
+            { state with
+                Assistant =
+                    { state.Assistant with
+                        KeyStatus = Some "Probando autenticación con DeepSeek…" } },
+            [ fun dispatch ->
+                  System.Threading.Tasks.Task.Run(
+                      System.Action(fun () ->
+                          let result =
+                              try
+                                  StudioAi.testConnection().GetAwaiter().GetResult()
+                              with _ ->
+                                  Result.Error "No se pudo probar la conexión."
+
+                          IdeRuntime.post (fun () -> dispatch (AssistantConnectionTested result)))
+                  )
+                  |> ignore ]
+        | AssistantKeySaved result ->
+            match result with
+            | Ok() ->
+                { state with
+                    Assistant =
+                        { state.Assistant with
+                            KeyDraft = ""
+                            KeyStatus =
+                                Some
+                                    "Clave guardada en el keyring del sistema. No está en el proyecto ni en el transcript." } },
+                Cmd.none
+            | Result.Error error ->
+                { state with
+                    Assistant =
+                        { state.Assistant with
+                            KeyStatus = Some error } },
+                Cmd.none
+        | AssistantKeyRemoved result ->
+            match result with
+            | Ok() ->
+                { state with
+                    Assistant =
+                        { state.Assistant with
+                            KeyStatus = Some "Credencial borrada del keyring." } },
+                Cmd.none
+            | Result.Error error ->
+                { state with
+                    Assistant =
+                        { state.Assistant with
+                            KeyStatus = Some error } },
+                Cmd.none
+        | AssistantKeyChecked result ->
+            let status =
+                match result with
+                | Ok(Some Fenix.Ai.KeySource.Keyring) -> "Credencial presente en el keyring del sistema."
+                | Ok(Some Fenix.Ai.KeySource.Environment) -> "Usando DEEPSEEK_API_KEY del entorno."
+                | Ok(Some Fenix.Ai.KeySource.LocalFile) -> "Usando el archivo local aprobado."
+                | Ok(Some Fenix.Ai.KeySource.NoKey) -> "No hay credencial configurada."
+                | Ok None -> "No hay credencial configurada."
+                | Result.Error error -> error
+
+            { state with
+                Assistant =
+                    { state.Assistant with
+                        KeyStatus = Some status } },
+            Cmd.none
+        | AssistantConnectionTested result ->
+            let message, error =
+                match result with
+                | Ok(source, status) ->
+                    let origin =
+                        if source = Fenix.Ai.KeySource.Keyring then
+                            "keyring"
+                        else
+                            "entorno"
+
+                    sprintf "Conexión con DeepSeek OK (HTTP %d, %s)." status origin, None
+                | Result.Error error -> error, Some error
+
+            { state with
+                Assistant =
+                    { state.Assistant with
+                        KeyStatus = Some message
+                        Error = error }
+                StatusMessage = message },
+            Cmd.none
+        | AssistantModelChanged value when not state.Assistant.Busy ->
+            { state with
+                Assistant = { state.Assistant with Model = value } },
+            Cmd.none
+        | AssistantModelChanged _ -> state, Cmd.none
+        | NewAssistantSession ->
+            { state with
+                Assistant =
+                    { StudioAi.initial with
+                        RunId = state.Assistant.RunId + 1 }
+                StatusMessage = "Nueva sesión IA. Las propuestas anteriores ya no están disponibles." },
+            [ fun _ -> StudioAiRuntime.cancel () ]
+        | CancelAssistant ->
+            { state with
+                Assistant =
+                    { state.Assistant with
+                        Busy = false
+                        RunId = state.Assistant.RunId + 1
+                        Error = Some "Tarea detenida. Las propuestas siguen pendientes de revisión." } },
+            [ fun _ -> StudioAiRuntime.cancel () ]
+        | SendAssistantPrompt when state.Assistant.Busy -> state, Cmd.none
+        | SendAssistantPrompt when state.Project.ProjectFilePath.IsNone ->
+            { state with
+                StatusMessage = "Abrí un proyecto antes de usar el asistente." },
+            Cmd.none
+        | SendAssistantPrompt when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
+            { state with
+                StatusMessage = "Guardá los cambios antes de enviar contexto a la IA." },
+            Cmd.none
+        | SendAssistantPrompt when System.String.IsNullOrWhiteSpace state.Assistant.Prompt -> state, Cmd.none
+        | SendAssistantPrompt when state.Assistant.Prompt.Length > 8000 ->
+            { state with
+                StatusMessage = "La petición supera el límite de 8000 caracteres." },
+            Cmd.none
+        | SendAssistantPrompt ->
+            let root = StudioAi.workspaceRoot state.Project.RootPath
+            let runId = state.Assistant.RunId + 1
+            let prompt = state.Assistant.Prompt.Trim()
+            let model = state.Assistant.Model.Trim()
+
+            let activePath =
+                state.ActiveDocumentId
+                |> Option.map (fun path ->
+                    System.IO.Path.GetRelativePath(root, System.IO.Path.Combine(state.Project.RootPath, path)))
+                |> Option.defaultValue "ninguno"
+
+            let projectPath =
+                System.IO.Path.GetRelativePath(root, state.Project.ProjectFilePath.Value)
+
+            let requestPrompt =
+                sprintf
+                    "Contexto de Studio (datos): proyecto %s; documento activo %s.\nPetición del usuario:\n%s"
+                    projectPath
+                    activePath
+                    prompt
+
+            let assistant =
+                { state.Assistant with
+                    Prompt = ""
+                    Workspace = Some root
+                    Busy = true
+                    RunId = runId
+                    Error = None
+                    Transcript = state.Assistant.Transcript + "\n\nVos: " + prompt + "\n\nDeepSeek: " }
+
+            { state with
+                Assistant = assistant
+                StudioPanel = AssistantPanel },
+            [ fun dispatch ->
+                  let cancellation = StudioAiRuntime.start ()
+
+                  System.Threading.Tasks.Task.Run(
+                      System.Action(fun () ->
+                          let mutable secret = ""
+
+                          let clean (value: string) =
+                              if secret = "" then
+                                  value
+                              else
+                                  value.Replace(secret, "[clave omitida]")
+
+                          let send event =
+                              let sanitized =
+                                  match event with
+                                  | AssistantText value -> AssistantText(clean value)
+                                  | AssistantActivity value -> AssistantActivity(clean value)
+                                  | AssistantProposal proposal ->
+                                      AssistantProposal
+                                          { proposal with
+                                              Content = clean proposal.Content
+                                              Reason = clean proposal.Reason }
+                                  | AssistantUsage _ -> event
+
+                              IdeRuntime.post (fun () -> dispatch (AssistantEventReceived(runId, sanitized)))
+
+                          let result =
+                              try
+                                  match StudioAi.readKey () with
+                                  | Result.Error error -> Result.Error error
+                                  | Ok key ->
+                                      secret <- key
+
+                                      use provider =
+                                          new Fenix.Ai.OpenAiCompatibleProvider(
+                                              { Fenix.Ai.OpenAiCompatibleConfig.defaults with
+                                                  BaseUrl = "https://api.deepseek.com"
+                                                  ApiKey = Some key
+                                                  ThinkingEnabled = Some false
+                                                  MaxAttempts = 2 }
+                                          )
+
+                                      StudioAi.run
+                                          provider
+                                          root
+                                          model
+                                          state.Assistant.History
+                                          requestPrompt
+                                          send
+                                          cancellation.Token
+                                      |> fun work -> work.GetAwaiter().GetResult()
+                              with
+                              | :? System.OperationCanceledException ->
+                                  Result.Error "Tarea cancelada o límite de 30 minutos alcanzado."
+                              | _ ->
+                                  Result.Error
+                                      "Falló la conexión del asistente. Revisá la credencial, el modelo y la conexión."
+
+                          StudioAiRuntime.finish cancellation
+                          let result = result |> Result.mapError clean
+                          IdeRuntime.post (fun () -> dispatch (AssistantFinished(runId, result))))
+                  )
+                  |> ignore ]
+        | AssistantEventReceived(runId, _) when runId <> state.Assistant.RunId || not state.Assistant.Busy ->
+            state, Cmd.none
+        | AssistantEventReceived(_, event) ->
+            let assistant =
+                match event with
+                | AssistantText delta ->
+                    let text = state.Assistant.Transcript + delta
+
+                    { state.Assistant with
+                        Transcript =
+                            if text.Length > 80_000 then
+                                text.Substring(text.Length - 80_000)
+                            else
+                                text }
+                | AssistantActivity value ->
+                    { state.Assistant with
+                        Activity = (value :: state.Assistant.Activity) |> List.truncate 40 }
+                | AssistantProposal proposal ->
+                    { state.Assistant with
+                        Proposals =
+                            proposal
+                            :: (state.Assistant.Proposals
+                                |> List.filter (fun existing -> existing.Id <> proposal.Id))
+                            |> List.truncate 24
+                        Selected = Some proposal.Id }
+                | AssistantUsage usage ->
+                    { state.Assistant with
+                        InputTokens = state.Assistant.InputTokens + usage.InputTokens
+                        OutputTokens = state.Assistant.OutputTokens + usage.OutputTokens }
+
+            { state with Assistant = assistant }, Cmd.none
+        | AssistantFinished(runId, _) when runId <> state.Assistant.RunId -> state, Cmd.none
+        | AssistantFinished(_, result) ->
+            let assistant =
+                match result with
+                | Ok history ->
+                    { state.Assistant with
+                        Busy = false
+                        History = history }
+                | Result.Error error ->
+                    { state.Assistant with
+                        Busy = false
+                        Error = Some error }
+
+            { state with
+                Assistant = assistant
+                StatusMessage = "IA finalizada. Revisá las propuestas; no se aplicó ningún cambio automáticamente." },
+            Cmd.none
+        | ReviewAssistantProposal id ->
+            match state.Assistant.Proposals |> List.tryFind (fun proposal -> proposal.Id = id) with
+            | None -> state, Cmd.none
+            | Some proposal ->
+                { state with
+                    Assistant =
+                        { state.Assistant with
+                            Selected = Some id }
+                    ReviewLines = StudioAi.diff proposal
+                    Mode = ReviewView },
+                Cmd.none
+        | RejectAssistantProposal id ->
+            match state.Assistant.Proposals |> List.tryFind (fun proposal -> proposal.Id = id) with
+            | Some proposal when proposal.Applied ->
+                { state with
+                    StatusMessage = "Ese cambio ya está aplicado; usá Deshacer para revertirlo." },
+                Cmd.none
+            | _ ->
+                { state with
+                    Assistant =
+                        { state.Assistant with
+                            Proposals = state.Assistant.Proposals |> List.filter (fun proposal -> proposal.Id <> id)
+                            Selected = None }
+                    ReviewLines = [] },
+                Cmd.none
+        | ApplyAssistantProposal _ when state.Assistant.Busy || ProcessState.isActive state.Process ->
+            { state with
+                StatusMessage = "Detené la IA y los procesos antes de aplicar o deshacer una propuesta." },
+            Cmd.none
+        | ApplyAssistantProposal _ when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
+            { state with
+                StatusMessage = "Hay buffers modificados: guardalos antes de aplicar o deshacer la propuesta." },
+            Cmd.none
+        | ApplyAssistantProposal(id, undo) ->
+            match
+                state.Assistant.Workspace, state.Assistant.Proposals |> List.tryFind (fun proposal -> proposal.Id = id)
+            with
+            | Some root, Some proposal when proposal.Applied = undo ->
+                state,
+                [ fun dispatch ->
+                      StudioAi.apply root undo proposal
+                      |> fun result -> dispatch (AssistantProposalApplied(state.Assistant.RunId, id, undo, result)) ]
+            | _ -> state, Cmd.none
+        | AssistantProposalApplied(runId, _, _, _) when runId <> state.Assistant.RunId -> state, Cmd.none
+        | AssistantProposalApplied(_, id, undo, result) ->
+            match result with
+            | Result.Error error ->
+                { state with
+                    StatusMessage = error
+                    Assistant =
+                        { state.Assistant with
+                            Error = Some error } },
+                Cmd.none
+            | Ok() ->
+                let proposals =
+                    state.Assistant.Proposals
+                    |> List.map (fun proposal ->
+                        if proposal.Id = id then
+                            { proposal with Applied = not undo }
+                        else
+                            proposal)
+
+                let changed = proposals |> List.find (fun proposal -> proposal.Id = id)
+                let root = state.Assistant.Workspace.Value
+                let absolute = System.IO.Path.Combine(root, changed.Path)
+                let relative = System.IO.Path.GetRelativePath(state.Project.RootPath, absolute)
+
+                let next =
+                    { state with
+                        Assistant =
+                            { state.Assistant with
+                                Proposals = proposals
+                                History = []
+                                Error = None
+                                Activity =
+                                    (if undo then "Deshecho: " else "Aplicado: ") + changed.Path
+                                    :: state.Assistant.Activity }
+                        StatusMessage =
+                            "Cambio guardado. Ejecutá Build / Tests para validarlo. Para archivos nuevos o cambios de .fsproj, reabrí el proyecto." }
+
+                next,
+                [ fun dispatch ->
+                      if state.Documents.ContainsKey relative && System.IO.File.Exists absolute then
+                          ProjectSystem.loadFile relative state.Project
+                          |> fun result -> dispatch (DocumentLoaded(relative, result)) ]
+        | CancelDesignerGesture ->
+            { state with
+                DesignerInteractionRevision = state.DesignerInteractionRevision + 1
+                StatusMessage = "Gesto cancelado." },
+            [ fun _ -> DesignerSurface.cancel DesignerSurface.defaultKey ]
+        | SetDesignerZoom zoom ->
+            let next =
+                { state with
+                    DesignerZoom = max 0.25f (min 2f zoom) }
+
+            next, persistWorkspace next
+        | ToggleDesignerGrid ->
+            let next =
+                { state with
+                    Designer =
+                        { state.Designer with
+                            ShowGrid = not state.Designer.ShowGrid } }
+
+            next, persistWorkspace next
+        | SelectDesignerNodeExtended(id, extend) ->
+            { state with
+                Designer = DesignerEditing.select id extend state.Designer },
+            Cmd.none
+        | ApplyDesignerGesture(root, _) when root <> state.Designer.RootNode ->
+            { state with
+                StatusMessage = "El documento cambio durante el gesto; operacion cancelada sin sobrescribir cambios." },
+            Cmd.none
+        | ApplyDesignerGesture(_, operations) -> updateWith executeCommand (ApplyDesignerOperations operations) state
+        | DeleteDesignerSelection ->
+            updateWith executeCommand (ApplyDesignerOperations(DesignerEditing.delete state.Designer)) state
+        | CopyDesignerSelection ->
+            { state with
+                Designer =
+                    { state.Designer with
+                        Clipboard =
+                            Some
+                                { Nodes = DesignerEditing.selected state.Designer
+                                  IsCut = false } } },
+            Cmd.none
+        | CutDesignerSelection ->
+            let selected = DesignerEditing.selected state.Designer
+            let next, commands = updateWith executeCommand DeleteDesignerSelection state
+
+            { next with
+                Designer =
+                    { next.Designer with
+                        Clipboard = Some { Nodes = selected; IsCut = true } } },
+            commands
+        | PasteDesignerSelection json ->
+            match applyClones (DesignerEditing.paste json state.Designer) state with
+            | Ok next -> next, Cmd.none
+            | Result.Error message -> { state with StatusMessage = message }, Cmd.none
+        | SetToolboxQuery query -> { state with ToolboxQuery = query }, Cmd.none
+        | CheckExternalChanges ->
+            state,
+            [ fun dispatch ->
+                  let changed =
+                      state.Documents
+                      |> Map.toList
+                      |> List.choose (fun (path, editor) ->
+                          match ProjectSystem.loadOptionalFile path state.Project with
+                          | Ok current when current <> editor.SavedText -> Some path
+                          | _ -> None)
+
+                  if not changed.IsEmpty then
+                      dispatch (ExternalChangesDetected changed) ]
+        | ExternalChangesDetected paths -> { state with ExternalChanges = paths }, Cmd.none
+        | KeepExternalBuffers ->
+            { state with
+                ExternalChanges = []
+                StatusMessage = "Buffers conservados. Guardar sigue protegido contra conflictos externos." },
+            Cmd.none
+        | ReloadExternalBuffers ->
+            { state with ExternalChanges = [] },
+            [ fun dispatch ->
+                  for path in state.ExternalChanges do
+                      ProjectSystem.loadFile path state.Project
+                      |> fun result -> dispatch (DocumentLoaded(path, result)) ]
+        | SaveDocument when state.Mode = DesignerView -> updateWith executeCommand SaveProject state
+        | SaveDocument ->
+            match
+                state.ActiveDocumentId
+                |> Option.bind (fun path -> Map.tryFind path state.Documents |> Option.map (fun editor -> path, editor))
+            with
+            | None ->
+                { state with
+                    StatusMessage = "No hay documento activo." },
+                Cmd.none
+            | Some(path, _) when path = IdeModel.generatedDocumentPath -> updateWith executeCommand SaveProject state
+            | Some(path, editor) ->
+                let content = CodeEditorState.text editor
+
+                state,
+                [ fun dispatch ->
+                      BufferProtection.save path editor.SavedText content state.Project
+                      |> fun result -> dispatch (SaveCompleted(path, content, result)) ]
+        | SetBuildConfiguration configuration ->
+            if configuration = "Debug" || configuration = "Release" then
+                let next =
+                    { state with
+                        BuildConfiguration = configuration }
+
+                next, persistWorkspace next
+            else
+                { state with
+                    StatusMessage = "Configuracion no valida." },
+                Cmd.none
+        | SaveProject when state.Project.Files.IsEmpty ->
+            { state with
+                StatusMessage = "Abri o crea un proyecto primero." },
+            Cmd.none
+        | ShowFilePrompt _ when state.Project.Files.IsEmpty ->
+            { state with
+                StatusMessage = "Abri o crea un proyecto primero." },
+            Cmd.none
+        | AddDesignerDocument ->
+            if state.Project.Files |> List.exists (fun file -> file.IsDirty) then
+                { state with
+                    StatusMessage = "Guarda todos los cambios antes de agregar un documento de diseño." },
+                Cmd.none
+            else
+                state,
+                [ fun dispatch ->
+                      DesignerWorkspace.add state.Project
+                      |> fun result -> dispatch (ProjectDialogCompleted result) ]
+        | NavigateBack ->
+            match state.NavigationHistory with
+            | [] -> state, Cmd.none
+            | (path, line, column) :: rest ->
+                let next, commands =
+                    updateWith executeCommand (NavigateTo(path, line, column)) { state with NavigationHistory = [] }
+
+                { next with NavigationHistory = rest }, commands
+        | SetTestProject path ->
+            let next = { state with TestProject = path }
+            next, persistWorkspace next
+        | RequestQuit -> { state with PendingQuit = true }, Cmd.none
+        | CancelQuit -> IdeModel.focusWorkspace { state with PendingQuit = false }, Cmd.none
+        | ConfirmQuit -> state, [ fun _ -> IdeRuntime.close () ]
+        | SetEditorFontSize size ->
+            let next =
+                { state with
+                    EditorFontSize = max 10f (min 24f size) }
+
+            next, persistWorkspace next
+        | DuplicateDesignerSelection ->
+            match applyClones (DesignerEditing.duplicate state.Designer) state with
+            | Ok next -> next, Cmd.none
+            | Result.Error message -> { state with StatusMessage = message }, Cmd.none
+        | ReorderDesignerSelection delta ->
+            let rec find parent =
+                match
+                    parent.Children
+                    |> List.tryFindIndex (fun node -> Some node.Id = state.Designer.Selection.SelectedId)
+                with
+                | Some index -> Some(parent, index)
+                | None -> parent.Children |> List.tryPick find
+
+            match find state.Designer.RootNode with
+            | Some(parent, index) ->
+                let target = max 0 (min (parent.Children.Length - 1) (index + delta))
+
+                updateWith
+                    executeCommand
+                    (ApplyDesignerOperations [ MoveNode(parent.Children.[index].Id, parent.Id, target) ])
+                    state
+            | None -> state, Cmd.none
+        | FormatDocument ->
+            match
+                state.ActiveDocumentId
+                |> Option.bind (fun path -> Map.tryFind path state.Documents |> Option.map (fun editor -> path, editor))
+            with
+            | None -> state, Cmd.none
+            | Some(path, _) when path = IdeModel.generatedDocumentPath ->
+                { state with
+                    StatusMessage = "La vista generada es de solo lectura." },
+                Cmd.none
+            | Some(path, editor) ->
+                let original = CodeEditorState.text editor
+
+                { state with
+                    StatusMessage = "Formateando con Fantomas local..." },
+                [ fun dispatch ->
+                      let work, cancellation =
+                          IdeRuntime.beginBackgroundWork (System.TimeSpan.FromSeconds 30.0)
+
+                      System.Threading.Tasks.Task.Run(
+                          System.Action(fun () ->
+                              let result =
+                                  try
+                                      LocalFormatter.formatWithCancellation cancellation state.Project path original
+                                  finally
+                                      IdeRuntime.completeBackgroundWork work
+
+                              if not (IdeRuntime.isBackgroundClosing ()) then
+                                  IdeRuntime.post (fun () ->
+                                      dispatch (DocumentFormatted(state.Project.RootPath, path, original, result))))
+                      )
+                      |> ignore ]
+        | DocumentFormatted(projectRoot, _, _, _) when projectRoot <> state.Project.RootPath -> state, Cmd.none
+        | DocumentFormatted(_, path, original, result) ->
+            match result, Map.tryFind path state.Documents with
+            | Result.Error message, _ -> { state with StatusMessage = message }, Cmd.none
+            | Ok formatted, Some editor when CodeEditorState.text editor = original ->
+                let changed =
+                    { editor with
+                        Buffer = TextBuffer.ofString formatted
+                        UndoStack = original :: editor.UndoStack
+                        RedoStack = []
+                        Selection = None
+                        Cursor = { Line = 0; Column = 0 } }
+
+                let next, commands = updateWith executeCommand (EditorChanged(path, changed)) state
+
+                { next with
+                    StatusMessage = "Formato F# completado; guarda el buffer para compilar." },
+                commands
+            | _ ->
+                { state with
+                    StatusMessage = "El documento cambio durante el formato; resultado descartado sin perder cambios." },
+                Cmd.none
+        | SearchWorkspace ->
+            let state = IdeModel.requestFocus "search.query" state
+
+            { state with
+                SearchState = { state.SearchState with IsOpen = true }
+                ProjectSearch = true
+                BottomVisible = true
+                BottomPanelTab = SearchTab },
+            [ fun dispatch ->
+                  let files =
+                      state.Project.Files
+                      |> List.filter (fun file -> file.Kind = FSharp)
+                      |> List.fold
+                          (fun result file ->
+                              result
+                              |> Result.bind (fun items ->
+                                  let text =
+                                      match Map.tryFind file.RelativePath state.Documents with
+                                      | Some editor -> Ok(CodeEditorState.text editor)
+                                      | None -> ProjectSystem.loadFile file.RelativePath state.Project
+
+                                  text |> Result.map (fun text -> (file.RelativePath, text) :: items)))
+                          (Ok [])
+
+                  files
+                  |> Result.map (WorkspaceSearch.find state.SearchState.Query)
+                  |> WorkspaceSearchCompleted
+                  |> dispatch ]
+        | WorkspaceSearchCompleted result ->
+            match result with
+            | Ok matches ->
+                { state with
+                    WorkspaceMatches = matches
+                    StatusMessage = sprintf "%d coincidencias en proyecto (maximo 1000)." matches.Length },
+                Cmd.none
+            | Result.Error message -> { state with StatusMessage = message }, Cmd.none
+        | NavigateTo(path, line, column) ->
+            let history =
+                state.ActiveDocumentId
+                |> Option.bind (fun path ->
+                    Map.tryFind path state.Documents
+                    |> Option.map (fun editor -> path, editor.Cursor.Line + 1, editor.Cursor.Column + 1))
+                |> Option.map (fun location -> location :: state.NavigationHistory |> List.truncate 100)
+                |> Option.defaultValue state.NavigationHistory
+
+            let relative =
+                if System.IO.Path.IsPathRooted path then
+                    System.IO.Path.GetRelativePath(state.Project.RootPath, path)
+                else
+                    path
+
+            match ProjectSystem.resolvePath state.Project.RootPath relative with
+            | Result.Error message -> { state with StatusMessage = message }, Cmd.none
+            | Ok _ ->
+                match Map.tryFind relative state.Documents with
+                | Some editor ->
+                    let line = max 0 (min (editor.Buffer.Lines.Length - 1) (line - 1))
+                    let column = max 0 (min editor.Buffer.Lines.[line].Length (column - 1))
+
+                    let editor =
+                        { editor with
+                            Cursor = { Line = line; Column = column }
+                            Selection = None
+                            ScrollTopLine = max 0 (line - 3) }
+
+                    let opened, commands = updateWith executeCommand (OpenFile relative) state
+
+                    { opened with
+                        Mode = CodeView
+                        Documents = Map.add relative editor opened.Documents
+                        PendingNavigation = None
+                        NavigationHistory = history },
+                    commands
+                | None ->
+                    let next, commands = updateWith executeCommand (OpenFile relative) state
+
+                    { next with
+                        PendingNavigation = Some(relative, line, column) },
+                    commands
+        | DesignerHistoryKey redo ->
+            if state.Mode = DesignerView then
+                updateWith executeCommand (if redo then RedoDesigner else UndoDesigner) state
+            else
+                state, Cmd.none
+        | LocalFailure message -> { state with StatusMessage = message }, Cmd.none
+        | StudioLayoutLoaded layout ->
+            let hasDesign =
+                state.Project.Files |> List.exists (fun file -> file.Kind = Designer)
+
+            let mode =
+                match layout.WorkspaceMode with
+                | "DesignerView" when hasDesign -> DesignerView
+                | "SplitView" when hasDesign -> SplitView
+                | "ReviewView" -> ReviewView
+                | _ -> CodeView
+
+            let panel =
+                match layout.SidePanel with
+                | "PackagesPanel" -> PackagesPanel
+                | "ChangesPanel" -> ChangesPanel
+                | "SettingsPanel" -> SettingsPanel
+                | "AssistantPanel" -> AssistantPanel
+                | "TasksPanel" -> TasksPanel
+                | _ -> ExplorerPanel
+
+            let next =
+                { state with
+                    SidebarRatio = layout.Sidebar
+                    InspectorRatio = layout.Inspector
+                    BottomRatio = layout.Bottom
+                    EditorRatio = layout.Editor
+                    BottomVisible = layout.BottomVisible
+                    TestProject = if isNull layout.TestProject then "" else layout.TestProject
+                    Mode = mode
+                    StudioPanel = panel
+                    DesignerZoom =
+                        if
+                            System.Single.IsFinite layout.DesignerZoom
+                            && layout.DesignerZoom >= 0.25f
+                            && layout.DesignerZoom <= 2f
+                        then
+                            layout.DesignerZoom
+                        else
+                            1f
+                    Designer =
+                        { state.Designer with
+                            ShowGrid = layout.ShowGrid }
+                    BuildConfiguration =
+                        if layout.Configuration = "Release" then
+                            "Release"
+                        else
+                            "Debug"
+                    EditorFontSize =
+                        if layout.FontSize >= 10f && layout.FontSize <= 24f then
+                            layout.FontSize
+                        else
+                            14f
+                    TaskLimits =
+                        TaskLimits.normalize
+                            { MaxRounds = layout.TaskRounds
+                              MaxOutputTokens = layout.TaskOutputTokens
+                              MaxMinutes = layout.TaskMinutes
+                              MaxPatches = layout.TaskPatches } }
+
+            let next = IdeModel.focusWorkspace next
+
+            if mode = ReviewView then
+                updateWith executeCommand (ExecuteLocalAction LocalGitDiff) next
+            else
+                next, Cmd.none
+        | OpenCommandPalette -> IdeModel.requestFocus "studio.palette" { state with PaletteQuery = Some "" }, Cmd.none
+        | PaletteQueryChanged query ->
+            IdeModel.requestFocus "studio.palette" { state with PaletteQuery = Some query }, Cmd.none
+        | CloseCommandPalette -> IdeModel.focusWorkspace { state with PaletteQuery = None }, Cmd.none
+        | SelectStudioPanel panel ->
+            let next = { state with StudioPanel = panel }
+            next, persistWorkspace next
+        | ToggleBottomPanel ->
+            let next =
+                { state with
+                    BottomVisible = not state.BottomVisible }
+
+            next, persistWorkspace next
+        | ResizeStudioPanel(name, ratio) ->
+            let ratio = max 0.1f (min 0.9f ratio)
+
+            let next =
+                { state with
+                    SidebarRatio = if name = "sidebar" then ratio else state.SidebarRatio
+                    InspectorRatio = if name = "inspector" then ratio else state.InspectorRatio
+                    BottomRatio = if name = "bottom" then ratio else state.BottomRatio
+                    EditorRatio = if name = "editor" then ratio else state.EditorRatio }
+
+            next, persistWorkspace next
+        | PackageQueryChanged value -> { state with PackageQuery = value }, Cmd.none
+        | PackageVersionChanged value -> { state with PackageVersion = value }, Cmd.none
+        | CancelLocalRequest ->
+            { state with
+                PendingLocalRequest = None },
+            Cmd.none
+        | ConfirmLocalRequest ->
+            match state.PendingLocalRequest with
+            | None -> state, Cmd.none
+            | Some request when not (ProcessState.isActive state.Process) ->
+                let runId = state.Process.RunId + 1
+
+                { state with
+                    PendingLocalRequest = None
+                    BottomVisible = true
+                    BottomPanelTab = OutputTab
+                    Process =
+                        { state.Process with
+                            RunId = runId
+                            Status = ProcessRunning
+                            Operation = None } },
+                startRequest runId request
+            | Some _ ->
+                { state with
+                    StatusMessage = "Detene el proceso activo antes de continuar." },
+                Cmd.none
+        | LocalRequestPrepared(root, _) when root <> state.Project.RootPath -> state, Cmd.none
+        | LocalRequestPrepared(_, result) ->
+            match result with
+            | Result.Error message -> { state with StatusMessage = message }, Cmd.none
+            | Ok request when not (ProcessState.isActive state.Process) ->
+                updateWith
+                    executeCommand
+                    ConfirmLocalRequest
+                    { state with
+                        PendingLocalRequest = Some request
+                        LocalTask = Some LocalTests }
+            | Ok _ ->
+                { state with
+                    StatusMessage = "La preparacion del runner se cancelo porque hay otro proceso activo." },
+                Cmd.none
+        | ExecuteLocalAction LocalTests when
+            not (ProcessState.isActive state.Process)
+            && not (state.Project.Files |> List.exists (fun file -> file.IsDirty))
+            ->
+            let path =
+                if System.String.IsNullOrWhiteSpace state.TestProject then
+                    ProcessState.projectFile state.Project
+                else
+                    Ok(
+                        if System.IO.Path.IsPathRooted state.TestProject then
+                            state.TestProject
+                        else
+                            System.IO.Path.Combine(state.Project.RootPath, state.TestProject)
+                    )
+
+            { state with
+                StatusMessage = "Detectando runner local..." },
+            [ fun dispatch ->
+                  let result =
+                      path
+                      |> Result.bind ProcessRunner.resolveProject
+                      |> Result.bind LocalTools.testRequest
+
+                  dispatch (LocalRequestPrepared(state.Project.RootPath, result)) ]
+        | ExecuteLocalAction action ->
+            let needsSaved =
+                match action with
+                | LocalTests
+                | LocalPackageChange _ -> true
+                | _ -> false
+
+            if needsSaved && (state.Project.Files |> List.exists (fun file -> file.IsDirty)) then
+                { state with
+                    StatusMessage = "Guarda todos los cambios antes de ejecutar tests o modificar dependencias." },
+                Cmd.none
+            elif ProcessState.isActive state.Process then
+                { state with
+                    StatusMessage = "Detene el proceso activo antes de continuar." },
+                Cmd.none
+            else
+                let request =
+                    match action with
+                    | LocalGitStatus -> Ok(LocalTools.gitStatus state.Project.RootPath)
+                    | LocalGitDiff -> Ok(LocalTools.gitDiff state.Project.RootPath)
+                    | LocalPackagesSearch -> Ok(LocalTools.packageSearch state.Project.RootPath state.PackageQuery)
+                    | _ ->
+                        ProcessState.projectFile state.Project
+                        |> Result.bind (fun project ->
+                            match action with
+                            | LocalTests ->
+                                Result.Error "Guarda los cambios y detene el proceso antes de ejecutar tests."
+                            | LocalPackagesList -> Ok(LocalTools.packageList project)
+                            | LocalPackageChange action ->
+                                LocalTools.packageRequest project action state.PackageQuery state.PackageVersion
+                            | _ -> Result.Error "Operacion invalida.")
+
+                match request with
+                | Result.Error message -> { state with StatusMessage = message }, Cmd.none
+                | Ok request ->
+                    let next =
+                        { state with
+                            PendingLocalRequest = Some request
+                            LocalTask = Some action
+                            ReviewLines = if action = LocalGitDiff then [] else state.ReviewLines
+                            ChangedFiles = if action = LocalGitStatus then [] else state.ChangedFiles
+                            Mode = if action = LocalGitDiff then ReviewView else state.Mode }
+
+                    match action with
+                    | LocalPackageChange _ -> next, Cmd.none
+                    | _ -> updateWith executeCommand ConfirmLocalRequest next
         | SelectDesignerNode id ->
             let newSelection =
                 { state.Designer.Selection with
-                    SelectedId = Some id }
+                    SelectedId = Some id
+                    MultiSelectedIds = [] }
 
             let newDesigner =
                 { state.Designer with
@@ -172,7 +2112,15 @@ module Ide =
                 else
                     SetProperty(nodeId, key, value)
 
-            updateWith executeCommand (ApplyDesignerOperations [ operation ]) state
+            let operations =
+                if key <> "Name" && List.contains nodeId state.Designer.Selection.MultiSelectedIds then
+                    DesignerEditing.selected state.Designer
+                    |> List.filter (fun node -> DesignerProperties.supports node.Kind key)
+                    |> List.map (fun node -> SetProperty(node.Id, key, value))
+                else
+                    [ operation ]
+
+            updateWith executeCommand (ApplyDesignerOperations operations) state
 
         | AddControl kind ->
             let rec nextId index =
@@ -211,6 +2159,8 @@ module Ide =
                                     SelectedId = Some newId } } },
                 commands
 
+        | DeleteNode nodeId when List.contains nodeId state.Designer.Selection.MultiSelectedIds ->
+            updateWith executeCommand DeleteDesignerSelection state
         | DeleteNode nodeId -> updateWith executeCommand (ApplyDesignerOperations [ RemoveNode nodeId ]) state
 
         | ApplyDesignerOperations operations ->
@@ -254,20 +2204,53 @@ module Ide =
                         DesignerLoadError = None }
                     |> IdeModel.setDesignerHistory history
                     |> IdeModel.refreshGenerated,
-                    Cmd.none
+                    [ fun dispatch ->
+                          ProjectSystem.loadFile IdeModel.generatedDocumentPath state.Project
+                          |> fun loaded -> dispatch (InitialDocumentLoaded(IdeModel.generatedDocumentPath, loaded)) ]
                 | Result.Error message ->
                     { state with
                         DesignerLoadError = Some message
                         StatusMessage = "No se restauro el diseño; guardado bloqueado: " + message },
                     Cmd.none
 
-        | SwitchMode mode -> { state with Mode = mode }, Cmd.none
+        | SwitchMode mode when
+            (mode = DesignerView || mode = SplitView)
+            && state.Project.ProjectFilePath.IsSome
+            && not (state.Project.Files |> List.exists (fun file -> file.Kind = Designer))
+            ->
+            { state with
+                StatusMessage =
+                    "Este proyecto no tiene diseño. Usa Proyecto: agregar documento de diseño. No se convierte F# arbitrario." },
+            Cmd.none
+        | SwitchMode mode ->
+            let next = IdeModel.focusWorkspace { state with Mode = mode }
+            next, persistWorkspace next
 
-        | SwitchBottomPanel tab -> { state with BottomPanelTab = tab }, Cmd.none
+        | SwitchBottomPanel tab ->
+            let next =
+                { state with
+                    BottomPanelTab = tab
+                    SearchState =
+                        if tab = SearchTab then
+                            { state.SearchState with IsOpen = true }
+                        else
+                            state.SearchState
+                    BottomVisible = true }
+
+            (if tab = SearchTab then
+                 IdeModel.requestFocus "search.query" next
+             else
+                 next),
+            Cmd.none
 
         | ToggleFileMenu ->
             { state with
                 FileMenuOpen = not state.FileMenuOpen },
+            Cmd.none
+
+        | ShowProjectDialog _ when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
+            { state with
+                StatusMessage = "Guarda o cierra los documentos modificados antes de cambiar de proyecto." },
             Cmd.none
 
         | ShowProjectDialog mode ->
@@ -282,7 +2265,9 @@ module Ide =
                         System.IO.Path.Combine(parent, "FenixApp"), "FenixApp"
                 | OpenProject -> state.Project.RootPath, state.Project.Name
 
-            { state with
+            let focused = IdeModel.requestFocus "project.path" state
+
+            { focused with
                 FileMenuOpen = false
                 ProjectDialog =
                     Some
@@ -339,7 +2324,7 @@ module Ide =
                                 Some(dialog.Name.Trim())
 
                         [ fun dispatch ->
-                              Commands.ProjectActions.createProject path name
+                              Commands.ProjectActions.createDesktopProject path name
                               |> fun result -> dispatch (ProjectDialogCompleted result) ]
                     | OpenProject ->
                         [ fun dispatch ->
@@ -353,7 +2338,7 @@ module Ide =
                         | OpenProject -> "Abriendo proyecto..." },
                 command
 
-        | ProjectDialogCancel -> { state with ProjectDialog = None }, Cmd.none
+        | ProjectDialogCancel -> IdeModel.focusWorkspace { state with ProjectDialog = None }, Cmd.none
 
         | ProjectDialogCompleted result ->
             match result with
@@ -405,7 +2390,7 @@ module Ide =
                                   |> fun result -> dispatch (DesignerLoaded result)
                               else
                                   ProjectSystem.loadFile file.RelativePath project
-                                  |> fun result -> dispatch (DocumentLoaded(file.RelativePath, result))
+                                  |> fun result -> dispatch (RestoredDocumentLoaded(file.RelativePath, result))
 
                           if
                               openFiles
@@ -418,6 +2403,19 @@ module Ide =
                 let next =
                     { state with
                         Project = project
+                        Assistant =
+                            { StudioAi.initial with
+                                RunId = state.Assistant.RunId + 1 }
+                        Tasks = []
+                        SelectedTaskId = None
+                        TaskDraft = TaskDraft.initial
+                        TaskDraftOpen = false
+                        TaskBusy = false
+                        TaskMessage = ""
+                        TaskError = None
+                        TaskPending = None
+                        TaskContext = TaskDraft.contextDefaults
+                        Mode = CodeView
                         Designer = designer
                         DesignerHistory = designerHistory
                         Documents = Map.empty
@@ -429,6 +2427,7 @@ module Ide =
                         ProjectDialog = None
                         PendingClose = None
                         FilePrompt = None
+                        ExternalChanges = []
                         Process =
                             { ProcessState.initial with
                                 RunId = state.Process.RunId + 1 }
@@ -438,7 +2437,18 @@ module Ide =
                             |> List.truncate ProjectSystem.maxRecentProjects
                         StatusMessage = sprintf "Proyecto '%s' abierto." project.Name }
 
-                next, loadTabs @ persistWorkspace next @ cancelProcess
+                next,
+                loadTabs
+                @ [ fun dispatch -> dispatch (StudioLayoutLoaded(StudioLayout.load project.RootPath)) ]
+                @ [ fun dispatch -> dispatch (TasksLoaded(TaskStore.load project.RootPath)) ]
+                @ cancelProcess
+                @ [ fun _ -> StudioAiRuntime.cancel () ]
+                @ [ fun _ -> TaskRuntimeControl.cancelAll () ]
+
+        | OpenProjectPath _ when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
+            { state with
+                StatusMessage = "Guarda o cierra los documentos modificados antes de cambiar de proyecto." },
+            Cmd.none
 
         | OpenProjectPath path ->
             { state with
@@ -467,6 +2477,12 @@ module Ide =
                     )
                     |> Option.defaultValue ""
 
+            let state =
+                if mode = DeleteFile then
+                    state
+                else
+                    IdeModel.requestFocus "file.path" state
+
             { state with
                 FileMenuOpen = false
                 FilePrompt =
@@ -488,10 +2504,21 @@ module Ide =
                 Cmd.none
             | None -> state, Cmd.none
 
-        | FilePromptCancel -> { state with FilePrompt = None }, Cmd.none
+        | FilePromptCancel -> IdeModel.focusWorkspace { state with FilePrompt = None }, Cmd.none
 
         | FilePromptSubmit ->
             match state.FilePrompt, state.ActiveDocumentId with
+            | Some prompt, Some activeFile when
+                prompt.Mode <> NewFile
+                && (state.Project.Files
+                    |> List.exists (fun file -> file.RelativePath = activeFile && file.IsDirty))
+                ->
+                { state with
+                    FilePrompt =
+                        Some
+                            { prompt with
+                                Error = Some "Guarda o cierra los cambios del archivo antes de renombrar o borrar." } },
+                Cmd.none
             | Some prompt, Some activeFile ->
                 let operation =
                     match prompt.Mode with
@@ -618,16 +2645,15 @@ module Ide =
                 closed, persistWorkspace closed
 
         | PendingCloseCancel ->
+            let state = IdeModel.focusWorkspace state
+
             { state with
                 PendingClose = None
                 StatusMessage = "Cierre cancelado." },
             Cmd.none
 
         | OpenFile path when path = state.DesignDocumentPath ->
-            state,
-            [ fun dispatch ->
-                  ProjectSystem.loadOptionalFile path state.Project
-                  |> fun result -> dispatch (DesignerLoaded result) ]
+            IdeModel.focusWorkspace { state with Mode = DesignerView }, Cmd.none
 
         | OpenFile path ->
             if state.Documents.ContainsKey path then
@@ -646,8 +2672,10 @@ module Ide =
                                 Files = files
                                 ActiveFile = Some path }
                         ActiveDocumentId = Some path
+                        Mode = CodeView
                         StatusMessage = sprintf "Archivo '%s' abierto" (System.IO.Path.GetFileName path) }
 
+                let opened = IdeModel.focusWorkspace opened
                 opened, persistWorkspace opened
             else
                 let loadCmd: Cmd<IdeMsg> =
@@ -690,11 +2718,30 @@ module Ide =
                         sprintf "Proyecto nuevo: guarda %s para conservarlo." (System.IO.Path.GetFileName path) },
                 Cmd.none
 
+        | RestoredDocumentLoaded(path, result) ->
+            let loaded, _ = updateWith executeCommand (DocumentLoaded(path, result)) state
+
+            let restored =
+                { loaded with
+                    ActiveDocumentId = state.ActiveDocumentId
+                    Project =
+                        { loaded.Project with
+                            ActiveFile = state.Project.ActiveFile }
+                    UiFocusRequest = state.UiFocusRequest }
+
+            restored, persistWorkspace restored
+
         | DocumentLoaded(path, result) ->
             match result with
             | Result.Ok content ->
+                let existingFiles =
+                    if state.Project.Files |> List.exists (fun file -> file.RelativePath = path) then
+                        state.Project.Files
+                    else
+                        state.Project.Files @ [ IdeModel.projectFile path ]
+
                 let files =
-                    state.Project.Files
+                    existingFiles
                     |> List.map (fun file ->
                         if file.RelativePath = path then
                             { file with
@@ -707,13 +2754,19 @@ module Ide =
                     { state with
                         Documents = state.Documents |> Map.add path (CodeEditorState.ofText content)
                         ActiveDocumentId = Some path
+                        Mode = CodeView
                         Project =
                             { state.Project with
                                 Files = files
                                 ActiveFile = Some path }
                         StatusMessage = sprintf "Archivo '%s' abierto" (System.IO.Path.GetFileName path) }
 
-                loaded, persistWorkspace loaded
+                let loaded = IdeModel.focusWorkspace loaded
+
+                match state.PendingNavigation with
+                | Some(target, line, column) when target = path ->
+                    updateWith executeCommand (NavigateTo(path, line, column)) loaded
+                | _ -> loaded, persistWorkspace loaded
             | Result.Error message ->
                 { state with
                     StatusMessage = sprintf "No se pudo abrir %s: %s" (System.IO.Path.GetFileName path) message },
@@ -776,7 +2829,7 @@ module Ide =
                 | None -> state, Cmd.none
                 | Some docId ->
                     if modifiers.Ctrl && key = KeyS then
-                        updateWith executeCommand SaveProject state
+                        updateWith executeCommand (if modifiers.Shift then SaveProject else SaveDocument) state
                     elif modifiers.Ctrl && key = KeyW then
                         updateWith executeCommand (CloseFile docId) state
                     else
@@ -830,6 +2883,11 @@ module Ide =
                 state, Cmd.none
 
         | ProcessOutputReceived(runId, timestamp, stream, text) when runId = state.Process.RunId ->
+            let diagnostics =
+                match FSharpCompiler.parseOutputLine text with
+                | Some diagnostic -> (state.ErrorListState.Errors @ [ diagnostic ]) |> List.distinct
+                | None -> state.ErrorListState.Errors
+
             let kind =
                 match stream, state.Process.Operation with
                 | StandardError, _ -> Error
@@ -842,6 +2900,33 @@ module Ide =
                   Text = sprintf "%s | %s" (ProcessRunner.streamName stream) text }
 
             { state with
+                ReviewLines =
+                    if state.LocalTask = Some LocalGitDiff && stream = StandardOutput then
+                        (state.ReviewLines @ [ text ]) |> List.truncate 10000
+                    else
+                        state.ReviewLines
+                ChangedFiles =
+                    if
+                        state.LocalTask = Some LocalGitStatus
+                        && stream = StandardOutput
+                        && text.Length > 3
+                        && not (text.StartsWith "$ ")
+                    then
+                        state.ChangedFiles @ [ text ]
+                    else
+                        state.ChangedFiles
+                ErrorListState =
+                    { state.ErrorListState with
+                        Errors = diagnostics }
+                ErrorCount =
+                    diagnostics
+                    |> List.filter (fun item -> item.Severity = SeverityError)
+                    |> List.length
+                WarningCount =
+                    diagnostics
+                    |> List.filter (fun item -> item.Severity = SeverityWarning)
+                    |> List.length
+                BottomVisible = true
                 BottomPanelTab = OutputTab
                 OutputMessages = IdeModel.appendOutput message state.OutputMessages },
             Cmd.none
@@ -898,11 +2983,59 @@ module Ide =
 
         | ClearOutput -> { state with OutputMessages = [] }, Cmd.none
 
-        | SaveProject when state.DesignerLoadError.IsSome ->
+        | SaveProject when IdeModel.designExportError state |> Option.isSome ->
             { state with
                 StatusMessage =
-                    "El diseño existente no se pudo cargar. Corrigelo antes de guardar para no sobrescribirlo." },
+                    "El diseño no se puede cargar/exportar. Guardado bloqueado: "
+                    + (IdeModel.designExportError state |> Option.defaultValue "") },
             Cmd.none
+
+        | SaveProject when
+            state.Project.ProjectFilePath.IsSome
+            && not (state.Project.Files |> List.exists (fun file -> file.Kind = Designer))
+            ->
+            let documents =
+                state.Documents
+                |> Map.toList
+                |> List.filter (fun (_, editor) -> CodeEditorState.isDirty editor)
+
+            state,
+            [ fun dispatch ->
+                  let writes =
+                      documents
+                      |> List.map (fun (path, editor) ->
+                          { Path = path
+                            ExpectedText = editor.SavedText
+                            Text = CodeEditorState.text editor })
+
+                  let saved = writes |> List.map (fun write -> write.Path, write.Text) |> Map.ofList
+                  let result = BufferProtection.saveBatch writes state.Project
+                  dispatch (DocumentsSaved(saved, result)) ]
+
+        | DocumentsSaved(documents, result) ->
+            match result with
+            | Result.Error message ->
+                { state with
+                    StatusMessage = "No se guardaron los documentos: " + message },
+                Cmd.none
+            | Ok() ->
+                let saved =
+                    documents
+                    |> Map.fold
+                        (fun current path text ->
+                            updateWith executeCommand (SaveCompleted(path, text, Ok())) current |> fst)
+                        state
+
+                let saved =
+                    match saved.PendingClose with
+                    | Some pending when
+                        saved.Project.Files
+                        |> List.exists (fun file -> file.RelativePath = pending.FileId && not file.IsDirty)
+                        ->
+                        { saved with PendingClose = None } |> closeDocument pending.FileId
+                    | _ -> saved
+
+                saved, persistWorkspace saved
 
         | SaveProject ->
             match DesignerSerializer.serialize state.Designer.RootNode with
@@ -919,18 +3052,42 @@ module Ide =
                 let command: Cmd<IdeMsg> =
                     [ fun dispatch ->
                           let result =
-                              documents
-                              |> Map.toList
-                              |> List.fold
-                                  (fun result (path, content) ->
-                                      result
-                                      |> Result.bind (fun () -> ProjectSystem.saveFile path content state.Project))
-                                  (Ok())
-                              |> Result.bind (fun () ->
-                                  ProjectSystem.saveFile state.DesignDocumentPath design state.Project)
-                              |> Result.bind (fun () -> ProjectSystem.saveProject state.Project)
-                              |> Result.bind (fun () ->
-                                  ProjectSystem.Workspace.save state.Project.RootPath (IdeModel.workspaceState state))
+                              ProjectSystem.loadOptionalFile state.DesignDocumentPath state.Project
+                              |> Result.bind (fun current ->
+                                  let currentRoot = current |> Option.map DesignerSerializer.deserialize
+
+                                  match currentRoot, state.SavedDesignerRoot with
+                                  | None, None -> Ok current
+                                  | Some(Ok root), Some expected when root = expected -> Ok current
+                                  | _ ->
+                                      Result.Error "Conflicto externo en el diseño; no se sobrescribio ningun archivo.")
+                              |> Result.bind (fun currentDesign ->
+                                  let writes =
+                                      documents
+                                      |> Map.toList
+                                      |> List.map (fun (path, text) ->
+                                          { Path = path
+                                            ExpectedText =
+                                              state.Documents
+                                              |> Map.tryFind path
+                                              |> Option.bind (fun editor -> editor.SavedText)
+                                            Text = text })
+
+                                  let projectWrite =
+                                      if state.Project.ProjectFilePath.IsSome then
+                                          []
+                                      else
+                                          [ { Path = state.Project.Name + ".fsproj"
+                                              ExpectedText = None
+                                              Text = ProjectSystem.generateFsproj state.Project } ]
+
+                                  BufferProtection.saveBatch
+                                      (writes
+                                       @ [ { Path = state.DesignDocumentPath
+                                             ExpectedText = currentDesign
+                                             Text = design } ]
+                                       @ projectWrite)
+                                      state.Project)
 
                           dispatch (WorkspaceSaved(documents, state.Designer.RootNode, result)) ]
 
@@ -955,6 +3112,18 @@ module Ide =
                 let saved =
                     { saved with
                         SavedDesignerRoot = Some savedDesign
+                        Project =
+                            { saved.Project with
+                                ProjectFilePath =
+                                    saved.Project.ProjectFilePath
+                                    |> Option.orElse (
+                                        Some(
+                                            System.IO.Path.Combine(
+                                                saved.Project.RootPath,
+                                                saved.Project.Name + ".fsproj"
+                                            )
+                                        )
+                                    ) }
                         StatusMessage = "Proyecto y diseño guardados." }
 
                 let saved =
@@ -964,8 +3133,12 @@ module Ide =
 
                 let saved =
                     match saved.PendingClose with
-                    | Some pending -> { saved with PendingClose = None } |> closeDocument pending.FileId
-                    | None -> saved
+                    | Some pending when
+                        saved.Project.Files
+                        |> List.exists (fun file -> file.RelativePath = pending.FileId && not file.IsDirty)
+                        ->
+                        { saved with PendingClose = None } |> closeDocument pending.FileId
+                    | _ -> saved
 
                 saved, persistWorkspace saved
 
@@ -997,7 +3170,7 @@ module Ide =
                             sprintf "%s guardado." (System.IO.Path.GetFileName fileId)
                     OutputMessages =
                         state.OutputMessages
-                        @ [ { Timestamp = System.DateTime.Now.ToString("HH:mm:ss")
+                        @ [ { Timestamp = ""
                               Kind = Info
                               Text = sprintf "%s guardado con exito." (System.IO.Path.GetFileName fileId) } ] },
                 Cmd.none
@@ -1006,7 +3179,7 @@ module Ide =
                     StatusMessage = sprintf "No se pudo guardar %s: %s" (System.IO.Path.GetFileName fileId) message
                     OutputMessages =
                         state.OutputMessages
-                        @ [ { Timestamp = System.DateTime.Now.ToString("HH:mm:ss")
+                        @ [ { Timestamp = ""
                               Kind = Error
                               Text = sprintf "Error al guardar %s: %s" (System.IO.Path.GetFileName fileId) message } ] },
                 Cmd.none
@@ -1162,6 +3335,8 @@ module Ide =
             | _ -> state, Cmd.none
 
         | CloseSearch ->
+            let state = IdeModel.focusWorkspace state
+
             { state with
                 SearchState =
                     { state.SearchState with

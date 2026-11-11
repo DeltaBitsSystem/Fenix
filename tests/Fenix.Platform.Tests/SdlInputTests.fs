@@ -14,7 +14,14 @@ let private modifiers ctrl shift alt meta =
 let tests =
     testList
         "Fenix.Platform.SdlInput"
-        [ test "SDL scancodes map to letters" {
+        [ test "only key-down events become input actions" {
+              Expect.isTrue (SdlInput.publishesKeyEvent SdlNative.EventKeyDown) "Key down reaches Elmish once"
+
+              Expect.isFalse
+                  (SdlInput.publishesKeyEvent SdlNative.EventKeyUp)
+                  "Key up must not repeat clipboard or editing actions"
+          }
+          test "SDL scancodes map to letters" {
               Expect.equal (SdlInput.mapScancode 4) KeyA "A"
               Expect.equal (SdlInput.mapScancode 20) KeyQ "Q"
               Expect.equal (SdlInput.mapScancode 29) KeyZ "Z"

@@ -6,6 +6,8 @@ open Fenix.Layout
 open Fenix.Dsl
 open Fenix.Dsl.Leaves
 open Fenix.Dsl.Props
+open Fenix.Controls
+open Fenix.Platform
 
 type ToolboxDragHandlers =
     { OnStart: ControlKind -> Point -> unit
@@ -21,21 +23,26 @@ module ToolboxPalette =
         (onClickHandler: (unit -> unit) option)
         (dragHandlers: ToolboxDragHandlers option)
         : Element =
+        let exportable =
+            DesignerNode.createDefault "catalog-check" "CatalogCheck" kind
+            |> CodeGenerator.generateViewModule "CatalogCheck"
+            |> Result.isOk
+
         let props =
             [ height 32f
               cornerRadius 4f
-              background { Color = Color.rgb 39uy 39uy 42uy }
+              background { Color = ExtendedTheme.Default.SurfaceRaised }
               textStyle
-                  { FontFamily = "Arial"
+                  { FontFamily = "Inter"
                     Size = 12f
                     Color = Color.rgb 224uy 224uy 224uy
                     Bold = false
                     Italic = false }
               paddingHorizontal 10f ]
-            @ (match onClickHandler with
+            @ (match (if exportable then onClickHandler else None) with
                | Some handler -> [ onClick handler ]
                | None -> [])
-            @ (match dragHandlers with
+            @ (match (if exportable then dragHandlers else None) with
                | Some handlers ->
                    [ key ("toolbox." + ControlKind.name kind)
                      onPointerDown (fun point -> handlers.OnStart kind point)
@@ -43,25 +50,29 @@ module ToolboxPalette =
                      onPointerUp handlers.OnFinish ]
                | None -> [])
 
-        button (sprintf "[%s] %s" iconText label) props
+        let label = if exportable then label else label + " (no exportable)"
+        button label props
 
     let private sectionHeader (label: string) : Element =
         text
             label
             [ textStyle
-                  { FontFamily = "Arial"
+                  { FontFamily = "Inter"
                     Size = 12f
                     Color = Color.rgb 59uy 130uy 246uy
                     Bold = true
                     Italic = false } ]
 
     let private createLayout (renderItem: ControlKind -> string -> string -> Element) (props: Prop list) : Element =
-        vstack
-            ([ width 220f
-               background { Color = Color.rgb 24uy 24uy 27uy }
+        ScrollContainer.create
+            ExtendedTheme.Default
+            ([ key "toolbox.palette"
+               direction Direction.Column
+               width 220f
+               background { Color = ExtendedTheme.Default.Surface }
                border
                    { Width = 1f
-                     Color = Color.rgb 45uy 45uy 50uy }
+                     Color = ExtendedTheme.Default.Border.Default }
                cornerRadius 6f
                padding 12f
                gap 12f
@@ -70,7 +81,7 @@ module ToolboxPalette =
             [ text
                   "Cuadro de Herramientas"
                   [ textStyle
-                        { FontFamily = "Arial"
+                        { FontFamily = "Inter"
                           Size = 14f
                           Color = Color.White
                           Bold = true
@@ -85,7 +96,7 @@ module ToolboxPalette =
               sectionHeader "Controles Estándar:"
               vstack
                   [ gap 4f ]
-                  [ renderItem Text "Etiqueta Text" "T"
+                  [ renderItem ElementKind.Text "Etiqueta Text" "T"
                     renderItem Button "Botón Button" "B"
                     renderItem TextInput "Campo TextInput" "I"
                     renderItem Checkbox "Casilla Checkbox" "C"
@@ -107,3 +118,47 @@ module ToolboxPalette =
 
     let createWithDrag (handlers: ToolboxDragHandlers) (props: Prop list) : Element =
         createLayout (fun kind label iconText -> renderToolItem kind label iconText None (Some handlers)) props
+
+    let private filterQuery (query: string) element =
+        let rec filter (element: Element) =
+            { element with
+                Children =
+                    element.Children
+                    |> List.choose (fun child ->
+                        if
+                            child.Kind = ElementKind.Button
+                            && not (
+                                child.Text
+                                |> Option.exists (fun label ->
+                                    label.Contains(query, System.StringComparison.OrdinalIgnoreCase))
+                            )
+                        then
+                            None
+                        else
+                            Some(filter child)) }
+
+        filter element
+
+    let createFiltered query onAddControl props =
+        create onAddControl props |> filterQuery query
+
+    let createInteractive query handlers onAddControl onCancel props =
+        let rec focusable (element: Element) =
+            let element =
+                { element with
+                    Children = element.Children |> List.map focusable }
+
+            if element.OnPointerDown.IsNone then
+                element
+            else
+                { element with
+                    OnFocus = Some ignore
+                    OnKeyDown =
+                        Some(fun key _ ->
+                            match key, element.Key with
+                            | Escape, _ -> onCancel ()
+                            | (Enter | Space), Some key when key.StartsWith "toolbox." ->
+                                ControlKind.parseName (key.Substring(8)) |> Result.iter onAddControl
+                            | _ -> ()) }
+
+        createWithDrag handlers props |> filterQuery query |> focusable

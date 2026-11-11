@@ -311,14 +311,16 @@ type OpenAiCompatibleConfig =
     { BaseUrl: string
       ApiKey: string option
       MaxAttempts: int
-      RetryDelay: TimeSpan }
+      RetryDelay: TimeSpan
+      ThinkingEnabled: bool option }
 
 module OpenAiCompatibleConfig =
     let defaults =
         { BaseUrl = "https://api.openai.com/v1"
           ApiKey = None
           MaxAttempts = 3
-          RetryDelay = TimeSpan.FromMilliseconds 500.0 }
+          RetryDelay = TimeSpan.FromMilliseconds 500.0
+          ThinkingEnabled = None }
 
 type OpenAiCompatibleProvider(config: OpenAiCompatibleConfig) =
     let endpoint =
@@ -432,6 +434,16 @@ type OpenAiCompatibleProvider(config: OpenAiCompatibleConfig) =
                     match OpenAiPayload.requestBody request with
                     | Error error -> onEvent (Failed error)
                     | Ok body ->
+                        let body =
+                            match config.ThinkingEnabled with
+                            | None -> body
+                            | Some enabled ->
+                                let node = JsonNode.Parse body
+                                let thinking = JsonObject()
+                                thinking["type"] <- JsonValue.Create(if enabled then "enabled" else "disabled")
+                                node["thinking"] <- thinking
+                                node.ToJsonString()
+
                         let! result = sendWithRetry body 1 ct
 
                         match result with
@@ -441,3 +453,6 @@ type OpenAiCompatibleProvider(config: OpenAiCompatibleConfig) =
                 | :? IOException as ex -> onEvent (Failed(NetworkError ex.Message))
                 | :? HttpRequestException as ex -> onEvent (Failed(NetworkError ex.Message))
             }
+
+    interface IDisposable with
+        member _.Dispose() = http.Dispose()

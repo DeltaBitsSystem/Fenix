@@ -5,6 +5,7 @@ namespace Fenix.Render.WebGPU
 open System
 open System.Collections.Generic
 open System.IO
+open System.Reflection
 open System.Runtime.InteropServices
 open Fenix.Core
 open Microsoft.FSharp.NativeInterop
@@ -19,13 +20,13 @@ module internal FreeType =
 
     [<Struct; StructLayout(LayoutKind.Sequential)>]
     type BBox =
-        { XMin: nativeint
-          YMin: nativeint
-          XMax: nativeint
-          YMax: nativeint }
+        { XMin: CLong
+          YMin: CLong
+          XMax: CLong
+          YMax: CLong }
 
     [<Struct; StructLayout(LayoutKind.Sequential)>]
-    type Vector = { X: nativeint; Y: nativeint }
+    type Vector = { X: CLong; Y: CLong }
 
     [<Struct; StructLayout(LayoutKind.Sequential)>]
     type Bitmap =
@@ -49,14 +50,14 @@ module internal FreeType =
 
     [<Struct; StructLayout(LayoutKind.Sequential)>]
     type GlyphMetrics =
-        { Width: nativeint
-          Height: nativeint
-          HoriBearingX: nativeint
-          HoriBearingY: nativeint
-          HoriAdvance: nativeint
-          VertBearingX: nativeint
-          VertBearingY: nativeint
-          VertAdvance: nativeint }
+        { Width: CLong
+          Height: CLong
+          HoriBearingX: CLong
+          HoriBearingY: CLong
+          HoriAdvance: CLong
+          VertBearingX: CLong
+          VertBearingY: CLong
+          VertAdvance: CLong }
 
     /// The prefix of FT_GlyphSlotRec through bitmap_top. Later fields are not read.
     [<Struct; StructLayout(LayoutKind.Sequential)>]
@@ -65,14 +66,12 @@ module internal FreeType =
           Face: nativeint
           Next: nativeint
           GlyphIndex: uint32
-          Padding0: uint32
           Generic: Generic
           Metrics: GlyphMetrics
-          LinearHoriAdvance: nativeint
-          LinearVertAdvance: nativeint
+          LinearHoriAdvance: CLong
+          LinearVertAdvance: CLong
           Advance: Vector
           Format: int32
-          Padding1: int32
           Bitmap: Bitmap
           BitmapLeft: int32
           BitmapTop: int32 }
@@ -80,11 +79,11 @@ module internal FreeType =
     /// The prefix of FT_FaceRec through size. Family and style names are not used.
     [<Struct; StructLayout(LayoutKind.Sequential)>]
     type FaceRec =
-        { NumFaces: nativeint
-          FaceIndex: nativeint
-          FaceFlags: nativeint
-          StyleFlags: nativeint
-          NumGlyphs: nativeint
+        { NumFaces: CLong
+          FaceIndex: CLong
+          FaceFlags: CLong
+          StyleFlags: CLong
+          NumGlyphs: CLong
           FamilyName: nativeint
           StyleName: nativeint
           NumFixedSizes: int32
@@ -117,9 +116,12 @@ module internal FreeType =
     extern int FT_New_Face(
         nativeint library,
         [<MarshalAs(UnmanagedType.LPUTF8Str)>] string filepath,
-        int faceIndex,
+        CLong faceIndex,
         nativeint face
     )
+
+    [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
+    extern int FT_New_Memory_Face(nativeint library, nativeint fileBase, CLong fileSize, CLong faceIndex, nativeint face)
 
     [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
     extern int FT_Done_Face(nativeint face)
@@ -128,10 +130,10 @@ module internal FreeType =
     extern int FT_Set_Pixel_Sizes(nativeint face, uint32 width, uint32 height)
 
     [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
-    extern int FT_Load_Char(nativeint face, uint64 charCode, int32 loadFlags)
+    extern int FT_Load_Char(nativeint face, CULong charCode, int32 loadFlags)
 
     [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
-    extern uint32 FT_Get_Char_Index(nativeint face, uint64 charCode)
+    extern uint32 FT_Get_Char_Index(nativeint face, CULong charCode)
 
     [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
     extern int FT_Get_Kerning(nativeint face, uint32 leftGlyph, uint32 rightGlyph, uint32 kernMode, nativeint vector)
@@ -141,6 +143,9 @@ module internal FreeType =
 
     [<Literal>]
     let LoadRender = 4
+
+    [<Literal>]
+    let LoadTargetLight = 1 <<< 16
 
     [<Literal>]
     let KerningDefault = 0u
@@ -254,6 +259,84 @@ module internal FontConfig =
         | :? DllNotFoundException -> None
         | :? EntryPointNotFoundException -> None
 
+type internal FontSource =
+    | Bundled of resourceName: string
+    | SystemFile of path: string
+
+module internal BundledFonts =
+    let private normalize (value: string) =
+        value.ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "")
+
+    let private uiFamilies =
+        set
+            [ "inter"
+              "systemui"
+              "arial"
+              "helvetica"
+              "segoeui"
+              "sfpro"
+              "ubuntu"
+              "roboto"
+              "cantarell"
+              "notosans"
+              "liberationsans"
+              "dejavusans"
+              "sansserif"
+              "sans" ]
+
+    let private monoFamilies =
+        set
+            [ "jetbrainsmono"
+              "monospace"
+              "mono"
+              "consolas"
+              "cascadiacode"
+              "menlo"
+              "couriernew"
+              "liberationmono"
+              "dejavusansmono"
+              "sfmono" ]
+
+    let private cache = Dictionary<string, byte[]>(StringComparer.Ordinal)
+
+    let private styleName (bold: bool) (italic: bool) =
+        match bold, italic with
+        | true, true -> "BoldItalic"
+        | true, false -> "Bold"
+        | false, true -> "Italic"
+        | false, false -> "Regular"
+
+    let private resourceName (family: string) (bold: bool) (italic: bool) =
+        $"Fenix.Render.WebGPU.Fonts.{family}-{styleName bold italic}.ttf"
+
+    let tryResolve (family: string) (bold: bool) (italic: bool) : string option =
+        let normalized = normalize family
+
+        if uiFamilies.Contains normalized then
+            Some(resourceName "Inter" bold italic)
+        elif monoFamilies.Contains normalized then
+            Some(resourceName "JetBrainsMono" bold italic)
+        else
+            None
+
+    let defaultResource (bold: bool) (italic: bool) = resourceName "Inter" bold italic
+
+    let read (resource: string) : byte[] =
+        lock cache (fun () ->
+            match cache.TryGetValue resource with
+            | true, bytes -> bytes
+            | _ ->
+                use stream = Assembly.GetExecutingAssembly().GetManifestResourceStream resource
+
+                if isNull stream then
+                    failwithf "Bundled font resource '%s' was not found." resource
+
+                use buffer = new MemoryStream()
+                stream.CopyTo buffer
+                let bytes = buffer.ToArray()
+                cache[resource] <- bytes
+                bytes)
+
 module internal FontFiles =
     let private aliases =
         dict
@@ -337,23 +420,46 @@ module internal FontFiles =
 
         familyScore + boldScore + italicScore
 
-    let resolve (family: string) (bold: bool) (italic: bool) : string =
-        match FontConfig.tryResolve family bold italic with
-        | Some path when File.Exists path -> path
-        | _ ->
+    let private familyCandidates (family: string) =
+        match
+            family.Split([| ','; ';' |], StringSplitOptions.RemoveEmptyEntries ||| StringSplitOptions.TrimEntries)
+            |> Array.toList
+        with
+        | [] -> [ family ]
+        | candidates -> candidates
+
+    let private tryCandidate (family: string) (bold: bool) (italic: bool) =
+        match BundledFonts.tryResolve family bold italic with
+        | Some resource -> Some(Bundled resource)
+        | None ->
+            match FontConfig.tryResolve family bold italic with
+            | Some path when File.Exists path -> Some(SystemFile path)
+            | _ -> None
+
+    let resolve (family: string) (bold: bool) (italic: bool) : FontSource =
+        let candidates = familyCandidates family
+
+        match candidates |> List.tryPick (fun candidate -> tryCandidate candidate bold italic) with
+        | Some source -> source
+        | None ->
             let files = allFontFiles.Value
 
-            if files.Length = 0 then
-                failwith "No TrueType or OpenType fonts were found on this system."
+            let installed =
+                candidates
+                |> List.tryPick (fun candidate ->
+                    if files.Length = 0 then
+                        None
+                    else
+                        let path = files |> Array.maxBy (score candidate bold italic)
 
-            files
-            |> Array.maxBy (score family bold italic)
-            |> fun path ->
-                if score family bold italic path <= 0 then
-                    // Keep the engine usable on minimal systems: fall back to the first font.
-                    files[0]
-                else
-                    path
+                        if score candidate bold italic path <= 0 then
+                            None
+                        else
+                            Some(SystemFile path))
+
+            match installed with
+            | Some source -> source
+            | None -> Bundled(BundledFonts.defaultResource bold italic)
 
 type internal GlyphBitmap =
     { Index: uint32
@@ -366,7 +472,8 @@ type internal GlyphBitmap =
       Pixels: byte[] }
 
 /// One FreeType face at one pixel size. All members are called from the render thread.
-type internal FontFace(id: int, library: nativeint, face: nativeptr<FreeType.FaceRec>, pixelSize: float32) =
+type internal FontFace
+    (id: int, library: nativeint, face: nativeptr<FreeType.FaceRec>, pixelSize: float32, memory: GCHandle option) =
     let glyphs = Dictionary<int, GlyphBitmap>()
     let faceRecord = NativePtr.read face
 
@@ -389,7 +496,7 @@ type internal FontFace(id: int, library: nativeint, face: nativeptr<FreeType.Fac
     member _.Library = library
 
     member _.CharIndex(charCode: int) =
-        FreeType.FT_Get_Char_Index(NativePtr.toNativeInt face, uint64 charCode)
+        FreeType.FT_Get_Char_Index(NativePtr.toNativeInt face, CULong(uint32 charCode))
 
     member _.Kerning(leftGlyph: uint32, rightGlyph: uint32) =
         let mutable vector = Unchecked.defaultof<FreeType.Vector>
@@ -403,7 +510,7 @@ type internal FontFace(id: int, library: nativeint, face: nativeptr<FreeType.Fac
                 NativePtr.toNativeInt (&&vector)
             ) = 0
         then
-            float32 vector.X / 64f
+            float32 vector.X.Value / 64f
         else
             0f
 
@@ -412,7 +519,11 @@ type internal FontFace(id: int, library: nativeint, face: nativeptr<FreeType.Fac
         | true, glyph -> glyph
         | _ ->
             FreeType.check
-                (FreeType.FT_Load_Char(NativePtr.toNativeInt face, uint64 charCode, FreeType.LoadRender))
+                (FreeType.FT_Load_Char(
+                    NativePtr.toNativeInt face,
+                    CULong(uint32 charCode),
+                    FreeType.LoadRender ||| FreeType.LoadTargetLight
+                ))
                 "FT_Load_Char"
 
             let slotRecord = NativePtr.read face |> fun value -> value.Glyph
@@ -424,7 +535,7 @@ type internal FontFace(id: int, library: nativeint, face: nativeptr<FreeType.Fac
             let bitmap = slot.Bitmap
             let width = int bitmap.Width
             let height = int bitmap.Rows
-            let advance = float32 slot.Advance.X / 64f
+            let advance = float32 slot.Advance.X.Value / 64f
 
             let pixels =
                 if width <= 0 || height <= 0 || NativePtr.toNativeInt bitmap.Buffer = 0n then
@@ -463,6 +574,10 @@ type internal FontFace(id: int, library: nativeint, face: nativeptr<FreeType.Fac
             glyphs[charCode] <- glyph
             glyph
 
+    member _.Dispose() =
+        FreeType.FT_Done_Face(NativePtr.toNativeInt face) |> ignore
+        memory |> Option.iter (fun handle -> handle.Free())
+
 /// Resolves and caches FreeType faces for Fenix text styles.
 /// The cache is intentionally owned by one renderer thread.
 type internal FontManager() =
@@ -470,52 +585,78 @@ type internal FontManager() =
     do FreeType.check (FreeType.FT_Init_FreeType(NativePtr.toNativeInt (&&libraryPointer))) "FT_Init_FreeType"
     let mutable library = libraryPointer
     let faces = Dictionary<struct (string * int), FontFace>()
-    let paths = Dictionary<struct (string * bool * bool), string>()
+    let sources = Dictionary<struct (string * bool * bool), FontSource>()
     let mutable nextId = 1
 
-    let resolvePath (family: string) (bold: bool) (italic: bool) =
+    let resolveSource (family: string) (bold: bool) (italic: bool) =
         let key = struct (family, bold, italic)
 
-        match paths.TryGetValue key with
-        | true, path -> path
+        match sources.TryGetValue key with
+        | true, source -> source
         | _ ->
-            let path = FontFiles.resolve family bold italic
-            paths[key] <- path
-            path
+            let source = FontFiles.resolve family bold italic
+            sources[key] <- source
+            source
+
+    let sourceKey source =
+        match source with
+        | Bundled resource -> "bundled:" + resource
+        | SystemFile path -> "file:" + path
 
     member _.GetFace(style: TextStyle, scale: float32) : FontFace =
         let pixelSize =
             max 1 (int (MathF.Round(style.Size * max 0.1f scale, MidpointRounding.AwayFromZero)))
 
-        let path = resolvePath style.FontFamily style.Bold style.Italic
-        let key = struct (path, pixelSize)
+        let source = resolveSource style.FontFamily style.Bold style.Italic
+        let key = struct (sourceKey source, pixelSize)
 
         match faces.TryGetValue key with
         | true, face -> face
         | _ ->
             let mutable facePointer = NativePtr.nullPtr<FreeType.FaceRec>
             let faceAddress = NativePtr.toNativeInt (&&facePointer)
-
-            FreeType.check (FreeType.FT_New_Face(library, path, 0, faceAddress)) $"FT_New_Face({path})"
+            let mutable memory = None
 
             try
+                match source with
+                | Bundled resource ->
+                    let bytes = BundledFonts.read resource
+                    let handle = GCHandle.Alloc(bytes, GCHandleType.Pinned)
+                    memory <- Some handle
+
+                    FreeType.check
+                        (FreeType.FT_New_Memory_Face(
+                            library,
+                            handle.AddrOfPinnedObject(),
+                            CLong(bytes.Length),
+                            CLong(0),
+                            faceAddress
+                        ))
+                        $"FT_New_Memory_Face({resource})"
+                | SystemFile path ->
+                    FreeType.check (FreeType.FT_New_Face(library, path, CLong(0), faceAddress)) $"FT_New_Face({path})"
+
                 FreeType.check
                     (FreeType.FT_Set_Pixel_Sizes(NativePtr.toNativeInt facePointer, 0u, uint32 pixelSize))
                     "FT_Set_Pixel_Sizes"
 
                 let id = nextId
                 nextId <- nextId + 1
-                let face = new FontFace(id, library, facePointer, float32 pixelSize)
+                let face = new FontFace(id, library, facePointer, float32 pixelSize, memory)
+                memory <- None
                 faces[key] <- face
                 face
             with _ ->
-                FreeType.FT_Done_Face(NativePtr.toNativeInt facePointer) |> ignore
+                if NativePtr.toNativeInt facePointer <> 0n then
+                    FreeType.FT_Done_Face(NativePtr.toNativeInt facePointer) |> ignore
+
+                memory |> Option.iter (fun handle -> handle.Free())
                 reraise ()
 
     interface IDisposable with
         member _.Dispose() =
             for face in faces.Values do
-                FreeType.FT_Done_Face(NativePtr.toNativeInt face.Face) |> ignore
+                face.Dispose()
 
             faces.Clear()
 

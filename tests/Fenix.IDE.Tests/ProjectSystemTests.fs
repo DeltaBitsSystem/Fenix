@@ -326,9 +326,14 @@ let tests =
 
                   let mutable completed = saving
 
-                  commands
-                  |> List.iter (fun command ->
-                      command (fun message -> completed <- Ide.update message completed |> fst))
+                  let rec dispatch message =
+                      let next, effects = Ide.update message completed
+                      completed <- next
+
+                      for effect in effects do
+                          effect dispatch
+
+                  commands |> List.iter (fun command -> command dispatch)
 
                   Expect.isNone completed.PendingClose "A successful save closes the prompt"
                   Expect.isFalse (completed.Documents.ContainsKey "MainForm.fs") "A successful save then closes the tab"

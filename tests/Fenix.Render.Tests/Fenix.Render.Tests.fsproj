@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="UnitTests.fs" />
+    <Compile Include="RenderTests.fs" />
+    <Compile Include="GpuRendererTests.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Gpu\Fenix.Gpu\Fenix.Gpu.fsproj" />
+    <ProjectReference Include="..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\..\src\Rendering\Fenix.Render.WebGPU\Fenix.Render.WebGPU.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Silk.NET.WebGPU" />
+  </ItemGroup>
+</Project>

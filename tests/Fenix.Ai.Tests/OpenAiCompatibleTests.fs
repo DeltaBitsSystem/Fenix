@@ -18,8 +18,7 @@ let private providerFor (server: FakeHttpServer) =
         ApiKey = Some "test-key"
         MaxAttempts = 3
         RetryDelay = TimeSpan.FromMilliseconds 10.0 }
-    |> OpenAiCompatibleProvider
-    :> IAiProvider
+    |> fun config -> new OpenAiCompatibleProvider(config) :> IAiProvider
 
 let private textChunks =
     [ sseChunk """{"id":"c1","choices":[{"index":0,"delta":{"role":"assistant","content":"Hel"}}]}"""
@@ -47,7 +46,31 @@ let private textEvents =
 let tests =
     testList
         "OpenAiCompatible"
-        [ test "streams text, usage and completion from an OpenAI-compatible server" {
+        [ test "can explicitly disable DeepSeek thinking for tool conversations" {
+              let bodies = ResizeArray<string>()
+
+              use server =
+                  new FakeHttpServer(fun context ->
+                      bodies.Add(readBody context)
+                      respondStream textChunks context)
+
+              use provider =
+                  new OpenAiCompatibleProvider(
+                      { OpenAiCompatibleConfig.defaults with
+                          BaseUrl = server.BaseUrl
+                          ThinkingEnabled = Some false }
+                  )
+
+              let request = ChatRequest.create "deepseek-flash" [ ChatMessage.user "hi" ]
+              run (AiProvider.collect provider request CancellationToken.None) |> ignore
+              use body = JsonDocument.Parse(Seq.exactlyOne bodies)
+
+              Expect.equal
+                  (body.RootElement.GetProperty("thinking").GetProperty("type").GetString())
+                  "disabled"
+                  "No omitted reasoning state in multi-round tool messages"
+          }
+          test "streams text, usage and completion from an OpenAI-compatible server" {
               let bodies = ResizeArray<string>()
               let paths = ResizeArray<string>()
               let authHeaders = ResizeArray<string>()
@@ -201,8 +224,7 @@ let tests =
                       BaseUrl = server.BaseUrl
                       MaxAttempts = 2
                       RetryDelay = TimeSpan.FromMilliseconds 10.0 }
-                  |> OpenAiCompatibleProvider
-                  :> IAiProvider
+                  |> fun config -> new OpenAiCompatibleProvider(config) :> IAiProvider
 
               let request = ChatRequest.create "test-model" [ ChatMessage.user "hi" ]
               let events = run (AiProvider.collect provider request CancellationToken.None)
@@ -241,8 +263,7 @@ let tests =
                       BaseUrl = sprintf "http://127.0.0.1:%d/v1" (freePort ())
                       MaxAttempts = 2
                       RetryDelay = TimeSpan.FromMilliseconds 10.0 }
-                  |> OpenAiCompatibleProvider
-                  :> IAiProvider
+                  |> fun config -> new OpenAiCompatibleProvider(config) :> IAiProvider
 
               let request = ChatRequest.create "test-model" [ ChatMessage.user "hi" ]
               let events = run (AiProvider.collect provider request CancellationToken.None)
@@ -359,17 +380,19 @@ let tests =
           test "rejects invalid configuration" {
               Expect.throwsT<ArgumentException>
                   (fun () ->
-                      OpenAiCompatibleProvider
+                      new OpenAiCompatibleProvider(
                           { OpenAiCompatibleConfig.defaults with
                               BaseUrl = "ftp://example.com/v1" }
+                      )
                       |> ignore)
                   "non-http base URLs should be rejected"
 
               Expect.throwsT<ArgumentException>
                   (fun () ->
-                      OpenAiCompatibleProvider
+                      new OpenAiCompatibleProvider(
                           { OpenAiCompatibleConfig.defaults with
                               MaxAttempts = 0 }
+                      )
                       |> ignore)
                   "MaxAttempts below one should be rejected"
           } ]

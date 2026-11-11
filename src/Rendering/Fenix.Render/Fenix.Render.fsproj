@@ -1,5 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="RenderStats.fs" />
+    <Compile Include="Path.fs" />
+    <Compile Include="Layers.fs" />
+    <Compile Include="ImageOptions.fs" />
+    <Compile Include="Png.fs" />
+    <Compile Include="ImageCache.fs" />
+    <Compile Include="PathTessellator.fs" />
     <Compile Include="ICanvas.fs" />
   </ItemGroup>
   <ItemGroup>

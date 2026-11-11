@@ -31,7 +31,14 @@ module Leaves =
                 Text = Some label
                 Extra = Map.ofList [ ElementKeys.Cursor, box Fenix.Platform.Cursor.Hand ] }
 
-        List.fold (fun e p -> p e) elem props
+        let configured = List.fold (fun e p -> p e) elem props
+
+        if configured.OnFocus.IsNone && configured.OnClick.IsSome then
+            { configured with
+                OnFocus = Some ignore
+                OnBlur = Some ignore }
+        else
+            configured
 
     let textInput (placeholder: string) (props: Prop list) : Element =
         let elem =
@@ -42,5 +49,9 @@ module Leaves =
         List.fold (fun e p -> p e) elem props
 
     let image (handle: ImageHandle) (props: Prop list) : Element =
-        let elem = { Element.Default with Kind = Image }
+        let elem =
+            { Element.Default with
+                Kind = Image
+                Image = Some handle }
+
         List.fold (fun e p -> p e) elem props

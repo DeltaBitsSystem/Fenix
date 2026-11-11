@@ -173,6 +173,12 @@ module Commands =
                 recordRecent opened.Snapshot.RootPath
                 opened)
 
+        let createDesktopProject path name =
+            DesktopWorkspace.create path name
+            |> Result.map (fun opened ->
+                recordRecent opened.Snapshot.RootPath
+                opened)
+
         let openProject (path: string) =
             ProjectSystem.openProject path
             |> Result.map (fun opened ->
@@ -220,6 +226,18 @@ module Commands =
 
                 ProjectActions.createProject path name
                 |> Result.map (fun opened -> projectSnapshotJson opened.Snapshot opened.Workspace))
+
+    let private projectCreateDesktop =
+        { projectCreate with
+            Id = "project.createDesktop"
+            Summary = "Crea una aplicacion Fenix nativa con diseño y vista generada separada."
+            Execute =
+                fun input ->
+                    let path = input.GetProperty("path").GetString()
+                    let name = tryProperty "name" input |> Option.map (fun value -> value.GetString())
+
+                    ProjectActions.createDesktopProject path name
+                    |> Result.map (fun opened -> projectSnapshotJson opened.Snapshot opened.Workspace) }
 
     let private projectOpenProject (path: string) =
         ProjectActions.openProject path
@@ -532,7 +550,15 @@ module Commands =
 
             try
                 let result =
-                    ProcessRunner.run ignore token (ProcessRunner.request operation projectFile)
+                    let configuration =
+                        tryProperty "configuration" input
+                        |> Option.map (fun value -> value.GetString())
+                        |> Option.defaultValue "Debug"
+
+                    ProcessRunner.run
+                        ignore
+                        token
+                        (ProcessRunner.configuredRequest operation projectFile configuration)
 
                 Ok(processResultJson operation projectFile result)
             finally
@@ -552,7 +578,8 @@ module Commands =
                   "project"
                   TextParameter
                   false
-                  "Directorio del proyecto o archivo .fsproj; por defecto el proyecto activo." ]
+                  "Directorio del proyecto o archivo .fsproj; por defecto el proyecto activo."
+              parameter "configuration" TextParameter false "Configuracion MSBuild (por defecto Debug)." ]
             validateProjectParameter
             (fun input -> runProcess BuildOperation input)
 
@@ -564,7 +591,8 @@ module Commands =
                   "project"
                   TextParameter
                   false
-                  "Directorio del proyecto o archivo .fsproj; por defecto el proyecto activo." ]
+                  "Directorio del proyecto o archivo .fsproj; por defecto el proyecto activo."
+              parameter "configuration" TextParameter false "Configuracion MSBuild (por defecto Debug)." ]
             validateProjectParameter
             (fun input -> runProcess RunOperation input)
 
@@ -578,8 +606,79 @@ module Commands =
                       "state", jsonString (if stopped then "stopping" else "idle") ]
             ))
 
+    let private localCommand id summary parameters createRequest =
+        command id summary parameters (fun _ -> Ok()) (fun input ->
+            createRequest input |> Result.bind LocalTools.execute)
+
+    let private localCommands =
+        let projectParameter =
+            parameter "project" TextParameter true "Archivo .fsproj seleccionado."
+
+        let directoryParameter =
+            parameter "directory" TextParameter true "Directorio de trabajo."
+
+        let value name (input: JsonElement) =
+            input.GetProperty(name: string).GetString()
+
+        [ command
+              "project.addDesign"
+              "Agrega diseño y vista generada sin modificar la logica existente."
+              [ projectParameter ]
+              (fun _ -> Ok())
+              (fun input ->
+                  ProjectSystem.openProject (value "project" input)
+                  |> Result.bind (fun opened ->
+                      let project =
+                          { ProjectSystem.createProject opened.Snapshot.RootPath opened.Snapshot.Name with
+                              ProjectFilePath = Some opened.Snapshot.ProjectFilePath }
+
+                      DesignerWorkspace.add project)
+                  |> Result.map (fun opened -> projectSnapshotJson opened.Snapshot opened.Workspace))
+          localCommand "tests" "Ejecuta el runner declarado; Expecto usa dotnet run." [ projectParameter ] (fun input ->
+              ProcessRunner.resolveProject (value "project" input)
+              |> Result.bind LocalTools.testRequest)
+          localCommand "git.status" "Lista cambios locales, sin modificar Git." [ directoryParameter ] (fun input ->
+              Ok(LocalTools.gitStatus (value "directory" input)))
+          localCommand
+              "git.diff"
+              "Diff local contra HEAD, sin herramientas externas."
+              [ directoryParameter ]
+              (fun input -> Ok(LocalTools.gitDiff (value "directory" input)))
+          localCommand "packages.list" "Lista dependencias directas y transitivas." [ projectParameter ] (fun input ->
+              ProcessRunner.resolveProject (value "project" input)
+              |> Result.map LocalTools.packageList)
+          localCommand
+              "packages.search"
+              "Busca paquetes en los feeds NuGet configurados."
+              [ directoryParameter; parameter "query" TextParameter true "Consulta NuGet." ]
+              (fun input -> Ok(LocalTools.packageSearch (value "directory" input) (value "query" input)))
+          command
+              "packages.change"
+              "Modifica una referencia NuGet con aprobacion explicita. Puede ejecutar codigo de terceros."
+              [ projectParameter
+                parameter "action" TextParameter true "add, update o remove."
+                parameter "package" TextParameter true "Identificador del paquete."
+                parameter "version" TextParameter false "Version exacta para add/update."
+                parameter "approved" BooleanParameter true "Confirmacion explicita del cambio." ]
+              (fun input ->
+                  if input.GetProperty("approved").GetBoolean() then
+                      Ok()
+                  else
+                      Error "El cambio requiere aprobacion explicita.")
+              (fun input ->
+                  ProcessRunner.resolveProject (value "project" input)
+                  |> Result.bind (fun project ->
+                      let version =
+                          tryProperty "version" input
+                          |> Option.map (fun v -> v.GetString())
+                          |> Option.defaultValue ""
+
+                      LocalTools.packageRequest project (value "action" input) (value "package" input) version)
+                  |> Result.bind LocalTools.execute) ]
+
     let private commands =
         [ projectCreate
+          projectCreateDesktop
           projectOpen
           projectSaveWorkspace
           projectSave
@@ -592,6 +691,7 @@ module Commands =
           buildCommand
           runCommand
           stopCommand ]
+        @ localCommands
 
     module Registry =
         let all = commands

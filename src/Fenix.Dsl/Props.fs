@@ -9,6 +9,31 @@ type TextAlign =
     | Right
 
 module Props =
+    let onPointerPressed handler : Prop =
+        fun element ->
+            { element with
+                OnPointerPressed = Some handler }
+
+    let requestFocus key revision : Prop =
+        fun element ->
+            { element with
+                Extra = element.Extra.Add(ElementKeys.FocusRequest, box { Key = key; Revision = revision }) }
+
+    let enabled value : Prop =
+        fun element ->
+            { element with
+                Extra = element.Extra.Add("controls.isEnabled", box value) }
+
+    let masked value : Prop =
+        fun element ->
+            { element with
+                Extra = element.Extra.Add("controls.masked", box value) }
+
+    let direction value : Prop =
+        fun element ->
+            { element with
+                Style = { element.Style with Direction = value } }
+
     // Layout
     let gap (v: float32) : Prop =
         fun e ->

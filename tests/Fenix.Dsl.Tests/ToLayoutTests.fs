@@ -5,12 +5,36 @@ open Fenix.Core
 open Fenix.Render
 open Fenix.Layout
 open Fenix.Dsl
+open Fenix.Dsl.Leaves
+open Fenix.Dsl.Props
 open Fenix.Dsl.ToLayout
 
 let tests =
     testList
         "ToLayout"
-        [ test "simple box with fixed size" {
+        [ test "wrapped text in a grow child measures at its final width" {
+              let measureText (txt: string) (ts: TextStyle) =
+                  { Width = float32 txt.Length * 8f
+                    Height = ts.Size * 1.2f
+                    Baseline = ts.Size }
+
+              let panel () =
+                  vstack
+                      [ direction Direction.Column; basis (Dim.Px 0f); grow 1f; shrink 0f ]
+                      [ text (String.replicate 20 "word ") [ textStyle TextStyle.Default; textWrap true; shrink 0f ] ]
+
+              let root =
+                  hstack [ direction Direction.Row; width 400f; height 300f ] [ panel (); panel () ]
+
+              let result =
+                  toLayoutNode measureText root
+                  |> LayoutCompute.compute { Width = 400f; Height = 300f }
+
+              let label = result.Children.[1].Children.[0]
+              Expect.isLessThanOrEqual label.Rect.Width 200f "The grow share constrains the wrap width"
+              Expect.isGreaterThan label.Rect.Height 20f "Wrapped lines contribute their full height"
+          }
+          test "simple box with fixed size" {
               let elem =
                   { Element.Default with
                       Style =

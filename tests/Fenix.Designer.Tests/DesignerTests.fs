@@ -17,7 +17,137 @@ let private root () = DesignerState.initial.RootNode
 let designerTests =
     testList
         "Fenix.Designer"
-        [ testCase "preview honors dimensions colors and font size"
+        [ testCase "clipboard clones avoid existing IDs and group moves undo atomically"
+          <| fun () ->
+              let first = DesignerNode.createDefault "copy_1" "First" ElementKind.Button
+              let second = DesignerNode.createDefault "second" "Second" ElementKind.Button
+
+              let root =
+                  { root () with
+                      Children = [ first; second ] }
+
+              let state =
+                  { DesignerState.initial with
+                      RootNode = root
+                      NextId = 1
+                      Selection =
+                          { SelectionState.empty with
+                              SelectedId = Some first.Id
+                              MultiSelectedIds = [ first.Id; second.Id ] } }
+
+              let json = DesignerEditing.copyJson state |> unwrap
+              let operations, ids, _ = DesignerEditing.paste json state |> unwrap
+              let pasted = DesignerDocument.transact operations root |> unwrap
+              Expect.hasLength ids 2 "Both selected controls are copied"
+              let allIds = DesignerNode.collectAllIds pasted
+              Expect.equal (List.distinct allIds |> List.length) allIds.Length "Every clone gets a fresh ID"
+
+              let move =
+                  DesignerEditing.move [ first ] { ParentId = root.Id; Index = 2 } root |> unwrap
+
+              let history =
+                  DocumentHistory.create root |> unwrap |> DocumentHistory.transact move |> unwrap
+
+              Expect.equal
+                  ((DocumentHistory.current history).Children |> List.map (fun node -> node.Id))
+                  [ second.Id; first.Id ]
+                  "Move preserves insertion order"
+
+              Expect.equal
+                  (history |> DocumentHistory.undo |> DocumentHistory.current)
+                  root
+                  "One undo restores the whole gesture"
+          testCase "resize clamps dimensions and snaps to the logical grid"
+          <| fun () ->
+              let rect =
+                  { X = 10f
+                    Y = 20f
+                    Width = 100f
+                    Height = 40f }
+
+              let snapped =
+                  DesignerSurface.resizeRect true 8f BottomRight { X = 13f; Y = 11f } rect
+
+              Expect.equal snapped.Width 112f "Width snaps"
+              Expect.equal snapped.Height 48f "Height snaps"
+
+              let minimum =
+                  DesignerSurface.resizeRect false 8f BottomRight { X = -500f; Y = -500f } rect
+
+              Expect.equal (minimum.Width, minimum.Height) (16f, 16f) "Minimum usable size"
+          testCase "extended selection toggles without selecting descendants twice"
+          <| fun () ->
+              let root = root ()
+
+              let state =
+                  { DesignerState.initial with
+                      RootNode = root
+                      Selection = SelectionState.empty }
+
+              let selected = DesignerEditing.select root.Id true state
+              Expect.hasLength (DesignerEditing.selected selected) 1 "Root is selected"
+
+              Expect.isEmpty
+                  (DesignerEditing.select root.Id true selected |> DesignerEditing.selected)
+                  "Ctrl click toggles off"
+          testCase "property defaults and supported metadata are valid"
+          <| fun () ->
+              for kind in
+                  [ ElementKind.Box
+                    ElementKind.Text
+                    ElementKind.Button
+                    ElementKind.Checkbox
+                    ElementKind.RadioButton
+                    ElementKind.Slider ] do
+                  for key in DesignerProperties.keys do
+                      if DesignerProperties.supports kind key then
+                          Expect.isOk
+                              (DesignerProperties.parse key (DesignerProperties.defaultValue key))
+                              "Every offered property has a validated default"
+          testCase "inspector boolean editor applies typed changes"
+          <| fun () ->
+              let node = DesignerNode.createDefault "check" "Check" ElementKind.Checkbox
+
+              let state =
+                  { DesignerState.initial with
+                      RootNode = node
+                      Selection =
+                          { SelectionState.empty with
+                              SelectedId = Some node.Id } }
+
+              let mutable changed = None
+
+              let inspector =
+                  PropertyInspector.create state (fun id key value -> changed <- Some(id, key, value)) ignore []
+
+              let rec find (element: Element) =
+                  if element.Key = Some "property.check.Checked" then
+                      Some element
+                  else
+                      element.Children |> List.tryPick find
+
+              let checkbox = find inspector |> Option.get
+              checkbox.OnClick.Value()
+
+              Expect.equal
+                  changed
+                  (Some("check", "Checked", "true"))
+                  "Boolean properties do not require typing true/false"
+          testCase "toolbox search filters actual insertion actions"
+          <| fun () ->
+              let toolbox = ToolboxPalette.createFiltered "Button" ignore []
+
+              let rec buttons (element: Element) =
+                  (if element.Kind = ElementKind.Button then
+                       [ element ]
+                   else
+                       [])
+                  @ (element.Children |> List.collect buttons)
+
+              let items = buttons toolbox
+              Expect.hasLength items 1 "Only the searched control remains"
+              Expect.isSome items.Head.OnClick "The result is an actual insertion action"
+          testCase "preview honors dimensions colors and font size"
           <| fun () ->
               let node =
                   { DesignerNode.createDefault "label" "Label" ElementKind.Text with

@@ -2,20 +2,22 @@
 
 **The F# Native Desktop GUI Toolkit (Alpha)**
 
-> Fenix is an alpha GUI framework for building native desktop applications in pure F#. The current runnable path is Linux through SDL3 and SkiaSharp.
+> Fenix is an alpha GUI framework for building native desktop applications in pure F#. The validated desktop path is Linux through SDL3 and WebGPU.
 
 [![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)](global.json)
 [![F#](https://img.shields.io/badge/F%23-10.1-378BBA?logo=fsharp)](Directory.Packages.props)
-[![SkiaSharp](https://img.shields.io/badge/SkiaSharp-4.148-2C4F7C)](Directory.Packages.props)
+[![WebGPU](https://img.shields.io/badge/WebGPU-wgpu--native-2C4F7C)](Directory.Packages.props)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ---
 
 ## What is Fenix?
 
-Fenix is an alpha, ground-up GUI framework for the F# ecosystem. It provides a flexbox layout engine, SkiaSharp rendering, an Elmish-style MVU runtime, a DSL, and a control library.
+Fenix is an alpha, ground-up GUI framework for the F# ecosystem. It provides a flexbox layout engine, WebGPU rendering, an Elmish-style MVU runtime, a DSL, and a control library.
 
-The visual designer and Fenix Studio are working prototypes, not production tooling. The Linux SDL3 window backend and SkiaSharp renderer are implemented. Additional native platform backends and a database/persistence layer are not implemented.
+The visual designer and Fenix Studio are working prototypes, not production tooling. The SDL3 window backend and WebGPU renderer are implemented and validated on Linux. Windows/macOS execution remains unverified. Mobile heads and a database/persistence layer are not implemented.
+
+UI, 2D and 3D share one GPU context, encoder and submission. The first engine slice lives in `engine/`, with Scene3D and Football samples. Text uses packaged FreeType and embedded Inter/JetBrains Mono fonts; system font discovery is optional. A compatible WebGPU adapter/driver and SDL3 are required.
 
 The stack is **100% F#** -- no C#, JavaScript, or CSS in the source tree. APIs and behavior may still change during alpha.
 
@@ -53,8 +55,11 @@ dotnet run --project tests/Fenix.Layout.Tests -- --filter "Align.Stretch"
 # Format code
 dotnet fantomas src/ tests/ samples/
 
-# Run every gate in order (format check, build, all 7 suites, smoke runs)
+# Run format, build, framework/engine tests and desktop smoke runs
 scripts/gates.sh
+
+# Also require GPU renderer tests and a headless scene capture
+FENIX_GPU_SMOKE=1 scripts/gates.sh
 ```
 
 ### Minimal Elmish App
@@ -67,7 +72,7 @@ open Fenix.Dsl.Leaves
 open Fenix.Dsl.Props
 open Fenix.Elmish
 open Fenix.Platform.Sdl
-open Fenix.Presentation.Skia.Sdl
+open Fenix.Presentation.WebGPU.Sdl
 
 type Msg = Increment
 
@@ -88,7 +93,7 @@ let main _ =
     let program = Program.mkProgram init update view
     use application = new SdlApplicationHost()
     let host = (application :> IApplicationHost).CreateWindow("Fenix", { Width = 420f; Height = 240f })
-    use presenter = new SkiaSdlPresenter(host)
+    use presenter = new WebGpuSdlPresenter(host, None)
     Render.run host presenter (Color.rgb 30uy 41uy 59uy) ExtendedTheme.Default (fun _ -> None) view program
     0
 ```
@@ -106,7 +111,7 @@ The currently supported public surface is deliberately small:
 - `Fenix.Dsl` elements, `Prop`, `vstack`, `hstack`, leaves, `ExtendedTheme`, and composable props.
 - `Fenix.Elmish` `Cmd`, `Program.mkProgram`, `Program.step`, and `Render.run`.
 - `Fenix.Render` (`ICanvas`) and `Fenix.Platform` (`IWindow`, `IApplicationHost`, `IFrameScheduler`, `IDispatcher`, `InputEvent`) contracts.
-- `Fenix.Presentation` (`IPresenter`, `FrameInfo`) and the Linux `Fenix.Platform.Sdl.SdlApplicationHost` plus `Fenix.Presentation.Skia.Sdl.SkiaSdlPresenter` entry points.
+- `Fenix.Presentation` (`IPresenter`, `FrameInfo`) and the Linux-validated `Fenix.Platform.Sdl.SdlApplicationHost` plus `Fenix.Presentation.WebGPU.Sdl.WebGpuSdlPresenter` entry points.
 - `Fenix.Controls` control modules and their current `create` functions.
 
 This is the surface used by the samples and tests. Designer/IDE internals, F# project tooling, future backends, and persistence are not stable APIs.
@@ -122,11 +127,12 @@ Fenix.Layout                        flexbox measure and arrange
 Fenix.Render                        rendering contracts (ICanvas)
 Fenix.Platform                      windowing, input, dispatch, frame scheduling
 
-Fenix.Render.Skia                   SkiaSharp backend for Fenix.Render
+Fenix.Gpu                           shared WebGPU device and GPU resource ownership
+Fenix.Render.WebGPU                  WebGPU canvas and FreeType glyph atlas
 Fenix.Platform.Sdl                  SDL3 backend for Fenix.Platform
 Fenix.Platform.Headless             headless fakes used by tests
 Fenix.Presentation                  composes a platform window with a render canvas
-Fenix.Presentation.Skia.Sdl         the only project bridging platform and renderer
+Fenix.Presentation.WebGPU.Sdl        SDL surface, scene and UI composition
 
 Fenix.Dsl                           Element tree, props, paint, hit test
 Fenix.Controls                      widget library
@@ -136,9 +142,9 @@ Fenix.Designer                      visual designer
 Fenix.IDE                           Fenix Studio
 ```
 
-**Dependency rule**: A lower layer never references a higher one, and `Fenix.Render` and `Fenix.Platform` are independent siblings that must not reference each other. `Fenix.Presentation` is the only abstraction allowed to compose a platform window with a render canvas, and `Fenix.Presentation.Skia.Sdl` is the only project that references both a platform backend and a renderer backend. Backend implementations only implement interfaces from their abstraction layer, so `Fenix.Controls` never references SkiaSharp or SDL directly.
+**Dependency rule**: A lower layer never references a higher one. Render and Platform are independent sibling contracts; only Presentation composes concrete platform and renderer backends. Controls never reference WebGPU or SDL directly. Engine core stays GPU-free; its WebGPU renderer implements `ISceneRenderer`.
 
-**Cross-platform design**: `Fenix.Render` and `Fenix.Platform` define pure interfaces -- `ICanvas` on the rendering side and `IWindow`/`IApplicationHost`/`IFrameScheduler`/`IDispatcher` on the platform side -- while `IPresenter` in `Fenix.Presentation` connects a window to a canvas. Backends implement these contracts: `Fenix.Render.Skia`, `Fenix.Platform.Sdl`, and the `Fenix.Platform.Headless` fakes used by tests. Adding a new platform means implementing the `Fenix.Platform` contracts and providing a presenter; no framework code changes are needed.
+**Cross-platform design**: `ICanvas` and `IWindow`/`IApplicationHost`/`IFrameScheduler`/`IDispatcher` stay renderer-neutral. `IPresenter` connects them. WebGPU and FreeType native assets are supplied per RID; packaging is not a claim of runtime validation on every OS.
 
 ---
 
@@ -147,10 +153,10 @@ Fenix.IDE                           Fenix Studio
 ### Framework (libraries)
 
 - **Pure F#** -- Zero C#, zero JavaScript. The entire stack is written in and for F#.
-- **Backend abstractions** -- Rendering goes through `ICanvas`; windowing, input, dispatch, and frame scheduling go through `Fenix.Platform` contracts; `IPresenter` connects the two. The implemented desktop path is Linux (SDL3 + SkiaSharp); Windows, macOS, and mobile backends are not implemented.
+- **Backend abstractions** -- Rendering goes through `ICanvas`; windowing and input through Platform; `IPresenter` connects the two. Linux SDL3/WebGPU is validated; other platforms require runtime validation or implementation.
 - **Elmish (MVU) Architecture** -- Immutable models, pure update functions, declarative views. Predictable state management at any scale.
 - **Custom Flexbox Layout** -- A purpose-built layout engine that mirrors CSS Flexbox. No Yoga, no Taffy -- a pure F# engine with its own Expecto suite (`Fenix.Layout.Tests`).
-- **SkiaSharp Rendering** -- High-quality 2D graphics with gradients, shadows, rounded rectangles, image rendering, font caching, and paint pooling.
+- **WebGPU Rendering** -- Gradients, shadows, rounded rectangles, RGBA8 images, cached FreeType text, clips and transforms. Image decoding and advanced text shaping remain follow-up work.
 - **Composable DSL** -- Build UIs with `vstack`, `hstack`, `text`, `button`, `textInput`, and composable props.
 - **Rich Control Library** -- TextInput, Checkbox, RadioButton, Slider, ComboBox, TabControl, Menu, TreeView, ListView, DataGrid, Dialog, ScrollContainer, CodeEditor, and more.
 - **Code Editor Widget** -- Built-in editor with an F# tokenizer (keywords, strings, comments, numbers, types), syntax highlighting, line numbers, and gutter.
@@ -175,7 +181,7 @@ Fenix.IDE                           Fenix Studio
 
 ### Not Implemented
 
-- Additional native platform backends beyond the Linux SDL3/SkiaSharp path (Windows, macOS, mobile).
+- Validated Windows/macOS desktop presentation and native mobile heads.
 - FSharp.Compiler.Service-powered editor features such as diagnostics and IntelliSense (the editor currently highlights with a built-in tokenizer).
 - Database or persistence infrastructure.
 - Production-ready designer, IDE, and F# project tooling.
@@ -196,17 +202,17 @@ Fenix.slnx
 |   +-- Fenix.IDE/                     Fenix Studio prototype
 |   +-- Rendering/
 |   |   +-- Fenix.Render/              Rendering abstractions (ICanvas)
-|   |   +-- Fenix.Render.Skia/         SkiaSharp implementation
+|   |   +-- Fenix.Render.WebGPU/       WebGPU canvas and FreeType text
 |   +-- Platform/
 |   |   +-- Fenix.Platform/            Platform contracts (IWindow, IApplicationHost)
 |   |   +-- Fenix.Platform.Sdl/        SDL3 implementation
 |   |   +-- Fenix.Platform.Headless/   Headless fakes for tests
 |   +-- Presentation/
 |       +-- Fenix.Presentation/        IPresenter, FrameInfo
-|       +-- Fenix.Presentation.Skia.Sdl/  Skia-over-SDL presenter
+|       +-- Fenix.Presentation.WebGPU.Sdl/  WebGPU-over-SDL presenter
 +-- samples/
 |   +-- Sample.HelloWorld/             Minimal window
-|   +-- Sample.Counter/                Reference v2 sample (SDL + Skia + Elmish)
+|   +-- Sample.Counter/                Reference sample (SDL + WebGPU + Elmish)
 |   +-- Sample.TodoApp/                Todo list with TextInput
 |   +-- Sample.Dashboard/              Layout-engine demo (console output)
 |   +-- Sample.TaskTracker/            Full controls demo
@@ -228,7 +234,7 @@ Fenix.slnx
 
 | Sample | Description |
 |---|---|
-| `Sample.HelloWorld` | Minimal window on the SDL3/Skia path |
+| `Sample.HelloWorld` | Minimal window on the SDL3/WebGPU path |
 | `Sample.Counter` | Reference sample -- Elmish counter with gradients, shadows, and a theme toggle |
 | `Sample.TodoApp` | Todo list on the real TextInput -- caret, selection, clipboard and Enter to add |
 | `Sample.Dashboard` | Layout-engine demo -- computes a dashboard layout and prints it (console output, no window) |
@@ -259,7 +265,7 @@ The roadmap documents planned work; it is not a claim that those features are pr
 
 | Area | Description | Status |
 |---|---|---|
-| Framework | Core, layout, DSL, Elmish, controls, Linux SDL3 + SkiaSharp desktop path | Alpha, available for experimentation |
+| Framework | Core, layout, DSL, Elmish, controls, Linux SDL3 + WebGPU desktop path | Alpha, available for experimentation |
 | Designer | Canvas, property inspector, toolbox, F# code generation | Prototype |
 | Fenix Studio | IDE shell, editor, project operations, headless commands | Prototype |
 | Additional backends | Windows, macOS, and other native backends | Not implemented |

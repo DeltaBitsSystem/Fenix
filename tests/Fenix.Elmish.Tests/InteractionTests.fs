@@ -17,7 +17,115 @@ let theme = ExtendedTheme.Default
 let tests =
     testList
         "Interaction"
-        [ test "typing keeps focus on a TextInput across model updates" {
+        [ test "leaf buttons are keyboard reachable and disabled actions cannot be clicked" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable disabledClicks = 0
+              let mutable enabledClicks = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } (Some Primary) Set.empty)
+                              window.PublishInput(keyEvent Tab noModifiers)
+                              window.PublishInput(keyEvent Enter noModifiers))
+                  )
+
+              let view () _ =
+                  vstack
+                      []
+                      [ button
+                            "disabled"
+                            [ width 200f
+                              height 32f
+                              enabled false
+                              onClick (fun () -> disabledClicks <- disabledClicks + 1) ]
+                        button
+                            "enabled"
+                            [ width 200f
+                              height 32f
+                              onClick (fun () -> enabledClicks <- enabledClicks + 1) ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> (), Cmd.none) (fun () () -> (), Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+              Expect.equal disabledClicks 0 "Disabled actions must not dispatch"
+              Expect.equal enabledClicks 1 "Tab and Enter can activate ordinary DSL buttons"
+          }
+          test "explicit focus requests apply once and do not steal later pointer focus" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable latest = "", ""
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(TextCommitted "X")
+
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } (Some Primary) Set.empty)
+                              window.PublishInput(TextCommitted "Y"))
+                  )
+
+              let view (first, second) dispatch =
+                  vstack
+                      [ requestFocus "second" 1L ]
+                      [ TextInput.create theme first "" [ key "first"; width 200f; height 32f ] (fun value ->
+                            dispatch (value, second))
+                        TextInput.create theme second "" [ key "second"; width 200f; height 32f ] (fun value ->
+                            dispatch (first, value)) ]
+
+              let update value _ =
+                  latest <- value
+                  value, Cmd.none
+
+              let program = Program.mkProgram (fun () -> ("", ""), Cmd.none) update view
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+              Expect.equal latest ("Y", "X") "Requested focus must be useful without repeated stealing"
+          }
+          test "code editor keyboard and text bursts use the latest model before another frame" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable latest = "abc"
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } (Some Primary) Set.empty)
+                              window.PublishInput(keyEvent End noModifiers)
+                              window.PublishInput(TextCommitted "X")
+                              window.PublishInput(TextCommitted "Y"))
+                  )
+
+              let view state dispatch =
+                  CodeEditor.create state dispatch [ width 400f; height 200f ]
+
+              let update state _ =
+                  latest <- CodeEditorState.text state
+                  state, Cmd.none
+
+              let program =
+                  Program.mkProgram (fun () -> CodeEditorState.ofText "abc", Cmd.none) update view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+              Expect.equal latest "abcXY" "No cursor movement or keystroke may be lost between frames"
+          }
+          test "typing keeps focus on a TextInput across model updates" {
               use app = new HeadlessApplicationHost()
               let window = createWindow app
               let mutable changes = []

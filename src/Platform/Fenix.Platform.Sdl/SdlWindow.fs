@@ -301,14 +301,14 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
         | SdlNative.EventWindowFocusLost ->
             appEvents.Trigger Deactivated
             windowEvents.Trigger(FocusChanged false)
-        | SdlNative.EventKeyDown
-        | SdlNative.EventKeyUp ->
+        | eventType when SdlInput.publishesKeyEvent eventType ->
             let scancode = readInt 24
             let nativeCode = readInt 28
             let modifiers = Marshal.ReadInt16(buffer, 32) |> int
             let isRepeat = Marshal.ReadByte(buffer, 37) <> 0uy
 
             inputEvents.Trigger(Key(SdlInput.mapKeyEvent scancode nativeCode modifiers isRepeat (readTimestamp ())))
+        | SdlNative.EventKeyUp -> ()
         | SdlNative.EventTextInput ->
             let text = readUtf8 24
 

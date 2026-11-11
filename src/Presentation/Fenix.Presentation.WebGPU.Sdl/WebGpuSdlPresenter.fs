@@ -88,44 +88,42 @@ module internal SdlWindowProperties =
             |> Option.defaultWith (fun () ->
                 invalidOp $"The SDL video driver '{driver}' cannot provide a WebGPU surface.")
 
-type internal FrameState =
-    { Encoder: nativeptr<CommandEncoder>
-      ColorView: nativeptr<TextureView>
-      SurfaceTexture: nativeptr<Texture> }
-
 /// Fenix presenter that renders the engine scene and the Fenix UI with WebGPU into an
-/// SDL window. Both share one GpuContext, one command encoder and one frame.
-type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuContext -> ISceneRenderer) option) =
+/// SDL window. Both share one GpuDevice, one frame encoder and one submission.
+type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISceneRenderer) option, ?device: GpuDevice)
+    =
     let nativeWindow =
         match window with
         | :? SdlWindow as sdlWindow -> sdlWindow.NativeHandle
         | _ -> invalidOp "WebGpuSdlPresenter requires an SdlWindow."
 
-    let surface = SdlWindowProperties.surfaceSource nativeWindow
-    let gpu = GpuContext.Create(Some surface)
-    let sceneRenderer = createSceneRenderer |> Option.map (fun create -> create gpu)
+    let ownsDevice = device.IsNone
+    let device = defaultArg device (GpuDevice.Create())
+    let surface = device.CreateSurface(SdlWindowProperties.surfaceSource nativeWindow)
+    let sceneRenderer = createSceneRenderer |> Option.map (fun create -> create device)
     let mutable width = 0
     let mutable height = 0
     let mutable scale = 1f
     let mutable sceneTexture: GpuTexture option = None
     let mutable uiRenderer: WebGpuUiRenderer option = None
-    let mutable frame: FrameState option = None
+    let mutable frame: GpuFrame option = None
     let mutable disposed = false
+    let mutable capturePath: string option = None
 
     let ensureResources (metrics: WindowMetrics) =
         let pixelWidth = max 1 metrics.PixelSize.Width
         let pixelHeight = max 1 metrics.PixelSize.Height
+        scale <- if metrics.ScaleFactor > 0f then metrics.ScaleFactor else 1f
 
         if pixelWidth <> width || pixelHeight <> height then
             width <- pixelWidth
             height <- pixelHeight
-            scale <- if metrics.ScaleFactor > 0f then metrics.ScaleFactor else 1f
-            gpu.ConfigureSurface(width, height)
+            surface.Configure(width, height)
             sceneTexture |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
 
             sceneTexture <-
                 Some(
-                    gpu.CreateTexture(
+                    device.CreateTexture(
                         width,
                         height,
                         TextureFormat.Rgba8Unorm,
@@ -134,74 +132,55 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuContext -> ISc
                     )
                 )
 
-            if uiRenderer.IsNone then
-                uiRenderer <- Some(new WebGpuUiRenderer(gpu, gpu.SurfaceFormat))
+            match uiRenderer with
+            | Some renderer when renderer.TargetFormat = surface.Format -> ()
+            | current ->
+                current |> Option.iter (fun renderer -> (renderer :> IDisposable).Dispose())
+                let renderer = new WebGpuUiRenderer(device, surface.Format)
+                renderer.PresentMode <- Some(string surface.PresentMode)
+                uiRenderer <- Some renderer
 
         uiRenderer.IsSome && sceneTexture.IsSome && width > 0 && height > 0
 
-    let acquireFrame () =
-        let mutable current = SurfaceTexture()
-        gpu.Api.SurfaceGetCurrentTexture(gpu.Surface.Value, &current)
-
-        match current.Status with
-        | SurfaceGetCurrentTextureStatus.Success when NativePtr.toNativeInt current.Texture <> 0n ->
-            let mutable descriptor = CommandEncoderDescriptor()
-            let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.Device, &descriptor)
-
-            if NativePtr.toNativeInt encoder = 0n then
-                gpu.Api.TextureRelease current.Texture
-                None
-            else
-                let colorView =
-                    gpu.Api.TextureCreateView(current.Texture, NativePtr.nullPtr<TextureViewDescriptor>)
-
-                if NativePtr.toNativeInt colorView = 0n then
-                    gpu.Api.CommandEncoderRelease encoder
-                    gpu.Api.TextureRelease current.Texture
-                    None
-                else
-                    Some
-                        { Encoder = encoder
-                          ColorView = colorView
-                          SurfaceTexture = current.Texture }
-        | SurfaceGetCurrentTextureStatus.Outdated
-        | SurfaceGetCurrentTextureStatus.Lost ->
-            if NativePtr.toNativeInt current.Texture <> 0n then
-                gpu.Api.TextureRelease current.Texture
-
-            gpu.ConfigureSurface(width, height)
-            None
-        | _ ->
-            if NativePtr.toNativeInt current.Texture <> 0n then
-                gpu.Api.TextureRelease current.Texture
-
-            None
-
-    let releaseFrame (state: FrameState) =
-        gpu.Api.TextureViewRelease state.ColorView
-        gpu.Api.CommandEncoderRelease state.Encoder
-        gpu.Api.TextureRelease state.SurfaceTexture
-
-    member _.Gpu = gpu
+    member _.Gpu = device
+    member _.Surface = surface
     member _.Window = window
+
+    member _.Stats =
+        match uiRenderer with
+        | Some renderer -> renderer.Stats
+        | None -> RenderStats.Empty
+
+    member _.RequestCapture(path) =
+        let request () =
+            capturePath <- Some path
+            window.RequestFrame()
+
+        if window.Dispatcher.CheckAccess() then
+            request ()
+        else
+            window.Dispatcher.Post request
+
+    interface IRenderStatsSource with
+        member this.Stats = this.Stats
 
     interface IPresenter with
         member _.BeginFrame(info) =
             if not (ensureResources info.Metrics) then
                 None
             else
-                match acquireFrame () with
+                match GpuFrame.Begin(device, surface, info.Timestamp, info.Elapsed) with
                 | None ->
                     Logger.debug LogArea.Render (obj ()) "Frame skipped: WebGPU surface unavailable."
                     None
-                | Some state ->
-                    frame <- Some state
+                | Some current ->
+                    frame <- Some current
                     let scene = sceneTexture.Value
 
                     sceneRenderer
                     |> Option.iter (fun renderer ->
                         renderer.Render(
-                            { Encoder = state.Encoder
+                            { Encoder = current.Encoder
                               Target = scene
                               Width = width
                               Height = height
@@ -216,33 +195,58 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuContext -> ISc
         member _.EndFrame() =
             match frame with
             | None -> ()
-            | Some state ->
+            | Some current ->
                 frame <- None
+                let capture = capturePath
+                capturePath <- None
+                let mutable captureTarget: GpuTexture option = None
 
                 try
+                    captureTarget <-
+                        capture
+                        |> Option.map (fun _ ->
+                            device.CreateTexture(
+                                width,
+                                height,
+                                surface.Format,
+                                TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
+                                "window frame capture"
+                            ))
+
                     let renderer = uiRenderer.Value
-                    renderer.Finish(state.Encoder, state.ColorView)
+                    renderer.Finish(current.Encoder, current.ColorView)
 
-                    let mutable commands =
-                        gpu.Api.CommandEncoderFinish(state.Encoder, NativePtr.nullPtr<CommandBufferDescriptor>)
+                    captureTarget
+                    |> Option.iter (fun target -> renderer.Finish(current.Encoder, target.View))
 
-                    if NativePtr.toNativeInt commands = 0n then
-                        Logger.error LogArea.Render (obj ()) "WebGPU could not finish the frame command buffer."
+                    if not (current.Submit()) then
+                        Logger.error LogArea.Render (obj ()) "WebGPU could not submit the frame command buffer."
                     else
-                        try
-                            gpu.Api.QueueSubmit(gpu.Queue, 1un, &&commands)
-                            gpu.Poll false
-                            gpu.PresentSurface()
-                        finally
-                            gpu.Api.CommandBufferRelease commands
+                        match capture, captureTarget with
+                        | Some path, Some target ->
+                            device.Poll true
+                            let pixels = device.ReadTexture(target, width * 4)
+
+                            if
+                                surface.Format = TextureFormat.Bgra8Unorm
+                                || surface.Format = TextureFormat.Bgra8UnormSrgb
+                            then
+                                for offset in 0..4 .. pixels.Length - 4 do
+                                    let red = pixels.[offset + 2]
+                                    pixels.[offset + 2] <- pixels.[offset]
+                                    pixels.[offset] <- red
+
+                            CanvasCapture.writePixelsPpm path width height pixels
+                        | _ -> ()
                 finally
-                    releaseFrame state
+                    captureTarget |> Option.iter (fun target -> (target :> IDisposable).Dispose())
+                    (current :> IDisposable).Dispose()
 
     interface IDisposable with
         member _.Dispose() =
             if not disposed then
                 disposed <- true
-                frame |> Option.iter releaseFrame
+                frame |> Option.iter (fun current -> (current :> IDisposable).Dispose())
                 frame <- None
                 uiRenderer |> Option.iter (fun renderer -> (renderer :> IDisposable).Dispose())
 
@@ -253,4 +257,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuContext -> ISc
                     | _ -> ())
 
                 sceneTexture |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
-                (gpu :> IDisposable).Dispose()
+                (surface :> IDisposable).Dispose()
+
+                if ownsDevice then
+                    (device :> IDisposable).Dispose()

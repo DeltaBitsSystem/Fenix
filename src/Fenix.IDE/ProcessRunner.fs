@@ -75,6 +75,12 @@ module ProcessRunner =
           WorkingDirectory = Path.GetDirectoryName fullPath
           MaxRetainedLines = defaultMaxRetainedLines }
 
+    let configuredRequest operation projectFile configuration =
+        let request = request operation projectFile
+
+        { request with
+            Arguments = request.Arguments @ [ "--configuration"; configuration ] }
+
     let resolveProject (path: string) : Result<string, string> =
         if String.IsNullOrWhiteSpace path then
             Error "La ruta del proyecto no puede estar vacia."
@@ -233,12 +239,42 @@ module ProcessRunner =
                 failure ex.Message
 
 module IdeRuntime =
+    let private backgroundWork =
+        System.Collections.Concurrent.ConcurrentDictionary<Guid, CancellationTokenSource>()
+
+    let mutable private backgroundClosing = false
+
+    let beginBackgroundWork (timeout: TimeSpan) =
+        let id = Guid.NewGuid()
+        let source = new CancellationTokenSource(timeout)
+        backgroundWork.[id] <- source
+        id, source.Token
+
+    let completeBackgroundWork (id: Guid) =
+        match backgroundWork.TryRemove id with
+        | true, source -> source.Dispose()
+        | _ -> ()
+
+    let cancelBackgroundWork () =
+        backgroundClosing <- true
+
+        for source in backgroundWork.Values do
+            try
+                source.Cancel()
+            with :? ObjectDisposedException ->
+                ()
+
+    let isBackgroundClosing () = backgroundClosing
+    let mutable private closeWindow: (unit -> unit) = ignore
+    let setCloseWindow action = closeWindow <- action
+    let close () = closeWindow ()
     let private gate = obj ()
     let mutable private dispatcher: IDispatcher option = None
     let mutable private activeProjectPath: string option = None
     let mutable private cancellation: CancellationTokenSource option = None
 
     let setDispatcher (value: IDispatcher) =
+        backgroundClosing <- false
         lock gate (fun () -> dispatcher <- Some value)
 
     let setActiveProject (path: string option) =

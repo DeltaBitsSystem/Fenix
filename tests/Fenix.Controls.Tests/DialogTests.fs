@@ -46,6 +46,10 @@ type private RecordingCanvas() =
         member _.DrawRoundedRectGradient(_, _, _, _) = ()
         member _.DrawRectShadow(_, _, _, _) = ()
         member _.DrawRoundedRectShadow(_, _, _, _, _) = ()
+        member _.DrawPath(_, _, _) = ()
+        member _.PushLayer _ = ()
+        member _.PopLayer() = ()
+        member _.DrawImage(_, _, _) = ()
 
 let private emptyNode =
     { Layout = LayoutProps.Default

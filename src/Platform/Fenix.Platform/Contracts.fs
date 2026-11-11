@@ -90,6 +90,8 @@ type Cursor =
     | Hand
     | ResizeHorizontal
     | ResizeVertical
+    | ResizeNorthWestSouthEast
+    | ResizeNorthEastSouthWest
     | Hidden
 
 type ICursorService =

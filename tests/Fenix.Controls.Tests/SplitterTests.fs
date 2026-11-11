@@ -36,6 +36,10 @@ type private NullCanvas() =
         member _.DrawRoundedRectGradient(_, _, _, _) = ()
         member _.DrawRectShadow(_, _, _, _) = ()
         member _.DrawRoundedRectShadow(_, _, _, _, _) = ()
+        member _.DrawPath(_, _, _) = ()
+        member _.PushLayer _ = ()
+        member _.PopLayer() = ()
+        member _.DrawImage(_, _, _) = ()
 
 let private emptyNode =
     { Layout = LayoutProps.Default
@@ -102,7 +106,30 @@ let private pane (minWidth: float32) (minHeight: float32) =
 let tests =
     testList
         "Splitter"
-        [ test "Splitter.create returns Element with Kind = Box" {
+        [ test "pane minimums do not add an intrinsic offset to the requested ratio" {
+              let first =
+                  { Element.Default with
+                      Style =
+                          { LayoutProps.Default with
+                              MinWidth = Some 160f } }
+
+              let splitter = Splitter.create theme Horizontal 0.25f [] first Element.Default
+
+              let measure _ _ : TextMetrics =
+                  { Width = 0f
+                    Height = 0f
+                    Baseline = 0f }
+
+              let node = ToLayout.toLayoutNode measure splitter
+              let layout = LayoutCompute.compute { Width = 1000f; Height = 500f } node
+
+              Expect.floatClose
+                  Accuracy.medium
+                  (float layout.Children.[0].Rect.Width)
+                  249.0
+                  "A quarter of the available pane width"
+          }
+          test "Splitter.create returns Element with Kind = Box" {
               let first = Element.Default
               let second = Element.Default
               let elem = Splitter.create theme Horizontal 0.5f [] first second

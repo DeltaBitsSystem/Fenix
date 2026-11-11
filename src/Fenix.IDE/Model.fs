@@ -11,6 +11,7 @@ type WorkspaceMode =
     | DesignerView
     | CodeView
     | SplitView
+    | ReviewView
 
 type BottomPanelTab =
     | OutputTab
@@ -63,15 +64,9 @@ module ProcessState =
 
     let projectFile (project: FenixProject) : Result<string, string> =
         match project.ProjectFilePath with
-        | Some path when File.Exists path -> Ok path
-        | _ ->
-            try
-                match Directory.GetFiles(project.RootPath, "*.fsproj") |> Array.sort with
-                | [| projectFile |] -> Ok projectFile
-                | [||] -> Result.Error "El proyecto no tiene un archivo .fsproj; guardalo antes de compilar."
-                | _ -> Result.Error "Hay varios archivos .fsproj; guarda el proyecto para fijar uno."
-            with ex ->
-                Result.Error ex.Message
+        | None when project.Files.IsEmpty -> Result.Error "Abri o crea un proyecto primero."
+        | Some path -> Ok path
+        | None -> Result.Error "El proyecto no tiene un archivo .fsproj; guardalo antes de compilar."
 
     let statusText state =
         match state.Status with
@@ -107,6 +102,56 @@ type FilePrompt =
 
 type PendingClose = { FileId: string }
 
+type StudioPanel =
+    | ExplorerPanel
+    | PackagesPanel
+    | ChangesPanel
+    | SettingsPanel
+    | AssistantPanel
+    | TasksPanel
+
+type LocalAction =
+    | LocalTests
+    | LocalGitStatus
+    | LocalGitDiff
+    | LocalPackagesList
+    | LocalPackagesSearch
+    | LocalPackageChange of action: string
+
+type TaskDraft =
+    { Title: string
+      Objective: string
+      Acceptance: string
+      Model: string
+      Mode: TaskMode
+      CandidateProject: string
+      CandidateArguments: string }
+
+type TaskContextOptions =
+    { IncludeValidations: bool
+      IncludeDiff: bool
+      IncludeActiveFile: bool }
+
+type TaskPendingAction =
+    | PendingApplyTask
+    | PendingDiscardTask
+    | PendingRevertTask
+
+module TaskDraft =
+    let initial =
+        { Title = ""
+          Objective = ""
+          Acceptance = "Compila, los tests pasan y no hay regresiones"
+          Model = "deepseek-flash"
+          Mode = WorktreeTask
+          CandidateProject = ""
+          CandidateArguments = "" }
+
+    let contextDefaults =
+        { IncludeValidations = true
+          IncludeDiff = true
+          IncludeActiveFile = true }
+
 type IdeState =
     { Project: FenixProject
       Designer: DesignerState
@@ -131,10 +176,151 @@ type IdeState =
       RecentProjects: string list
       ProjectDialog: ProjectDialog option
       FilePrompt: FilePrompt option
-      PendingClose: PendingClose option }
+      PendingClose: PendingClose option
+      StudioPanel: StudioPanel
+      BottomVisible: bool
+      SidebarRatio: float32
+      InspectorRatio: float32
+      BottomRatio: float32
+      EditorRatio: float32
+      EditorFontSize: float32
+      TestProject: string
+      ToolboxQuery: string
+      UiFocusRequest: FocusRequest option
+      DesignerZoom: float32
+      DesignerInteractionRevision: int
+      BuildConfiguration: string
+      NavigationHistory: (string * int * int) list
+      PackageQuery: string
+      PackageVersion: string
+      PaletteQuery: string option
+      PendingNavigation: (string * int * int) option
+      ProjectSearch: bool
+      WorkspaceMatches: WorkspaceMatch list
+      LocalTask: LocalAction option
+      ReviewLines: string list
+      ChangedFiles: string list
+      PendingQuit: bool
+      ExternalChanges: string list
+      PendingLocalRequest: ProcessRequest option
+      Assistant: StudioAiState
+      Tasks: StudioTask list
+      SelectedTaskId: System.Guid option
+      TaskDraft: TaskDraft
+      TaskDraftOpen: bool
+      TaskBusy: bool
+      TaskMessage: string
+      TaskError: string option
+      TaskPending: TaskPendingAction option
+      TaskContext: TaskContextOptions
+      TaskLimits: TaskLimits }
 
 type IdeMsg =
+    | AssistantPromptChanged of string
+    | AssistantModelChanged of string
+    | AssistantKeyChanged of string
+    | SaveAssistantKey
+    | RemoveAssistantKey
+    | CheckAssistantKey
+    | TestAssistantConnection
+    | AssistantKeySaved of Result<unit, string>
+    | AssistantKeyRemoved of Result<unit, string>
+    | AssistantKeyChecked of Result<Fenix.Ai.KeySource option, string>
+    | AssistantConnectionTested of Result<Fenix.Ai.KeySource * int, string>
+    | SendAssistantPrompt
+    | CancelAssistant
+    | NewAssistantSession
+    | AssistantEventReceived of runId: int * StudioAiEvent
+    | AssistantFinished of runId: int * Result<Fenix.Ai.ChatMessage list, string>
+    | ReviewAssistantProposal of System.Guid
+    | RejectAssistantProposal of System.Guid
+    | ApplyAssistantProposal of id: System.Guid * undo: bool
+    | AssistantProposalApplied of runId: int * id: System.Guid * undo: bool * Result<unit, string>
+    | OpenTaskDraft
+    | CloseTaskDraft
+    | TaskDraftTitleChanged of string
+    | TaskDraftObjectiveChanged of string
+    | TaskDraftAcceptanceChanged of string
+    | TaskDraftModelChanged of string
+    | TaskDraftModeChanged of TaskMode
+    | TaskDraftCandidateChanged of string
+    | TaskDraftArgumentsChanged of string
+    | CreateTask
+    | TasksLoaded of StudioTask list
+    | TaskCreated of Result<StudioTask, string>
+    | SelectTask of System.Guid
+    | StartTask of System.Guid
+    | StopTask of System.Guid
+    | TaskPrepared of StudioTask
+    | TaskEventReceived of System.Guid * TaskEvent
+    | TaskFinished of System.Guid * Result<TaskRunResult, string>
+    | ValidateTask of System.Guid
+    | TaskValidated of System.Guid * TaskValidation list
+    | ApplyTaskPatch of taskId: System.Guid * patchId: System.Guid
+    | TaskPatchApplied of taskId: System.Guid * patchId: System.Guid * Result<unit, string>
+    | TaskCandidateOutput of System.Guid * ProcessOutputLine
+    | ReviewTaskDiff of System.Guid
+    | TaskDiffReady of System.Guid * Result<string, string>
+    | ApplyTask of System.Guid
+    | DiscardTask of System.Guid
+    | RevertTask of System.Guid
+    | ConfirmTaskAction
+    | CancelTaskAction
+    | TaskActionCompleted of System.Guid * TaskPendingAction * Result<unit, string>
+    | RunTaskCandidate of System.Guid
+    | StopTaskCandidate of System.Guid
+    | TaskCandidateStarted of System.Guid * Result<unit, string>
+    | TaskCandidateExited of System.Guid * ProcessResult
+    | CaptureTask of System.Guid
+    | TaskCaptureCompleted of System.Guid * Result<string, string>
+    | ToggleTaskContext of string
+    | SetTaskLimit of field: string * value: int
+    | TaskPersistFailed of string
+    | SelectStudioPanel of StudioPanel
+    | ToggleBottomPanel
+    | ResizeStudioPanel of string * float32
+    | PackageQueryChanged of string
+    | PackageVersionChanged of string
+    | ExecuteLocalAction of LocalAction
+    | LocalRequestPrepared of projectRoot: string * Result<ProcessRequest, string>
+    | ConfirmLocalRequest
+    | CancelLocalRequest
+    | OpenCommandPalette
+    | PaletteQueryChanged of string
+    | CloseCommandPalette
+    | StudioLayoutLoaded of StudioLayout
+    | LocalFailure of string
+    | DesignerHistoryKey of redo: bool
+    | NavigateTo of path: string * line: int * column: int
+    | SearchWorkspace
+    | WorkspaceSearchCompleted of Result<WorkspaceMatch list, string>
+    | FormatDocument
+    | DocumentFormatted of projectRoot: string * path: string * original: string * Result<string, string>
+    | DuplicateDesignerSelection
+    | ReorderDesignerSelection of delta: int
+    | SetEditorFontSize of float32
+    | SetTestProject of string
+    | SetToolboxQuery of string
+    | SetBuildConfiguration of string
+    | NavigateBack
+    | AddDesignerDocument
+    | RequestQuit
+    | CancelQuit
+    | ConfirmQuit
+    | CheckExternalChanges
+    | ExternalChangesDetected of string list
+    | KeepExternalBuffers
+    | ReloadExternalBuffers
     | SelectDesignerNode of id: string
+    | SelectDesignerNodeExtended of id: string * extend: bool
+    | ApplyDesignerGesture of DesignerNode * DocumentOperation list
+    | DeleteDesignerSelection
+    | CopyDesignerSelection
+    | CutDesignerSelection
+    | PasteDesignerSelection of string
+    | SetDesignerZoom of float32
+    | ToggleDesignerGrid
+    | CancelDesignerGesture
     | UpdateProperty of nodeId: string * key: string * value: string
     | AddControl of kind: ControlKind
     | DeleteNode of nodeId: string
@@ -147,6 +333,7 @@ type IdeMsg =
     | OpenFile of path: string
     | InitialDocumentLoaded of path: string * result: Result<string, string>
     | DocumentLoaded of path: string * result: Result<string, string>
+    | RestoredDocumentLoaded of path: string * result: Result<string, string>
     | CloseFile of fileId: string
     | EditorChanged of fileId: string * CodeEditorState
     | EditorKeyDown of key: Fenix.Platform.Key * modifiers: Fenix.Platform.KeyModifiers
@@ -157,6 +344,8 @@ type IdeMsg =
     | ProcessCompleted of runId: int * timestamp: string * exitCode: int * cancelled: bool * error: string option
     | ClearOutput
     | SaveProject
+    | SaveDocument
+    | DocumentsSaved of Map<string, string> * Result<unit, string>
     | WorkspaceSaved of savedDocuments: Map<string, string> * savedDesign: DesignerNode * result: Result<unit, string>
     | SaveCompleted of fileId: string * savedText: string * result: Result<unit, string>
     | ExportFSharpCode
@@ -186,14 +375,26 @@ type IdeMsg =
     | PendingCloseCancel
 
 module internal Theme =
-    let dark = ExtendedTheme.Default
+    let dark =
+        let theme = ExtendedTheme.Default
+        let style (value: ThemeTextStyle) = { value with FontFamily = "Inter" }
+
+        { theme with
+            Surface = Color.rgb 23uy 34uy 53uy
+            Border =
+                { theme.Border with
+                    Default = Color.rgb 48uy 65uy 88uy }
+            Text =
+                { Primary = style theme.Text.Primary
+                  Secondary = style theme.Text.Secondary
+                  OnAccent = style theme.Text.OnAccent } }
 
     let menuBar = dark.Background
     let menuBarBorder = dark.Border.Default
-    let toolbar = Color.rgb 24uy 24uy 27uy
-    let surface = Color.rgb 24uy 24uy 27uy
-    let surfaceBorder = Color.rgb 45uy 45uy 50uy
-    let canvas = Color.rgb 18uy 18uy 20uy
+    let toolbar = Color.rgb 30uy 41uy 59uy
+    let surface = Color.rgb 23uy 34uy 53uy
+    let surfaceBorder = Color.rgb 48uy 65uy 88uy
+    let canvas = Color.rgb 15uy 23uy 42uy
     let sidebar = surface
     let sidebarBorder = surfaceBorder
     let statusBar = dark.Background
@@ -207,6 +408,35 @@ module internal Theme =
     let dangerRed = dark.Danger
 
 module internal IdeModel =
+    let designExportError state =
+        match state.DesignerLoadError with
+        | Some message -> Some message
+        | None when state.Project.Files |> List.exists (fun file -> file.Kind = Designer) ->
+            match CodeGenerator.generateViewModule "MainFormView" state.Designer.RootNode with
+            | Ok _ -> None
+            | Result.Error message -> Some message
+        | None -> None
+
+    let requestFocus key state =
+        let revision =
+            state.UiFocusRequest
+            |> Option.map (fun request -> request.Revision + 1L)
+            |> Option.defaultValue 1L
+
+        { state with
+            UiFocusRequest = Some { Key = key; Revision = revision } }
+
+    let focusWorkspace state =
+        let key =
+            if state.Mode = DesignerView then
+                "property."
+                + (state.Designer.Selection.SelectedId |> Option.defaultValue "root")
+                + ".Name"
+            else
+                "codeEditor"
+
+        requestFocus key state
+
     let generatedDocumentPath = "MainFormView.Generated.fs"
     let designerDocumentPath = "MainForm.fenix.json"
     let documentPath = "MainForm.fs"
@@ -281,7 +511,10 @@ module internal IdeModel =
                     RootNode = root
                     Selection =
                         { SelectionState.empty with
-                            SelectedId = Some selectedId } } }
+                            SelectedId = Some selectedId
+                            MultiSelectedIds =
+                                state.Designer.Selection.MultiSelectedIds
+                                |> List.filter (fun id -> DesignerNode.findById id root |> Option.isSome) } } }
 
     let refreshGenerated state =
         match CodeGenerator.generateViewModule "MainFormView" state.Designer.RootNode with
@@ -312,7 +545,8 @@ module internal IdeModel =
 
     let projectFromSnapshot (snapshot: ProjectSnapshot) (workspace: WorkspaceState) =
         let paths =
-            snapshot.Files @ (snapshot.DesignDocument |> Option.toList) |> List.distinct
+            snapshot.Files @ (snapshot.DesignDocument |> Option.toList) @ workspace.OpenTabs
+            |> List.distinct
 
         let openTabs = Set.ofList workspace.OpenTabs
 
@@ -386,7 +620,7 @@ module internal IdeModel =
                 [ documentPath, CodeEditorState.ofUnsavedText CodeGenerator.applicationModule
                   generatedDocumentPath, CodeEditorState.ofUnsavedText generatedCode ]
           ActiveDocumentId = Some documentPath
-          Mode = SplitView
+          Mode = CodeView
           BottomPanelTab = OutputTab
           ErrorListState = ErrorListState.empty
           SearchState = SearchState.empty
@@ -402,4 +636,41 @@ module internal IdeModel =
           RecentProjects = []
           ProjectDialog = None
           FilePrompt = None
-          PendingClose = None }
+          PendingClose = None
+          StudioPanel = ExplorerPanel
+          BottomVisible = true
+          SidebarRatio = 0.21f
+          InspectorRatio = 0.75f
+          BottomRatio = 0.72f
+          EditorRatio = 0.5f
+          EditorFontSize = 14f
+          TestProject = ""
+          ToolboxQuery = ""
+          UiFocusRequest = None
+          DesignerZoom = 1f
+          DesignerInteractionRevision = 0
+          BuildConfiguration = "Debug"
+          NavigationHistory = []
+          PackageQuery = ""
+          PackageVersion = ""
+          PaletteQuery = None
+          PendingNavigation = None
+          ProjectSearch = false
+          WorkspaceMatches = []
+          LocalTask = None
+          ReviewLines = []
+          ChangedFiles = []
+          PendingQuit = false
+          ExternalChanges = []
+          PendingLocalRequest = None
+          Assistant = StudioAi.initial
+          Tasks = []
+          SelectedTaskId = None
+          TaskDraft = TaskDraft.initial
+          TaskDraftOpen = false
+          TaskBusy = false
+          TaskMessage = ""
+          TaskError = None
+          TaskPending = None
+          TaskContext = TaskDraft.contextDefaults
+          TaskLimits = TaskLimits.defaults }

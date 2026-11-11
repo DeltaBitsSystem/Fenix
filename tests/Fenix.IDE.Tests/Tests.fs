@@ -7,9 +7,14 @@ let main args =
     runTestsWithCLIArgs
         []
         args
-        (testList
-            "Fenix IDE"
-            [ ProgramTests.tests
-              CommandTests.tests
-              ProjectSystemTests.tests
-              ProcessRunnerTests.tests ])
+        (testSequenced (
+            testList
+                "Fenix IDE"
+                [ ProgramTests.tests
+                  CommandTests.tests
+                  ProjectSystemTests.tests
+                  ProcessRunnerTests.tests
+                  LocalStudioTests.tests
+                  StudioAiTests.tests
+                  TaskTests.tests ]
+        ))

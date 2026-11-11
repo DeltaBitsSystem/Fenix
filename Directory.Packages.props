@@ -6,10 +6,11 @@
     <PackageVersion Include="Silk.NET.Core" Version="2.23.0" />
     <PackageVersion Include="Silk.NET.WebGPU" Version="2.23.0" />
     <PackageVersion Include="Silk.NET.WebGPU.Native.Wgpu" Version="2.23.0" />
+    <PackageVersion Include="AlvorKit.FreeType.Native" Version="2.14.3.9" />
     <PackageVersion Include="Expecto" Version="11.1.0" />
     <PackageVersion Include="FsCheck" Version="2.16.6" />
-    <PackageVersion Include="FSharp.Core" Version="10.1.301" />
-    <PackageVersion Include="FSharp.Compiler.Service" Version="43.9.300" />
+    <PackageVersion Include="FSharp.Core" Version="10.1.403" />
+    <PackageVersion Include="FSharp.Compiler.Service" Version="43.12.403" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.14.0" />
   </ItemGroup>
 </Project>

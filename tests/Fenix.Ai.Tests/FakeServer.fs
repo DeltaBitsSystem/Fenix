@@ -14,15 +14,20 @@ let freePort () =
     probe.Stop()
     port
 
+let private bindGate = obj ()
+
 type FakeHttpServer(handler: HttpListenerContext -> unit) =
-    let port = freePort ()
-    let listener = new HttpListener()
+    let port, listener =
+        lock bindGate (fun () ->
+            let port = freePort ()
+            let listener = new HttpListener()
+            listener.Prefixes.Add(sprintf "http://127.0.0.1:%d/" port)
+            listener.Start()
+            port, listener)
+
     let mutable stopped = false
 
     do
-        listener.Prefixes.Add(sprintf "http://127.0.0.1:%d/" port)
-        listener.Start()
-
         task {
             let mutable alive = true
 

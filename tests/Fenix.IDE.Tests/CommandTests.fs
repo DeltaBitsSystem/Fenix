@@ -74,6 +74,7 @@ let private sdkAvailable =
 
 let private expectedIds =
     [ "project.create"
+      "project.createDesktop"
       "project.open"
       "project.saveWorkspace"
       "project.save"
@@ -85,7 +86,14 @@ let private expectedIds =
       "search"
       "build"
       "run"
-      "stop" ]
+      "stop"
+      "project.addDesign"
+      "tests"
+      "git.status"
+      "git.diff"
+      "packages.list"
+      "packages.search"
+      "packages.change" ]
 
 let tests =
     testList

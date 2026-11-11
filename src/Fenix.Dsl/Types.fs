@@ -155,6 +155,7 @@ type Element =
       OnMouseLeave: (unit -> unit) option
       OnScroll: (float32 -> unit) option
       OnPointerDown: (Point -> unit) option
+      OnPointerPressed: (Fenix.Platform.PointerEvent -> unit) option
       OnPointerMove: (Point -> unit) option
       OnPointerUp: (Point -> unit) option
       OnKeyDown: (Fenix.Platform.Key -> Fenix.Platform.KeyModifiers -> unit) option
@@ -169,7 +170,8 @@ type Element =
       RenderCallback: (ICanvas -> Element -> LayoutResult -> (string -> TextStyle -> TextMetrics) -> unit) option
       Theme: ExtendedTheme option
       Gradient: LinearGradient option
-      Shadow: Shadow option }
+      Shadow: Shadow option
+      Image: ImageHandle option }
 
     static member Default =
         { Kind = Box
@@ -190,6 +192,7 @@ type Element =
           OnMouseLeave = None
           OnScroll = None
           OnPointerDown = None
+          OnPointerPressed = None
           OnPointerMove = None
           OnPointerUp = None
           OnKeyDown = None
@@ -204,11 +207,20 @@ type Element =
           RenderCallback = None
           Theme = None
           Gradient = None
-          Shadow = None }
+          Shadow = None
+          Image = None }
 
 type Prop = Element -> Element
 
+type FocusRequest = { Key: string; Revision: int64 }
+
 module ElementKeys =
+    [<Literal>]
+    let CursorAt = "element.cursorAt"
+
+    [<Literal>]
+    let FocusRequest = "element.focusRequest"
+
     [<Literal>]
     let IsFocused = "element.isFocused"
 

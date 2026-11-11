@@ -500,12 +500,12 @@ module CodeEditor =
                     Cursor = newPos },
             None
         | _ ->
-            if modifiers.Ctrl then
+            if modifiers.Ctrl || modifiers.Meta then
                 match key with
                 | Key.KeyA ->
                     let selected = Editing.selectAll editState
                     fromEditState state selected, None
-                | Key.KeyZ ->
+                | Key.KeyZ when not modifiers.Shift ->
                     match state.UndoStack with
                     | prev :: rest ->
                         let currentText = TextBuffer.toString buf
@@ -519,7 +519,8 @@ module CodeEditor =
                             RedoStack = currentText :: state.RedoStack },
                         None
                     | [] -> state, None
-                | Key.KeyY ->
+                | Key.KeyY
+                | Key.KeyZ ->
                     match state.RedoStack with
                     | next :: rest ->
                         let currentText = TextBuffer.toString buf
@@ -667,24 +668,29 @@ module CodeEditor =
                   Width = track.Width
                   Height = thumbHeight }
 
-    let create (state: CodeEditorState) (onChanged: CodeEditorState -> unit) (props: Prop list) : Element =
+    let createConfigured
+        (theme: ExtendedTheme)
+        fontSize
+        (state: CodeEditorState)
+        (onChanged: CodeEditorState -> unit)
+        (props: Prop list)
+        : Element =
         let lines = state.Buffer.Lines
         let lineTokens = FSharpTokenizer.tokenizeDocument (TextBuffer.toString state.Buffer)
-        let theme = ExtendedTheme.Default
-        let fontSize = 14f
-        let lineH = 22f
+        let fontSize = max 10f (min 24f fontSize)
+        let lineH = fontSize + 8f
         let lineNumberWidth = 48f
         let scrollbarWidth = 8f
 
         let monoStyle: TextStyle =
-            { FontFamily = "Consolas, Courier New, monospace"
+            { FontFamily = "JetBrains Mono"
               Size = fontSize
               Color = theme.Text.Primary.Color
               Bold = false
               Italic = false }
 
         let lineNumberStyle: TextStyle =
-            { FontFamily = "Consolas, Courier New, monospace"
+            { FontFamily = "JetBrains Mono"
               Size = 12f
               Color = Color.rgb 110uy 110uy 110uy
               Bold = false
@@ -758,7 +764,7 @@ module CodeEditor =
             renderedRect <- Some rect
 
             let background =
-                element.Background |> Option.defaultValue { Color = Color.rgb 30uy 30uy 30uy }
+                element.Background |> Option.defaultValue { Color = theme.Background }
 
             canvas.DrawRoundedRect(
                 rect,
@@ -896,7 +902,7 @@ module CodeEditor =
         let baseElement =
             vstack
                 ([ key "codeEditor"
-                   background { Color = Color.rgb 30uy 30uy 30uy }
+                   background { Color = theme.Background }
                    border
                        { Width = 1f
                          Color = Color.rgb 50uy 50uy 50uy }
@@ -1045,3 +1051,6 @@ module CodeEditor =
 
         { elem with
             RenderCallback = Some renderCallback }
+
+    let create state onChanged props =
+        createConfigured ExtendedTheme.Default 14f state onChanged props

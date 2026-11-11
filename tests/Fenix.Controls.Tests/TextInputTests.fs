@@ -54,6 +54,10 @@ type private RecordingCanvas() =
         member _.DrawRoundedRectGradient(_, _, _, _) = ()
         member _.DrawRectShadow(_, _, _, _) = ()
         member _.DrawRoundedRectShadow(_, _, _, _, _) = ()
+        member _.DrawPath(_, _, _) = ()
+        member _.PushLayer _ = ()
+        member _.PopLayer() = ()
+        member _.DrawImage(_, _, _) = ()
 
 let private emptyNode =
     { Layout = LayoutProps.Default
@@ -174,6 +178,21 @@ let tests =
               let elem = TextInput.create theme "hello" "placeholder" [] ignore
               Expect.equal elem.Kind TextInput "Kind should be TextInput"
               Expect.equal elem.Text (Some "hello") "Text should be hello"
+          }
+
+          test "masked TextInput renders bullets instead of the secret" {
+              let secret = "sk-abcdef1234567890"
+              let elem = TextInput.create theme secret "" [ masked true ] ignore
+              let canvas = render elem false
+              let texts = drawnTexts canvas |> List.map (fun (value, _, _) -> value)
+              Expect.contains texts (String.replicate secret.Length "•") "The rendered text must be masked"
+
+              Expect.isFalse
+                  (texts |> List.exists (fun value -> value.Contains secret))
+                  "Plaintext must not reach the canvas"
+
+              Expect.isNone elem.OnCopy "Masked values are not copied to the clipboard"
+              Expect.isNone elem.OnCut "Masked values are not cut to the clipboard"
           }
 
           test "TextInput.create stores caretPos in Extra" {

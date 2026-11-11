@@ -6,6 +6,7 @@ obj/
 BenchmarkDotNet.Artifacts/
 
 # IDE state
+.fenix/
 .idea/
 .vs/
 .vscode/

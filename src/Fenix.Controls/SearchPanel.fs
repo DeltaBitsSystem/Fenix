@@ -65,12 +65,13 @@ module SearchPanel =
             vstack [] []
         else
             vstack
-                [ gap 4f
-                  padding 8f
-                  background { Color = theme.Surface }
-                  border
-                      { Width = 1f
-                        Color = theme.Border.Default } ]
+                ([ gap 4f
+                   padding 8f
+                   background { Color = theme.Surface }
+                   border
+                       { Width = 1f
+                         Color = theme.Border.Default } ]
+                 @ props)
                 [ hstack
                       [ gap 8f; align Align.Center ]
                       [ TextInput.create
@@ -80,7 +81,13 @@ module SearchPanel =
                             [ key "search.query"; width 200f; height 28f ]
                             onSearch
                         text
-                            (sprintf "%d/%d" (state.CurrentMatchIndex + 1) (state.Matches.Length))
+                            (sprintf
+                                "%d/%d"
+                                (if state.Matches.IsEmpty then
+                                     0
+                                 else
+                                     state.CurrentMatchIndex + 1)
+                                (state.Matches.Length))
                             [ textStyle
                                   { FontFamily = "Arial"
                                     Size = 12f

@@ -11,6 +11,34 @@ type PropertyValue =
     | ColorValue of string
 
 module DesignerProperties =
+    let keys =
+        [ "Width"
+          "Height"
+          "Gap"
+          "Padding"
+          "FontSize"
+          "Color"
+          "BgColor"
+          "Text"
+          "Placeholder"
+          "Checked"
+          "Selected"
+          "Value" ]
+
+    let defaultValue key =
+        match key with
+        | "Checked"
+        | "Selected" -> "false"
+        | "Color" -> "#E6E6E6"
+        | "BgColor" -> "#1E293B"
+        | "FontSize" -> "14"
+        | "Width" -> "100"
+        | "Height" -> "36"
+        | "Gap"
+        | "Padding" -> "8"
+        | "Value" -> "50"
+        | _ -> ""
+
     let supports kind key =
         match key, kind with
         | ("Width" | "Height" | "Gap" | "Padding" | "FontSize" | "Color" | "BgColor"), _ -> true

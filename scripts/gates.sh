@@ -14,7 +14,7 @@ step "Build (Fenix.slnx, Debug)"
 dotnet build Fenix.slnx -c Debug
 
 step "GPU backend boundary gate"
-silk_allow='^(src/Gpu/|src/Rendering/Fenix.Render.WebGPU/|src/Presentation/Fenix.Presentation.WebGPU.Sdl/|engine/src/Fenix.Engine.Render.WebGPU/|engine/samples/)'
+silk_allow='^(src/Gpu/|src/Rendering/Fenix.Render.WebGPU/|src/Presentation/Fenix.Presentation.WebGPU.Sdl/|engine/src/Fenix.Engine.Render.WebGPU/|engine/samples/|tests/Fenix.Render.Tests/)'
 
 if grep -ri "silk" src/ tests/ samples/ engine/ --exclude-dir=bin --exclude-dir=obj | grep -vE "$silk_allow"; then
   echo "Silk references outside the GPU backend projects" >&2
@@ -30,6 +30,8 @@ step "Tests (Fenix.Engine.Core.Tests)"
 dotnet run --project engine/tests/Fenix.Engine.Core.Tests
 
 if [[ "${FENIX_GPU_SMOKE:-0}" == "1" ]]; then
+  step "Tests: WebGPU renderer (GPU required)"
+  dotnet run --project tests/Fenix.Render.Tests
   step "Smoke: WebGPU headless capture"
   dotnet run --project engine/samples/Sample.Scene3D -- --capture /tmp/fenix-scene3d.png --time 0.5
 fi

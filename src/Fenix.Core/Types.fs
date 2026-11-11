@@ -165,7 +165,19 @@ type TextMetrics =
       Height: float32
       Baseline: float32 }
 
-type ImageHandle = ImageHandle of obj
+/// Tightly packed, top-down RGBA8 pixels. One pixel is four bytes. The pixel array
+/// must not be mutated after the first upload; renderers cache the uploaded texture.
+type ImageData =
+    { Width: int
+      Height: int
+      Pixels: byte[] }
+
+    static member Empty =
+        { Width = 0
+          Height = 0
+          Pixels = Array.empty<byte> }
+
+type ImageHandle = ImageHandle of ImageData
 
 type ImageFit =
     | Contain

@@ -2,6 +2,7 @@ namespace Fenix.IDE
 
 open System
 open System.Threading
+open System.Text.RegularExpressions
 open Fenix.Core
 
 type ErrorSeverity =
@@ -37,14 +38,39 @@ module FSharpCompiler =
           Severity = severity
           Message = message }
 
-    let private parseOutputLine (line: string) : CompileError option =
+    let parseOutputLine (line: string) : CompileError option =
         if line.Contains("error FS") || line.Contains("warning FS") then
             let severity =
                 if line.Contains("error FS") then SeverityError
                 elif line.Contains("warning FS") then SeverityWarning
                 else SeverityInfo
 
-            Some(diagnostic severity (line.Trim()))
+            let location =
+                Regex.Match(
+                    line,
+                    @"^(.*?)\((\d+),(\d+)(?:,(\d+),(\d+))?\):\s*(?:error|warning)\s+(.+)$",
+                    RegexOptions.CultureInvariant
+                )
+
+            if location.Success then
+                let number (index: int) fallback =
+                    match Int32.TryParse location.Groups.[index].Value with
+                    | true, value -> value
+                    | _ -> fallback
+
+                let lineNumber = number 2 1
+                let column = number 3 1
+
+                Some
+                    { FileName = location.Groups.[1].Value
+                      Line = lineNumber
+                      Column = column
+                      EndLine = number 4 lineNumber
+                      EndColumn = number 5 column
+                      Severity = severity
+                      Message = location.Groups.[6].Value }
+            else
+                Some(diagnostic severity (line.Trim()))
         else
             None
 

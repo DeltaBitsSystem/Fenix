@@ -1,6 +1,6 @@
 # Fenix Roadmap
 
-> Status: authoritative implementation plan. Last updated: 2026-10-21.
+> Status: authoritative implementation plan. Last updated: 2026-11-09.
 > Baseline: [roadmap/audit-2026-10-17.md](roadmap/audit-2026-10-17.md).
 > Product intent: [roadmap/vision.md](roadmap/vision.md).
 
@@ -9,6 +9,12 @@ in [roadmap/plan/](roadmap/plan/). Architecture remains normative in
 [roadmap/architecture.md](roadmap/architecture.md); the platform migration
 checklist remains normative in
 [roadmap/integration/platform-v2-migration.md](roadmap/integration/platform-v2-migration.md).
+
+Rendering and engine work is tracked in
+[P9 WebGPU runtime and engine](roadmap/plan/09-webgpu-engine.md), with current
+backend choices defined in the architecture document. The Studio daily-driver
+and self-improvement design is in
+[docs/studio-agent-workspace.md](docs/studio-agent-workspace.md).
 
 ## How an AI agent implements this roadmap
 
@@ -35,7 +41,7 @@ Fenix is a native desktop toolkit and integrated environment for F#, where
 humans and AI agents are equal first-class users. Everything is F#-native; every
 capability is reachable both through the GUI and through a deterministic CLI/JSON
 machine interface; every AI model is BYOK; projects stay plain F#/.NET with no
-lock-in; the ecosystem (NuGet, MSBuild, FCS, Skia, SDL, databases, web) is
+lock-in; the ecosystem (NuGet, MSBuild, FCS, WebGPU, SDL, databases, web) is
 integrated, not reinvented. See [roadmap/vision.md](roadmap/vision.md).
 
 ## Phase index
@@ -43,7 +49,7 @@ integrated, not reinvented. See [roadmap/vision.md](roadmap/vision.md).
 | Phase | Goal | Depends on | Status |
 |---|---|---|---|
 | [P0 Build health](roadmap/plan/00-build-health.md) | Root solution green, v1 backend deleted, samples/tests on v2, repo hygiene, CI honest | — | done |
-| [P1 Platform runtime](roadmap/plan/01-platform-runtime.md) | Real SDL3 backend, real Skia presentation, invalidation runtime, headless contract tests | P0 | done |
+| [P1 Platform runtime](roadmap/plan/01-platform-runtime.md) | Real SDL3 backend, presentation, invalidation runtime, headless contract tests | P0 | done |
 | [P2 Interaction and controls](roadmap/plan/02-interaction-controls.md) | Complete input routing, focus model, text editing, interactive controls, text layout | P1 | complete |
 | [P3 Designer](roadmap/plan/03-designer.md) | Drag/drop, resize, multi-select, guides, typed inspector, full control catalog | P2 | in-progress |
 | [P4 Studio](roadmap/plan/04-studio.md) | Commands interface, real project system, build/run with diagnostics, editor-grade editing, IntelliSense | P2 | in-progress |
@@ -51,6 +57,8 @@ integrated, not reinvented. See [roadmap/vision.md](roadmap/vision.md).
 | [P6 Ecosystem](roadmap/plan/06-ecosystem.md) | Templates, curated data/web/JSON integration, samples, packages story | P0 | in-progress |
 | [P7 Production](roadmap/plan/07-production.md) | CI matrix, packaging, performance budgets, accessibility, docs, releases | P1 | in-progress |
 | [P8 Platforms](roadmap/plan/08-platforms.md) | Windows/macOS depth, mobile heads, Wayland research | P1 | in-progress |
+| [P9 WebGPU runtime and engine](roadmap/plan/09-webgpu-engine.md) | WebGPU-only UI, packaged text, renderer tests and a self-hosted engine MVP | P1 | in-progress |
+| [P10 Renderer foundation and durable GUI](roadmap/plan/10-renderer-and-gui.md) | Renderer device/surface/frame platform, paths, text/images/layers, control state, semantics and verification | P1, P2, P9 baseline | planned |
 
 Parallelism rules:
 
@@ -62,13 +70,21 @@ Parallelism rules:
 - P6 and P7 may run at any time after their dependency, in small slices.
 - P8 desktop validation starts after P1; mobile work waits until P7 packages
   exist.
+- P10 is the current toolkit focus. P3 and P4 pause until P10.1 and P10.2 exit;
+  P10.1 and P10.2 run before more designer/IDE surface work.
 
 ## Milestones
+
+Studio local (2026-11-06): rework y evidencia actual en
+[docs/studio-local.md](docs/studio-local.md). Gates normales/GPU verdes, 948 tests
+y recorrido SDL/WebGPU de 41 pasos. P3/P4 no se cierran: catálogo completo,
+guías y FCS/IntelliSense mantienen su alcance propio; IA sigue diferida en este
+rework local.
 
 | Milestone | Exit condition |
 |---|---|
 | M0 Green build | `dotnet build Fenix.slnx` succeeds; all 9 test suites run green; CI honest; baseline committed to a fresh git repository |
-| M1 Framework v0.2 | `Sample.Counter` renders interactively on SDL/Skia with real input, invalidation-driven frames and no Silk in the tree |
+| M1 Framework v0.2 | `Sample.Counter` renders interactively on SDL/WebGPU with real input, invalidation-driven frames and GPU dependencies confined to backend projects |
 | M2 Interactive UI | Controls listed in P2 respond correctly (drag, dropdown, caret, selection, scroll); text wraps; runtime contract tests pass |
 | M3 Designer usable | A design can be composed, moved, resized, multi-selected, undone and exported entirely through validated operations; no unexportable control is reachable |
 | M4 Studio usable | Create/open project, edit with completion and diagnostics, build and run, error list navigates, every operation available as a command |
@@ -143,7 +159,7 @@ Definition of done for every task:
 | Risk | Response |
 |---|---|
 | Git history is gone | P0.T1 re-initializes and commits a baseline before any other work |
-| SDL/Skia presentation is the hardest unknown | P1.T2 spike first, software fallback, ADR before broad work |
+| Cross-platform GPU presentation and native packaging | P9 renderer tests and P8 platform validation before support claims |
 | Layout invalidation semantics broken at scale | P1.T7 fixes `ExecutePass` with dedicated tests |
 | Designer is the largest greenfield surface | P3 geometry-first; one gesture is one transaction |
 | FCS integration risk | P4.T5 spike with explicit fallback to `dotnet build` parsing |

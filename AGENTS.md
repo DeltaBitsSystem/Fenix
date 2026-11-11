@@ -101,7 +101,8 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 - `Fenix.Presentation` is the only abstraction allowed to compose a platform window with a render canvas.
 - Higher layers: `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Elmish`, `Fenix.Designer`, `Fenix.IDE`.
 - A lower layer must never reference a higher layer.
-- Backend implementations (Skia, SDL) must only implement interfaces from their abstraction layer.
+- WebGPU is the only renderer. Backend implementations (WebGPU, SDL) must only implement interfaces from their abstraction layer.
+- UI and engine scenes share one `GpuContext`, encoder and submission. Engine core in `engine/` must stay GPU-free.
 - Use interfaces (`ICanvas`, `IWindow`, `IApplicationHost`, `IFrameScheduler`, `IDispatcher`, `IPresenter`) for all backend abstractions.
 - The normative architecture is `roadmap/architecture.md`; current work is planned in `ROADMAP.md`.
 
@@ -159,14 +160,14 @@ src/
 ├── Fenix.IDE/                     Fenix Studio
 ├── Rendering/
 │   ├── Fenix.Render/              Rendering interfaces (ICanvas)
-│   └── Fenix.Render.Skia/         SkiaSharp implementation
+│   └── Fenix.Render.WebGPU/       WebGPU canvas and FreeType text
 ├── Platform/
 │   ├── Fenix.Platform/            Lifecycle, windows, input, services (contracts)
 │   ├── Fenix.Platform.Sdl/        SDL3 implementation
 │   └── Fenix.Platform.Headless/   Test fakes implementing the same contracts
 └── Presentation/
     ├── Fenix.Presentation/        IPresenter, FrameInfo
-    └── Fenix.Presentation.Skia.Sdl/  Window-to-canvas bridge (Skia over SDL)
+    └── Fenix.Presentation.WebGPU.Sdl/  Window-to-canvas bridge (WebGPU over SDL)
 ```
 
 **Key principle**: If you need to add a new file, first check whether it belongs in an existing project or requires a new one. New projects are expensive — exhaust existing projects first.
@@ -218,13 +219,21 @@ src/
 - `src/Fenix.IDE/DesignCli.fs` — headless design commands (validate, inspect, apply, export)
 - `src/Fenix.IDE/FSharpCompiler.fs` — compilation wrapper (rewired in P4)
 
+### IDE and semantic tooling
+- `src/Fenix.IDE/FSharpSemantic.fs` — FCS project loading, diagnostics, symbols, references and transactional rename.
+- `src/Fenix.IDE/TaskRuntime.fs` — agent tool loop and budgets.
+- `src/Fenix.IDE/TaskWorkspace.fs` — worktrees, safe paths, diffs and apply/revert.
+- `src/Fenix.IDE/TaskRunner.fs` — DeepSeek task host and candidate capture.
+
 ### Rendering backends and platform
 - `src/Rendering/Fenix.Render/ICanvas.fs` — ICanvas interface
-- `src/Rendering/Fenix.Render.Skia/SkiaCanvas.fs` — SkiaSharp implementation
+- `src/Rendering/Fenix.Render.WebGPU/UiRenderer.fs` — WebGPU canvas
+- `src/Rendering/Fenix.Render.WebGPU/Font.fs` — packaged FreeType and embedded fonts
+- `src/Gpu/Fenix.Gpu/Gpu.fs` — shared GPU context and resource ownership
 - `src/Platform/Fenix.Platform/Contracts.fs` — IWindow, IApplicationHost, IFrameScheduler, IDispatcher, services
 - `src/Platform/Fenix.Platform.Sdl/SdlWindow.fs` — SDL3 IWindow (under completion in P1)
 - `src/Presentation/Fenix.Presentation/IPresenter.fs` — window-to-canvas bridge contract
-- `src/Presentation/Fenix.Presentation.Skia.Sdl/SkiaSdlPresenter.fs` — Skia-over-SDL presenter
+- `src/Presentation/Fenix.Presentation.WebGPU.Sdl/WebGpuSdlPresenter.fs` — WebGPU-over-SDL presenter
 
 ---
 
@@ -243,7 +252,7 @@ The project follows a no-comments convention. Do not add comments unless the log
 When creating or modifying LayoutNode trees, always ensure `Parent` is set. `ToLayout.toLayoutNode` and `Combinators` handle this. If you construct nodes manually, you will break layout traversal.
 
 ### Violating layer dependencies
-A lower layer must never reference a higher layer. For example, `Fenix.Controls` must never import `SkiaSharp`, SDL types or other backend libraries. Backend implementations (`Render.Skia`, `Platform.Sdl`) only implement interfaces from their abstraction layer (`Render`, `Platform`); only `Presentation.*` projects may compose a platform backend with a renderer backend.
+A lower layer must never reference a higher layer. Controls must never import WebGPU, SDL or other backend libraries. Backend implementations (`Render.WebGPU`, `Platform.Sdl`) implement their abstraction contracts; only `Presentation.*` may compose a platform backend with a renderer backend.
 
 ### Not running fantomas after changes
 `TreatWarningsAsErrors=true` is on. Fantomas formatting issues can cause warnings which become errors. Run `dotnet fantomas src/ tests/` on changed files before committing.
@@ -258,13 +267,13 @@ A lower layer must never reference a higher layer. For example, `Fenix.Controls`
 ### Hot paths
 - **Measure.measure** — recursive, called on every layout pass. Cache-aware: checks `IsMeasureValid` + constraint equality before recursing.
 - **Arrange.arrange** — second pass of layout, positions and sizes every node.
-- **Paint.render** — recursive visual tree traversal. SkiaSharp calls happen here.
+- **Paint.paint** — recursive visual tree traversal through `ICanvas`.
 - **HitTest.hitTest** — recursive point-in-rect on mouse events.
 
 ### Allocation budgets
 - Layout passes should avoid allocating new records — use `{ node with ... }` copy-and-update.
-- Paint rendering should reuse `Paint` objects from `PaintPool` (in `Render.Skia`) — never create new `SKPaint` per draw call.
-- Font lookups should go through `FontCache` — never parse font files per text draw.
+- Reuse GPU pipelines, uploaded images and glyph atlas entries; do not create them per primitive.
+- Font lookups go through `FontManager`; do not parse fonts per text draw.
 
 ### What to avoid
 - Do not rebuild the full Element tree on every frame. The Elmish model update produces a new tree, but `Render.fs` diffs and only updates changed nodes.
@@ -365,9 +374,10 @@ This section captures project git conventions. Since this is a new project, conv
 
 | Package | Version | Used By |
 |---|---|---|
-| SkiaSharp | 4.148.x | Fenix.Render.Skia, Fenix.Presentation.Skia.Sdl |
+| Silk.NET.WebGPU / Native.Wgpu | 2.23.0 | Fenix.Gpu and GPU backends |
+| AlvorKit.FreeType.Native | 2.14.3.9 | Fenix.Render.WebGPU; per-RID native assets |
 | SDL3-CS | 3.4.x | Fenix.Platform.Sdl (declared; final binding decided by P1.T1) |
-| FSharp.Compiler.Service | 43.9.x | Fenix.IDE (planned, P4.T5) |
+| FSharp.Compiler.Service | 43.12.x | Fenix.IDE (semantic diagnostics, symbols, references, rename) |
 | Expecto | 11.1.x | All test projects |
 | FsCheck | 2.16.x | Test projects |
 | BenchmarkDotNet | 0.14.x | Fenix.Benchmarks |

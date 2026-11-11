@@ -10,6 +10,12 @@ open Fenix.Controls.Editor
 open Fenix.Designer
 
 module IdeView =
+    let private editModifiers shift : Fenix.Platform.KeyModifiers =
+        { Ctrl = true
+          Shift = shift
+          Alt = false
+          Meta = false }
+
     let private menuBar (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         hstack
             [ background { Color = Theme.menuBar }
@@ -23,7 +29,7 @@ module IdeView =
               height 36f
               shrink 0f ]
             [ text
-                  "Fenix IDE"
+                  "FENIX STUDIO"
                   [ textStyle (
                         toTextStyle
                             { Theme.dark.Text.Primary with
@@ -45,12 +51,19 @@ module IdeView =
                     textStyle (toTextStyle Theme.dark.Text.Secondary)
                     onClick (fun () -> dispatch ToggleFileMenu) ]
               button
-                  "Ejecutar"
+                  "Comandos  Ctrl+Shift+P"
                   [ height 24f
                     paddingVertical 2f
                     paddingHorizontal 8f
                     textStyle (toTextStyle Theme.dark.Text.Secondary)
-                    onClick (fun () -> dispatch BuildProject) ] ]
+                    onClick (fun () -> dispatch OpenCommandPalette) ]
+              for category in [ "Editar"; "Ver"; "Navegar"; "Proyecto"; "Compilar"; "Herramientas"; "Ayuda" ] do
+                  button
+                      category
+                      [ height 24f
+                        paddingHorizontal 4f
+                        textStyle (toTextStyle Theme.dark.Text.Secondary)
+                        onClick (fun () -> dispatch (PaletteQueryChanged(category + ":"))) ] ]
 
     let private fileMenu (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         if not state.FileMenuOpen then
@@ -120,7 +133,8 @@ module IdeView =
         let historyButton label message available =
             button
                 label
-                [ height 24f
+                [ enabled available
+                  height 24f
                   paddingHorizontal 6f
                   background { Color = Theme.surfaceBorder }
                   textStyle (
@@ -135,6 +149,17 @@ module IdeView =
 
         let processActive = ProcessState.isActive state.Process
         let canStop = ProcessState.canStop state.Process
+        let hasProject = not state.Project.Files.IsEmpty
+        let dirty = state.Project.Files |> List.exists (fun file -> file.IsDirty)
+        let canStart = hasProject && not dirty && not processActive
+
+        let unavailableReason =
+            if not hasProject then
+                "Abri o crea un proyecto primero."
+            elif dirty then
+                "Guarda todos los cambios (Ctrl+Shift+S) antes de Build, Run o Tests."
+            else
+                "Hay un proceso activo; detenelo antes de iniciar otro."
 
         hstack
             [ background { Color = Theme.toolbar }
@@ -155,7 +180,21 @@ module IdeView =
                                 Size = 11f }
                     ) ]
               button
-                  "Dis"
+                  (state.BuildConfiguration + " / local")
+                  [ height 24f
+                    textStyle (toTextStyle Theme.dark.Text.Secondary)
+                    onClick (fun () ->
+                        if not processActive then
+                            dispatch (
+                                SetBuildConfiguration(
+                                    if state.BuildConfiguration = "Debug" then
+                                        "Release"
+                                    else
+                                        "Debug"
+                                )
+                            )) ]
+              button
+                  "Diseño"
                   [ height 24f
                     paddingHorizontal 6f
                     background
@@ -171,7 +210,7 @@ module IdeView =
                     )
                     onClick (fun () -> dispatch (SwitchMode DesignerView)) ]
               button
-                  "Code"
+                  "Código"
                   [ height 24f
                     paddingHorizontal 6f
                     background
@@ -187,7 +226,7 @@ module IdeView =
                     )
                     onClick (fun () -> dispatch (SwitchMode CodeView)) ]
               button
-                  "Split"
+                  "Código + Diseño"
                   [ height 24f
                     paddingHorizontal 6f
                     background
@@ -202,11 +241,43 @@ module IdeView =
                                 Size = 11f }
                     )
                     onClick (fun () -> dispatch (SwitchMode SplitView)) ]
-              historyButton "Deshacer diseño" UndoDesigner (DocumentHistory.canUndo state.DesignerHistory)
-              historyButton "Rehacer diseño" RedoDesigner (DocumentHistory.canRedo state.DesignerHistory)
+              historyButton
+                  "Deshacer"
+                  (if state.Mode = DesignerView then
+                       UndoDesigner
+                   else
+                       EditorKeyDown(Fenix.Platform.KeyZ, editModifiers false))
+                  (if state.Mode = DesignerView then
+                       DocumentHistory.canUndo state.DesignerHistory
+                   else
+                       state.ActiveDocumentId
+                       |> Option.bind (fun id -> Map.tryFind id state.Documents)
+                       |> Option.exists (fun editor -> not editor.UndoStack.IsEmpty))
+              historyButton
+                  "Rehacer"
+                  (if state.Mode = DesignerView then
+                       RedoDesigner
+                   else
+                       EditorKeyDown(Fenix.Platform.KeyZ, editModifiers true))
+                  (if state.Mode = DesignerView then
+                       DocumentHistory.canRedo state.DesignerHistory
+                   else
+                       state.ActiveDocumentId
+                       |> Option.bind (fun id -> Map.tryFind id state.Documents)
+                       |> Option.exists (fun editor -> not editor.RedoStack.IsEmpty))
+              historyButton "Tests" (ExecuteLocalAction LocalTests) canStart
+              historyButton "Guardar" SaveDocument state.ActiveDocumentId.IsSome
+              if state.Mode = DesignerView then
+                  historyButton "Duplicar" DuplicateDesignerSelection state.Designer.Selection.SelectedId.IsSome
+                  historyButton "Subir" (ReorderDesignerSelection -1) state.Designer.Selection.SelectedId.IsSome
+                  historyButton "Bajar" (ReorderDesignerSelection 1) state.Designer.Selection.SelectedId.IsSome
               button
                   "Build"
-                  [ height 24f
+                  [ enabled canStart
+                    onMouseEnter (fun () ->
+                        if not canStart then
+                            dispatch (LocalFailure unavailableReason))
+                    height 24f
                     paddingHorizontal 6f
                     background { Color = Theme.surfaceBorder }
                     textStyle (
@@ -216,11 +287,15 @@ module IdeView =
                                 Color = if processActive then Theme.textMuted else Theme.textDim }
                     )
                     onClick (fun () ->
-                        if not processActive then
+                        if canStart then
                             dispatch BuildProject) ]
               button
                   "Run"
-                  [ height 24f
+                  [ enabled canStart
+                    onMouseEnter (fun () ->
+                        if not canStart then
+                            dispatch (LocalFailure unavailableReason))
+                    height 24f
                     paddingHorizontal 6f
                     background
                         { Color =
@@ -240,11 +315,12 @@ module IdeView =
                                         Theme.dark.Text.OnAccent.Color }
                     )
                     onClick (fun () ->
-                        if not processActive then
+                        if canStart then
                             dispatch RunProject) ]
               button
                   "Stop"
-                  [ height 24f
+                  [ enabled canStop
+                    height 24f
                     paddingHorizontal 6f
                     background { Color = if canStop then Theme.dangerRed else Theme.surfaceBorder }
                     textStyle (
@@ -261,7 +337,7 @@ module IdeView =
                         if canStop then
                             dispatch StopProject) ]
               button
-                  "Save"
+                  "Guardar todo"
                   [ height 24f
                     paddingHorizontal 6f
                     background { Color = Theme.surfaceBorder }
@@ -272,7 +348,7 @@ module IdeView =
                     )
                     onClick (fun () -> dispatch SaveProject) ]
               button
-                  "Export"
+                  "Ver generado"
                   [ height 24f
                     paddingHorizontal 6f
                     background { Color = Theme.surfaceBorder }
@@ -352,18 +428,87 @@ module IdeView =
                   gap 2f
                   height 30f
                   shrink 0f ]
-                tabs
+                [ hstack [ grow 1f; overflow Overflow.Hidden; gap 2f ] tabs
+                  button
+                      (sprintf "Documentos (%d)" openFiles.Length)
+                      [ height 24f
+                        shrink 0f
+                        paddingHorizontal 6f
+                        textStyle (toTextStyle Theme.dark.Text.Secondary)
+                        onClick (fun () -> dispatch OpenCommandPalette) ] ]
 
     let private mainWorkspace (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
+        let clipboard cut () =
+            match DesignerEditing.copyJson state.Designer with
+            | Result.Error message ->
+                dispatch (LocalFailure message)
+                ""
+            | Ok json ->
+                dispatch (if cut then CutDesignerSelection else CopyDesignerSelection)
+                json
+
+        let surfaceHandlers =
+            { Select = fun id extend -> dispatch (SelectDesignerNodeExtended(id, extend))
+              Apply = fun root operations -> dispatch (ApplyDesignerGesture(root, operations))
+              Delete = fun () -> dispatch DeleteDesignerSelection
+              Copy = clipboard false
+              Cut = clipboard true
+              Paste = fun json -> dispatch (PasteDesignerSelection json)
+              Duplicate = fun () -> dispatch DuplicateDesignerSelection }
+
         let designerView =
-            DesignerCanvas.create state.Designer (fun id -> dispatch (SelectDesignerNode id)) [ grow 1f ]
+            vstack
+                [ grow 1f; heightFill; overflow Overflow.Hidden ]
+                [ hstack
+                      [ height 30f; shrink 0f; gap 4f; paddingHorizontal 8f ]
+                      [ button
+                            "-"
+                            [ height 26f
+                              width 28f
+                              onClick (fun () -> dispatch (SetDesignerZoom(state.DesignerZoom - 0.25f))) ]
+                        button
+                            (sprintf "%.0f%%" (state.DesignerZoom * 100f))
+                            [ height 26f; width 50f; onClick (fun () -> dispatch (SetDesignerZoom 1f)) ]
+                        button
+                            "+"
+                            [ height 26f
+                              width 28f
+                              onClick (fun () -> dispatch (SetDesignerZoom(state.DesignerZoom + 0.25f))) ]
+                        button
+                            (if state.Designer.ShowGrid then
+                                 "Grid / snap: si"
+                             else
+                                 "Grid / snap: no")
+                            [ height 26f
+                              width 120f
+                              shrink 0f
+                              textStyle (toTextStyle Theme.dark.Text.Secondary)
+                              onClick (fun () -> dispatch ToggleDesignerGrid) ]
+                        button
+                            "Borrar seleccion"
+                            [ height 26f
+                              width 120f
+                              shrink 0f
+                              textStyle (toTextStyle Theme.dark.Text.Secondary)
+                              onClick (fun () -> dispatch DeleteDesignerSelection) ]
+                        text
+                            (sprintf "%d seleccionados" (DesignerEditing.selected state.Designer |> List.length))
+                            [ textStyle (toTextStyle Theme.dark.Text.Secondary) ] ]
+                  DesignerSurface.create
+                      Theme.dark
+                      state.Designer
+                      state.DesignerZoom
+                      surfaceHandlers
+                      [ key DesignerSurface.defaultKey; grow 1f ] ]
 
         let codeView =
             match state.ActiveDocumentId with
             | Some docId ->
                 match state.Documents |> Map.tryFind docId with
                 | Some editorState ->
-                    CodeEditor.create
+                    CodeEditor.createConfigured
+                        Theme.dark
+                        state.EditorFontSize
                         editorState
                         (fun newState -> dispatch (EditorChanged(docId, newState)))
                         [ grow 1f ]
@@ -371,9 +516,19 @@ module IdeView =
             | None -> text "Sin documento abierto" [ textStyle (toTextStyle Theme.dark.Text.Secondary) ]
 
         match state.Mode with
+        | ReviewView -> DiffViewer.create Theme.dark state.ReviewLines [ grow 1f ]
         | DesignerView -> designerView
         | CodeView -> codeView
-        | SplitView -> Splitter.create Theme.dark Horizontal 0.5f [ grow 1f ] designerView codeView
+        | SplitView ->
+            Splitter.create
+                Theme.dark
+                Horizontal
+                state.EditorRatio
+                [ key "studio.editor"
+                  grow 1f
+                  onValueChanged (fun value -> dispatch (ResizeStudioPanel("editor", value))) ]
+                designerView
+                codeView
 
     let private bottomPanel (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         let tabBtn label isActive action =
@@ -392,8 +547,14 @@ module IdeView =
             | ErrorsTab ->
                 let errs = state.ErrorListState.Errors |> List.truncate 50
 
-                vstack
-                    [ gap 2f; padding 4f; grow 1f; overflow Overflow.Scroll ]
+                ScrollContainer.create
+                    Theme.dark
+                    [ key "studio.problems"
+                      direction Direction.Column
+                      gap 2f
+                      padding 4f
+                      grow 1f
+                      overflow Overflow.Scroll ]
                     [ for err in errs do
                           let color =
                               match err.Severity with
@@ -401,36 +562,62 @@ module IdeView =
                               | SeverityWarning -> Theme.dark.Warning
                               | SeverityInfo -> Theme.textMuted
 
-                          text
-                              err.Message
+                          button
+                              (sprintf
+                                  "%s(%d,%d): %s"
+                                  (System.IO.Path.GetFileName err.FileName)
+                                  err.Line
+                                  err.Column
+                                  err.Message)
                               [ textStyle
                                     { FontFamily = "Consolas, monospace"
                                       Size = 12f
                                       Color = color
                                       Bold = false
-                                      Italic = false } ] ]
+                                      Italic = false }
+                                onClick (fun () ->
+                                    if err.Line > 0 then
+                                        dispatch (NavigateTo(err.FileName, err.Line, err.Column))) ] ]
             | SearchTab ->
-                SearchPanel.create
+                ScrollContainer.create
                     Theme.dark
-                    state.SearchState
-                    [ grow 1f ]
-                    (fun query -> dispatch (SearchQueryChanged query))
-                    (fun replacement -> dispatch (SearchReplacementChanged replacement))
-                    (fun _ _ -> dispatch ReplaceSearchMatch)
-                    (fun _ _ -> dispatch ReplaceAllSearchMatches)
-                    (fun delta -> dispatch (NavigateSearch delta))
-                    (fun () -> dispatch CloseSearch)
+                    [ key "studio.search"
+                      direction Direction.Column
+                      grow 1f
+                      overflow Overflow.Scroll ]
+                    [ SearchPanel.create
+                          Theme.dark
+                          state.SearchState
+                          [ shrink 0f; height 60f ]
+                          (fun query -> dispatch (SearchQueryChanged query))
+                          (fun replacement -> dispatch (SearchReplacementChanged replacement))
+                          (fun _ _ -> dispatch ReplaceSearchMatch)
+                          (fun _ _ -> dispatch ReplaceAllSearchMatches)
+                          (fun delta -> dispatch (NavigateSearch delta))
+                          (fun () -> dispatch CloseSearch)
+                      button
+                          "Buscar en proyecto (incluye buffers)"
+                          [ height 26f
+                            textStyle (toTextStyle Theme.dark.Text.Secondary)
+                            onClick (fun () -> dispatch SearchWorkspace) ]
+                      for result in state.WorkspaceMatches do
+                          button
+                              (sprintf "%s:%d:%d  %s" result.Path result.Line result.Column result.Preview)
+                              [ height 24f
+                                textStyle (toTextStyle Theme.dark.Text.Secondary)
+                                onClick (fun () -> dispatch (NavigateTo(result.Path, result.Line, result.Column))) ] ]
 
         vstack
             [ background { Color = Theme.surface }
               border
                   { Width = 1f
                     Color = Theme.surfaceBorder }
-              height 200f
               minHeight 100f
-              shrink 0f ]
+              grow 1f ]
             [ hstack
-                  [ gap 2f
+                  [ height 36f
+                    shrink 0f
+                    gap 2f
                     paddingHorizontal 8f
                     paddingVertical 4f
                     background { Color = Theme.surface } ]
@@ -439,7 +626,8 @@ module IdeView =
                     tabBtn "Errores" (state.BottomPanelTab = ErrorsTab) (fun () ->
                         dispatch (SwitchBottomPanel ErrorsTab))
                     tabBtn "Buscar" (state.BottomPanelTab = SearchTab) (fun () ->
-                        dispatch (SwitchBottomPanel SearchTab)) ]
+                        dispatch (SwitchBottomPanel SearchTab))
+                    tabBtn "Ocultar  Ctrl+J" false (fun () -> dispatch ToggleBottomPanel) ]
               content ]
 
     type private ProjectTreeEntry =
@@ -520,8 +708,16 @@ module IdeView =
 
     let private leftSidebar (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         let toolbox =
-            ToolboxPalette.create
+            ToolboxPalette.createInteractive
+                state.ToolboxQuery
+                { OnStart = DesignerSurface.startToolbox DesignerSurface.defaultKey
+                  OnMove = DesignerSurface.moveToolbox DesignerSurface.defaultKey
+                  OnFinish =
+                    fun point ->
+                        DesignerSurface.finishToolbox DesignerSurface.defaultKey point (fun kind ->
+                            dispatch (AddControl kind)) }
                 (fun kind -> dispatch (AddControl kind))
+                (fun () -> DesignerSurface.cancel DesignerSurface.defaultKey)
                 [ grow 1f; background { Color = Theme.sidebar } ]
 
         let fileAction label message =
@@ -539,10 +735,11 @@ module IdeView =
 
         let tree = projectTree state.Project.Files |> renderProjectTree state dispatch
 
-        vstack
-            [ width 250f
-              minWidth 250f
-              shrink 0f
+        ScrollContainer.create
+            Theme.dark
+            [ key "studio.explorer"
+              direction Direction.Column
+              minWidth 160f
               heightFill
               background { Color = Theme.sidebar }
               border
@@ -575,22 +772,29 @@ module IdeView =
                      fileAction "Renombrar" (ShowFilePrompt RenameFile)
                      fileAction "Borrar" (ShowFilePrompt DeleteFile) ] ]
              @ tree
-             @ [ text
-                     "Herramientas"
-                     [ shrink 0f
-                       textStyle (
-                           toTextStyle
-                               { Theme.dark.Text.Primary with
-                                   Size = 13f
-                                   Bold = true }
-                       ) ]
-                 toolbox ])
+             @ (if state.Mode = CodeView || state.Mode = ReviewView then
+                    []
+                else
+                    [ text
+                          "Herramientas"
+                          [ shrink 0f
+                            textStyle (
+                                toTextStyle
+                                    { Theme.dark.Text.Primary with
+                                        Size = 13f
+                                        Bold = true }
+                            ) ]
+                      TextInput.create
+                          Theme.dark
+                          state.ToolboxQuery
+                          "Buscar control..."
+                          [ key "toolbox.search"; height 28f; shrink 0f ]
+                          (fun query -> dispatch (SetToolboxQuery query))
+                      toolbox ]))
 
     let private rightSidebar (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         vstack
-            [ width 280f
-              minWidth 280f
-              shrink 0f
+            [ minWidth 180f
               heightFill
               background { Color = Theme.sidebar }
               border
@@ -661,6 +865,7 @@ module IdeView =
         button
             label
             [ height 28f
+              shrink 0f
               paddingHorizontal 10f
               background { Color = Theme.surfaceBorder }
               textStyle (toTextStyle Theme.dark.Text.Secondary)
@@ -783,23 +988,515 @@ module IdeView =
                       [ modalButton submitLabel (fun () -> dispatch FilePromptSubmit)
                         modalButton "Cancelar" (fun () -> dispatch FilePromptCancel) ] ])
 
-    let view (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
-        match state.PendingClose, state.ProjectDialog, state.FilePrompt with
-        | Some pending, _, _ -> pendingCloseView pending dispatch
-        | _, Some dialog, _ -> projectDialogView dialog dispatch
-        | _, _, Some prompt -> filePromptView prompt dispatch
-        | None, None, None ->
-            vstack
-                [ background { Color = Theme.canvas }; padding 0f; gap 0f ]
-                [ menuBar state dispatch
-                  fileMenu state dispatch
-                  toolBar state dispatch
-                  documentTabs state dispatch
-                  hstack
-                      [ gap 0f; grow 1f; heightFill; overflow Overflow.Hidden ]
-                      [ leftSidebar state dispatch
+    let private actions =
+        [ "Archivo: nuevo archivo · Ctrl+N", ShowFilePrompt NewFile
+          "Editar: deshacer · Ctrl+Z", EditorKeyDown(Fenix.Platform.KeyZ, editModifiers false)
+          "Editar: rehacer · Ctrl+Shift+Z", EditorKeyDown(Fenix.Platform.KeyZ, editModifiers true)
+          "Editar: buscar y reemplazar · Ctrl+F", SwitchBottomPanel SearchTab
+          "Navegar: documentos y archivos · Ctrl+P", OpenCommandPalette
+          "Navegar: ir a linea · Ctrl+G", PaletteQueryChanged ":"
+          "Navegar: simbolos locales · Ctrl+Shift+O", PaletteQueryChanged "@"
+          "Navegar: volver · Alt+Left", NavigateBack
+          "Ayuda: capacidades y limitaciones locales", SelectStudioPanel SettingsPanel
+          "Archivo: nuevo proyecto Fenix", ShowProjectDialog CreateProject
+          "Archivo: abrir proyecto · Ctrl+O", ShowProjectDialog OpenProject
+          "Archivo: guardar todo · Ctrl+Shift+S", SaveProject
+          "Archivo: guardar documento · Ctrl+S", SaveDocument
+          "Ver: código · Alt+1", SwitchMode CodeView
+          "Ver: diseño · Alt+2", SwitchMode DesignerView
+          "Ver: código + diseño", SwitchMode SplitView
+          "Ver: panel inferior · Ctrl+J", ToggleBottomPanel
+          "Buscar: documento · Ctrl+F", SwitchBottomPanel SearchTab
+          "Buscar: proyecto · Ctrl+Shift+F", SearchWorkspace
+          "Proyecto: explorador", SelectStudioPanel ExplorerPanel
+          "Proyecto: agregar documento de diseño (sin modificar logica)", AddDesignerDocument
+          "Proyecto: cambios Git", SelectStudioPanel ChangesPanel
+          "Proyecto: paquetes NuGet", SelectStudioPanel PackagesPanel
+          "Compilar: build · Ctrl+Shift+B", BuildProject
+          "Compilar: run · F5", RunProject
+          "Compilar: stop · Shift+F5", StopProject
+          "Herramientas: tests · Ctrl+Alt+T", ExecuteLocalAction LocalTests
+          "Herramientas: formato F# · Ctrl+Alt+F", FormatDocument
+          "IA: abrir asistente DeepSeek", SelectStudioPanel AssistantPanel
+          "IA: centro de tareas y worktrees", SelectStudioPanel TasksPanel
+          "Herramientas: ajustes", SelectStudioPanel SettingsPanel ]
+
+    let private palette state query dispatch =
+        Dialog.create
+            Theme.dark
+            "Paleta de comandos"
+            true
+            []
+            (fun () -> dispatch CloseCommandPalette)
+            (ScrollContainer.create
+                Theme.dark
+                [ key "studio.palette.list"
+                  direction Direction.Column
+                  gap 6f
+                  overflow Overflow.Scroll ]
+                [ TextInput.create Theme.dark query "Buscar comando" [ key "studio.palette"; height 30f ] (fun value ->
+                      dispatch (PaletteQueryChanged value))
+                  for label, message in actions do
+                      if label.Contains(query, System.StringComparison.OrdinalIgnoreCase) then
+                          modalButton label (fun () ->
+                              dispatch CloseCommandPalette
+                              dispatch message)
+                  for file in state.Project.Files do
+                      if file.RelativePath.Contains(query, System.StringComparison.OrdinalIgnoreCase) then
+                          modalButton file.RelativePath (fun () ->
+                              dispatch CloseCommandPalette
+                              dispatch (OpenFile file.RelativePath))
+                  match
+                      state.ActiveDocumentId
+                      |> Option.bind (fun path ->
+                          Map.tryFind path state.Documents |> Option.map (fun editor -> path, editor))
+                  with
+                  | Some(path, editor) when query.StartsWith ":" ->
+                      match System.Int32.TryParse(query.Substring(1)) with
+                      | true, line when line > 0 ->
+                          modalButton (sprintf "Ir a linea %d" line) (fun () ->
+                              dispatch CloseCommandPalette
+                              dispatch (NavigateTo(path, line, 1)))
+                      | _ ->
+                          text
+                              "Escribi : seguido del numero de linea."
+                              [ textStyle (toTextStyle Theme.dark.Text.Secondary) ]
+                  | Some(path, editor) when query.StartsWith "@" ->
+                      for index = 0 to editor.Buffer.Lines.Length - 1 do
+                          let line = editor.Buffer.Lines.[index].Trim()
+
+                          if [ "let "; "type "; "module "; "member "; "and " ] |> List.exists line.StartsWith then
+                              if line.Contains(query.Substring(1), System.StringComparison.OrdinalIgnoreCase) then
+                                  modalButton (sprintf "%d  %s" (index + 1) line) (fun () ->
+                                      dispatch CloseCommandPalette
+                                      dispatch (NavigateTo(path, index + 1, 1)))
+                  | _ -> ()
+                  modalButton "Cerrar" (fun () -> dispatch CloseCommandPalette) ])
+
+    let private assistantPanel state dispatch =
+        let ai = state.Assistant
+
+        let label value =
+            text value [ textStyle (toTextStyle Theme.dark.Text.Secondary); textWrap true; shrink 0f ]
+
+        let action caption available message =
+            button
+                caption
+                [ enabled available
+                  height 30f
+                  shrink 0f
+                  paddingHorizontal 8f
+                  background { Color = Theme.toolbar }
+                  textStyle (toTextStyle Theme.dark.Text.Secondary)
+                  onClick (fun () ->
+                      if available then
+                          dispatch message) ]
+
+        let section title =
+            text
+                title
+                [ textStyle
+                      { toTextStyle Theme.dark.Text.Secondary with
+                          Size = 11f
+                          Bold = true }
+                  height 22f
+                  shrink 0f ]
+
+        vstack
+            [ heightFill; minWidth 300f; background { Color = Theme.surface } ]
+            [ text
+                  "Asistente IA"
+                  [ textStyle (toTextStyle Theme.dark.Text.Primary)
+                    height 34f
+                    paddingHorizontal 10f
+                    shrink 0f ]
+              ScrollContainer.create
+                  Theme.dark
+                  [ key "assistant.content"
+                    grow 1f
+                    heightFill
+                    direction Direction.Column
+                    overflow Overflow.Scroll
+                    padding 10f
+                    gap 6f ]
+                  [ section "CREDENCIAL"
+                    TextInput.create
+                        Theme.dark
+                        ai.KeyDraft
+                        "API key (keyring del sistema)"
+                        [ key "assistant.key"; height 30f; masked true; enabled (not ai.Busy) ]
+                        (AssistantKeyChanged >> dispatch)
+                    hstack
+                        [ gap 4f; shrink 0f ]
+                        [ action "Guardar" (not ai.Busy && ai.KeyDraft.Trim() <> "") SaveAssistantKey
+                          action "Borrar" (not ai.Busy) RemoveAssistantKey ]
+                    hstack
+                        [ gap 4f; shrink 0f ]
+                        [ action "Comprobar" (not ai.Busy) CheckAssistantKey
+                          action "Probar conexión" (not ai.Busy) TestAssistantConnection ]
+                    match ai.KeyStatus with
+                    | Some status -> label status
+                    | None ->
+                        label
+                            "Se guarda cifrada por el sistema operativo. Nunca en el proyecto, logs ni transcript. Si existe, tiene prioridad sobre DEEPSEEK_API_KEY."
+                    section "MODELO Y SESIÓN"
+                    TextInput.create
+                        Theme.dark
+                        ai.Model
+                        "Modelo"
+                        [ key "assistant.model"; height 30f; enabled (not ai.Busy) ]
+                        (AssistantModelChanged >> dispatch)
+                    hstack
+                        [ gap 4f; shrink 0f ]
+                        [ action "Nueva sesión" (not ai.Busy) NewAssistantSession
+                          action "Detener" ai.Busy CancelAssistant ]
+                    label (
+                        "Workspace: "
+                        + (ai.Workspace
+                           |> Option.defaultWith (fun () -> StudioAi.workspaceRoot state.Project.RootPath))
+                    )
+                    section "CONVERSACIÓN"
+                    label (
+                        if ai.Transcript = "" then
+                            "Pedí una mejora del proyecto. La IA puede leer fuentes autorizadas del workspace y proponer archivos para tu revisión. Guardá primero tus cambios."
+                        else
+                            ai.Transcript
+                    )
+                    match ai.Error with
+                    | Some error ->
+                        text
+                            error
+                            [ textStyle
+                                  { toTextStyle Theme.dark.Text.Secondary with
+                                      Color = Theme.dangerRed }
+                              textWrap true ]
+                    | None -> ()
+                    for activity in ai.Activity |> List.truncate 8 |> List.rev do
+                        label activity
+                    section "PROPUESTAS"
+                    if ai.Proposals.IsEmpty then
+                        label "Todavía no hay propuestas. Ningún cambio se aplica sin tu confirmación."
+                    for proposal in ai.Proposals do
                         vstack
-                            [ grow 1f; gap 0f; heightFill; widthFill ]
-                            [ mainWorkspace state dispatch; bottomPanel state dispatch ]
-                        rightSidebar state dispatch ]
-                  statusBar state ]
+                            [ gap 4f; paddingVertical 6f ]
+                            [ label (
+                                  proposal.Path
+                                  + (if proposal.Applied then
+                                         " · aplicado, sin validar"
+                                     else
+                                         " · pendiente")
+                              )
+                              label proposal.Reason
+                              hstack
+                                  [ gap 4f; shrink 0f ]
+                                  [ action "Revisar diff" true (ReviewAssistantProposal proposal.Id)
+                                    if proposal.Applied then
+                                        action "Deshacer" (not ai.Busy) (ApplyAssistantProposal(proposal.Id, true))
+                                    else
+                                        action
+                                            "Aplicar"
+                                            (not ai.Busy && ai.Selected = Some proposal.Id && state.Mode = ReviewView)
+                                            (ApplyAssistantProposal(proposal.Id, false))
+
+                                        action "Rechazar" (not ai.Busy) (RejectAssistantProposal proposal.Id) ] ]
+                    label (sprintf "Tokens reportados: entrada %d · salida %d" ai.InputTokens ai.OutputTokens)
+                    label
+                        "Límites de la edición rápida: 24 rondas, 40000 tokens de salida, 30 minutos. Build y Tests se ejecutan desde la toolbar; la IA no ejecuta comandos." ]
+              vstack
+                  [ padding 10f; gap 6f; shrink 0f; background { Color = Theme.surface } ]
+                  [ TextInput.create
+                        Theme.dark
+                        ai.Prompt
+                        "Pedile una mejora al IDE…"
+                        [ key "assistant.prompt"; height 36f; enabled (not ai.Busy) ]
+                        (AssistantPromptChanged >> dispatch)
+                    action
+                        (if ai.Busy then
+                             "Trabajando…"
+                         else
+                             "Enviar contexto y petición")
+                        (not ai.Busy && not (System.String.IsNullOrWhiteSpace ai.Prompt))
+                        SendAssistantPrompt ] ]
+
+    let private toolsPanel state dispatch =
+        let action label message =
+            modalButton label (fun () -> dispatch message)
+
+        let label value =
+            text value [ textStyle (toTextStyle Theme.dark.Text.Secondary) ]
+
+        let content =
+            match state.StudioPanel with
+            | ExplorerPanel
+            | AssistantPanel
+            | TasksPanel -> leftSidebar state dispatch
+            | ChangesPanel ->
+                vstack
+                    [ gap 8f; padding 12f ]
+                    [ label "CAMBIOS / GIT"
+                      label "Lectura local. Sin commit, push ni descarte."
+                      action "Actualizar estado" (ExecuteLocalAction LocalGitStatus)
+                      action "Revisar diff contra HEAD" (ExecuteLocalAction LocalGitDiff)
+                      label "Archivos nuevos en estado; diff contra HEAD excluye contenido sin seguimiento."
+                      for file in state.ChangedFiles do
+                          action file (NavigateTo(file.Substring(3).Trim('"'), 1, 1)) ]
+            | PackagesPanel ->
+                vstack
+                    [ gap 8f; padding 12f ]
+                    [ label "NUGET"
+                      label state.Project.Name
+                      TextInput.create
+                          Theme.dark
+                          state.PackageQuery
+                          "Paquete / consulta"
+                          [ key "packages.query"; height 28f ]
+                          (fun value -> dispatch (PackageQueryChanged value))
+                      TextInput.create
+                          Theme.dark
+                          state.PackageVersion
+                          "Version exacta"
+                          [ key "packages.version"; height 28f ]
+                          (fun value -> dispatch (PackageVersionChanged value))
+                      action "Buscar en feeds" (ExecuteLocalAction LocalPackagesSearch)
+                      action "Dependencias y versiones" (ExecuteLocalAction LocalPackagesList)
+                      action "Instalar version..." (ExecuteLocalAction(LocalPackageChange "add"))
+                      action "Actualizar version..." (ExecuteLocalAction(LocalPackageChange "update"))
+                      action "Quitar paquete..." (ExecuteLocalAction(LocalPackageChange "remove"))
+                      label "Modificar paquetes requiere confirmar. Puede ejecutar codigo de terceros." ]
+            | SettingsPanel ->
+                vstack
+                    [ gap 8f; padding 12f; overflow Overflow.Scroll ]
+                    [ label "STUDIO LOCAL"
+                      label "Inter · JetBrains Mono · Tema oscuro"
+                      label (sprintf "Codigo: %.0f pt" state.EditorFontSize)
+                      action "Aumentar fuente" (SetEditorFontSize(state.EditorFontSize + 1f))
+                      action "Reducir fuente" (SetEditorFontSize(state.EditorFontSize - 1f))
+                      label "Arrastra los divisores para ajustar los paneles."
+                      action "Paleta y atajos" OpenCommandPalette
+                      action "Abrir asistente DeepSeek" (SelectStudioPanel AssistantPanel)
+                      action "Abrir centro de tareas" (SelectStudioPanel TasksPanel)
+                      label "API key: keyring del sistema o DEEPSEEK_API_KEY. Nunca se guarda en el proyecto."
+                      label "Build/Run requieren guardar antes."
+                      label "Tests: selecciona un proyecto con runner declarado."
+                      TextInput.create
+                          Theme.dark
+                          state.TestProject
+                          "Ruta .fsproj de tests (vacio = activo)"
+                          [ key "settings.testProject"; height 28f ]
+                          (fun path -> dispatch (SetTestProject path))
+                      action "Ejecutar tests configurados" (ExecuteLocalAction LocalTests)
+                      label "LÍMITES DE TAREAS"
+                      label "Presupuesto de DeepSeek; se aplica a tareas nuevas y en curso."
+
+                      let limitInput caption field value =
+                          TextInput.create
+                              Theme.dark
+                              (string value)
+                              caption
+                              [ key ("settings.task." + field); height 28f ]
+                              (fun text ->
+                                  match System.Int32.TryParse text with
+                                  | true, parsed -> dispatch (SetTaskLimit(field, parsed))
+                                  | _ -> ())
+
+                      limitInput "Rondas máximas" "rounds" state.TaskLimits.MaxRounds
+                      limitInput "Tokens de salida" "tokens" state.TaskLimits.MaxOutputTokens
+                      limitInput "Minutos máximos" "minutes" state.TaskLimits.MaxMinutes
+                      limitInput "Patches máximos" "patches" state.TaskLimits.MaxPatches
+                      label "No se ofrece IntelliSense ni definicion." ]
+
+        vstack
+            [ heightFill; minWidth 160f; background { Color = Theme.sidebar } ]
+            [ hstack
+                  [ gap 2f; padding 4f ]
+                  [ action "Archivos" (SelectStudioPanel ExplorerPanel)
+                    action "Git" (SelectStudioPanel ChangesPanel) ]
+              hstack
+                  [ gap 2f; padding 4f ]
+                  [ action "NuGet" (SelectStudioPanel PackagesPanel)
+                    action "Ajustes" (SelectStudioPanel SettingsPanel) ]
+              content ]
+
+    let private render (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
+        let rail =
+            let item icon label message =
+                vstack
+                    [ align Align.Center; paddingVertical 8f; gap 4f ]
+                    [ StudioIcon.create icon Theme.textSecondary [ onClick (fun () -> dispatch message) ]
+                      button
+                          label
+                          [ height 22f
+                            textStyle
+                                { toTextStyle Theme.dark.Text.Secondary with
+                                    Size = 9f }
+                            onClick (fun () -> dispatch message) ] ]
+
+            vstack
+                [ width 58f; shrink 0f; heightFill; background { Color = Theme.canvas } ]
+                [ item FilesIcon "Proyecto" (SelectStudioPanel ExplorerPanel)
+                  item SearchIcon "Buscar" (SwitchBottomPanel SearchTab)
+                  item ChangesIcon "Cambios" (SelectStudioPanel ChangesPanel)
+                  item PackagesIcon "NuGet" (SelectStudioPanel PackagesPanel)
+                  item TaskIcon "Tareas" (SelectStudioPanel TasksPanel)
+                  item AssistantIcon "IA" (SelectStudioPanel AssistantPanel)
+                  item SettingsIcon "Ajustes" (SelectStudioPanel SettingsPanel) ]
+
+        let split name direction ratio first second =
+            Splitter.create
+                Theme.dark
+                direction
+                ratio
+                [ key ("studio." + name)
+                  grow 1f
+                  heightFill
+                  onValueChanged (fun value -> dispatch (ResizeStudioPanel(name, value))) ]
+                first
+                second
+
+        let center =
+            vstack
+                [ grow 1f; heightFill; overflow Overflow.Hidden ]
+                [ documentTabs state dispatch
+                  text
+                      (state.Project.Name
+                       + " / "
+                       + (state.ActiveDocumentId |> Option.defaultValue "Sin documento"))
+                      [ height 24f
+                        shrink 0f
+                        paddingHorizontal 10f
+                        textStyle (toTextStyle Theme.dark.Text.Secondary) ]
+                  if state.BottomVisible then
+                      split
+                          "bottom"
+                          Vertical
+                          state.BottomRatio
+                          (mainWorkspace state dispatch)
+                          (bottomPanel state dispatch)
+                  else
+                      mainWorkspace state dispatch ]
+
+        let workspace =
+            if state.StudioPanel = AssistantPanel then
+                split "inspector" Horizontal (min 0.65f state.InspectorRatio) center (assistantPanel state dispatch)
+            elif state.StudioPanel = TasksPanel then
+                center
+            elif state.Mode = CodeView || state.Mode = ReviewView then
+                center
+            else
+                split "inspector" Horizontal state.InspectorRatio center (rightSidebar state dispatch)
+
+        match state.ExternalChanges, state.PendingQuit, state.PaletteQuery, state.PendingLocalRequest with
+        | (_ :: _), _, _, _ ->
+            Dialog.create
+                Theme.dark
+                "Archivos modificados fuera de Studio"
+                true
+                []
+                (fun () -> dispatch KeepExternalBuffers)
+                (vstack
+                    [ gap 10f; padding 8f ]
+                    [ text
+                          (String.concat "\n" state.ExternalChanges)
+                          [ textStyle (toTextStyle Theme.dark.Text.Primary) ]
+                      text
+                          "Recargar reemplaza los buffers indicados, incluyendo cambios sin guardar. Conservar no sobrescribe el disco."
+                          [ textStyle (toTextStyle Theme.dark.Text.Secondary) ]
+                      modalButton "Conservar buffers" (fun () -> dispatch KeepExternalBuffers)
+                      modalButton "Recargar desde disco (descartar buffers)" (fun () -> dispatch ReloadExternalBuffers) ])
+        | [], true, _, _ ->
+            Dialog.create
+                Theme.dark
+                "Cerrar Studio"
+                true
+                []
+                (fun () -> dispatch CancelQuit)
+                (vstack
+                    [ gap 10f; padding 8f ]
+                    [ text
+                          "Hay cambios sin guardar o un proceso activo. Salir descartara los buffers no guardados y detendra el proceso."
+                          [ textStyle (toTextStyle Theme.dark.Text.Primary) ]
+                      modalButton "Guardar todo y volver" (fun () ->
+                          dispatch CancelQuit
+                          dispatch SaveProject)
+                      modalButton "Salir sin guardar / detener" (fun () -> dispatch ConfirmQuit)
+                      modalButton "Cancelar" (fun () -> dispatch CancelQuit) ])
+        | [], false, Some query, _ -> palette state query dispatch
+        | [], false, _, Some request ->
+            Dialog.create
+                Theme.dark
+                "Confirmar cambio NuGet"
+                true
+                []
+                (fun () -> dispatch CancelLocalRequest)
+                (vstack
+                    [ gap 10f; padding 8f ]
+                    [ text
+                          (request.FileName + " " + String.concat " " request.Arguments)
+                          [ textStyle (toTextStyle Theme.dark.Text.Primary) ]
+                      text request.WorkingDirectory [ textStyle (toTextStyle Theme.dark.Text.Secondary) ]
+                      text
+                          "Puede modificar .fsproj y Directory.Packages.props y ejecutar codigo de terceros."
+                          [ textStyle (toTextStyle Theme.dark.Text.Secondary) ]
+                      modalButton "Confirmar" (fun () -> dispatch ConfirmLocalRequest)
+                      modalButton "Cancelar" (fun () -> dispatch CancelLocalRequest) ])
+        | [], false, None, None when state.TaskPending.IsSome ->
+            let title, message, confirm =
+                match state.TaskPending with
+                | Some PendingApplyTask ->
+                    "Aplicar tarea a main",
+                    "Se aplicará el diff revisado al workspace principal. No se hace commit ni push. Si main cambió, la operación se rechaza.",
+                    "Aplicar a main"
+                | Some PendingDiscardTask ->
+                    "Descartar tarea",
+                    "Se elimina el worktree de la tarea. La rama se conserva para auditoría. No se toca main.",
+                    "Descartar worktree"
+                | Some PendingRevertTask ->
+                    "Deshacer aplicación",
+                    "Se aplicará el diff inverso en main. Si main cambió desde la aplicación, la operación se rechaza. El worktree se conserva.",
+                    "Deshacer en main"
+                | None -> "", "", ""
+
+            Dialog.create
+                Theme.dark
+                title
+                true
+                []
+                (fun () -> dispatch CancelTaskAction)
+                (vstack
+                    [ gap 10f; padding 8f ]
+                    [ text message [ textStyle (toTextStyle Theme.dark.Text.Primary); textWrap true ]
+                      modalButton confirm (fun () -> dispatch ConfirmTaskAction)
+                      modalButton "Cancelar" (fun () -> dispatch CancelTaskAction) ])
+        | [], false, None, None ->
+            match state.PendingClose, state.ProjectDialog, state.FilePrompt with
+            | Some pending, _, _ -> pendingCloseView pending dispatch
+            | _, Some dialog, _ -> projectDialogView dialog dispatch
+            | _, _, Some prompt -> filePromptView prompt dispatch
+            | None, None, None ->
+                if state.StudioPanel = TasksPanel then
+                    vstack
+                        [ background { Color = Theme.canvas }; padding 0f; gap 0f ]
+                        [ menuBar state dispatch
+                          toolBar state dispatch
+                          hstack
+                              [ grow 1f; heightFill; overflow Overflow.Hidden ]
+                              [ rail; TaskPanel.view state dispatch ]
+                          statusBar state ]
+                else
+                    vstack
+                        [ background { Color = Theme.canvas }; padding 0f; gap 0f ]
+                        [ menuBar state dispatch
+                          fileMenu state dispatch
+                          toolBar state dispatch
+                          hstack
+                              [ grow 1f; heightFill; overflow Overflow.Hidden ]
+                              [ rail
+                                split "sidebar" Horizontal state.SidebarRatio (toolsPanel state dispatch) workspace ]
+                          statusBar state ]
+
+    let view state dispatch =
+        let element = render state dispatch
+
+        match state.UiFocusRequest with
+        | Some request -> element |> requestFocus request.Key request.Revision
+        | None -> element

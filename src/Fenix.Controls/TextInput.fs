@@ -106,6 +106,12 @@ module TextInput =
 
         let currentText () = Editing.text session
 
+        let displayValue (value: string) =
+            if flag "controls.masked" elem && not (String.IsNullOrEmpty value) then
+                String.replicate value.Length "•"
+            else
+                value
+
         let apply (updated: EditState) =
             let textChanged = Editing.text updated <> currentText ()
 
@@ -131,8 +137,8 @@ module TextInput =
             let pressed = enabled && flag ElementKeys.IsPressed element
             let value = currentText ()
             let isEmpty = String.IsNullOrEmpty value
-
-            let displayText = if isEmpty then placeholder else value
+            let measured = displayValue value
+            let displayText = if isEmpty then placeholder else measured
 
             let textColor =
                 if not enabled then
@@ -150,8 +156,8 @@ module TextInput =
             let contentLeft = result.Rect.X + padding
             let contentWidth = max 0f (result.Rect.Width - padding * 2f)
             let caretColumn = max 0 (min session.Caret.Column value.Length)
-            let caretOffset = textWidth mt ts value caretColumn
-            let fullWidth = textWidth mt ts value value.Length
+            let caretOffset = textWidth mt ts measured caretColumn
+            let fullWidth = textWidth mt ts measured value.Length
             let maxScroll = max 0f (fullWidth - contentWidth)
 
             let focused =
@@ -206,8 +212,8 @@ module TextInput =
                 let normalized = Selection.normalize selection
                 let startColumn = max 0 (min normalized.Start.Column value.Length)
                 let endColumn = max 0 (min normalized.End.Column value.Length)
-                let startX = textWidth mt ts value startColumn
-                let endX = textWidth mt ts value endColumn
+                let startX = textWidth mt ts measured startColumn
+                let endX = textWidth mt ts measured endColumn
 
                 canvas.DrawRect(
                     { X = originX + startX
@@ -236,7 +242,7 @@ module TextInput =
         let columnAtPoint (point: Point) =
             match lastRect, lastMeasure, lastStyle with
             | Some rect, Some mt, Some style ->
-                let value = currentText ()
+                let value = displayValue (currentText ())
                 let x = point.X - (rect.X + padding) + scrollX
                 Some(columnAt mt style value x)
             | _ -> None
@@ -313,14 +319,15 @@ module TextInput =
                 apply (Editing.pasteText value session)
 
         let enabled = isEnabled elem
+        let masked = flag "controls.masked" elem
 
         { elem with
             Extra = extra
             Theme = Some theme
             OnTextChanged = Some handleText
             OnKeyDown = Some handleKey
-            OnCopy = Some copyText
-            OnCut = Some cutText
+            OnCopy = if masked then None else Some copyText
+            OnCut = if masked then None else Some cutText
             OnPaste = Some pasteText
             OnClick = if enabled then Some(fun () -> ()) else None
             OnPointerDown = Some handlePointerDown

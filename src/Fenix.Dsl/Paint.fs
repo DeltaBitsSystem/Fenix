@@ -280,6 +280,10 @@ module Paint =
                     | Some r -> canvas.DrawRoundedRect(result.Rect, r, None, Some br)
                     | None -> canvas.DrawRect(result.Rect, None, Some br))
 
+            match element.Kind, element.Image with
+            | Image, Some handle -> canvas.DrawImage(handle, result.Rect)
+            | _ -> ()
+
             match element.Kind, element.TextBlockData with
             | TextBlock, Some data -> paintTextBlock measureText canvas data result.Rect
             | _ ->

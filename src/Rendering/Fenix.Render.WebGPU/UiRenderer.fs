@@ -4,6 +4,7 @@ namespace Fenix.Render.WebGPU
 
 open System
 open System.Collections.Generic
+open System.Diagnostics
 open System.Numerics
 open System.Runtime.InteropServices
 open Fenix.Core
@@ -12,8 +13,6 @@ open Fenix.Render
 open Microsoft.FSharp.NativeInterop
 open Silk.NET.WebGPU
 
-/// Small interop helpers local to this assembly: Fenix.Gpu's own helpers are
-/// assembly-internal by design.
 module private Native =
     let withUtf8 (text: string) (action: nativeptr<byte> -> 'T) =
         let address = Marshal.StringToCoTaskMemUTF8 text
@@ -26,6 +25,257 @@ module private Native =
     let checkPointer (label: string) (pointer: nativeptr<'T>) =
         if NativePtr.toNativeInt pointer = 0n then
             invalidOp $"WebGPU could not create {label}."
+
+module private Shaders =
+    let ui =
+        """
+struct Globals {
+    viewport: vec2<f32>,
+    scale: f32,
+    srgb: f32,
+    padding: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> globals: Globals;
+@group(0) @binding(1) var atlasTexture: texture_2d<f32>;
+@group(0) @binding(2) var atlasSampler: sampler;
+@group(0) @binding(3) var sceneTexture: texture_2d<f32>;
+
+struct Instance {
+    @location(0) rect: vec4<f32>,
+    @location(1) uv: vec4<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) params: vec4<f32>,
+};
+
+struct VertexOutput {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) local: vec2<f32>,
+    @location(1) halfSize: vec2<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) color: vec4<f32>,
+    @location(4) params: vec4<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) vertexIndex: u32, instance: Instance) -> VertexOutput {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0),
+        vec2<f32>(1.0, 0.0),
+        vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 0.0),
+        vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 1.0)
+    );
+
+    let corner = corners[vertexIndex];
+    let halfSize = instance.rect.zw * 0.5;
+    let local = (corner * 2.0 - 1.0) * halfSize;
+    let pixel = instance.rect.xy + corner * instance.rect.zw;
+    let ndc = vec2<f32>(
+        pixel.x * globals.scale / globals.viewport.x * 2.0 - 1.0,
+        1.0 - pixel.y * globals.scale / globals.viewport.y * 2.0
+    );
+
+    var output: VertexOutput;
+    output.clip = vec4<f32>(ndc, 0.0, 1.0);
+    output.local = local;
+    output.halfSize = halfSize;
+    output.uv = mix(instance.uv.xy, instance.uv.zw, corner);
+    output.color = instance.color;
+    output.params = instance.params;
+    return output;
+}
+
+fn sdRoundBox(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
+    let q = abs(p) - b + vec2<f32>(r);
+    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+fn srgbToLinear(c: vec3<f32>) -> vec3<f32> {
+    let low = c / 12.92;
+    let high = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(low, high, c > vec3<f32>(0.04045));
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    let kind = i32(round(input.params.x));
+    var color = input.color;
+    var coverage = 1.0;
+
+    let distance = sdRoundBox(input.local, input.halfSize, input.params.y);
+    let aa = max(fwidth(distance), 0.0001);
+
+    if (kind == 2) {
+        coverage = textureSampleLevel(atlasTexture, atlasSampler, input.uv, 0.0).r;
+    } else if (kind == 4) {
+        let sampled = textureSampleLevel(sceneTexture, atlasSampler, input.uv, 0.0);
+        color = vec4<f32>(sampled.rgb, 1.0);
+        coverage = 1.0;
+    } else if (kind == 6) {
+        let sampled = textureSampleLevel(atlasTexture, atlasSampler, input.uv, 0.0);
+        color = sampled * input.color;
+
+        if (input.params.y > 0.0) {
+            coverage = 1.0 - smoothstep(-aa, aa, distance);
+        }
+    } else if (kind == 3) {
+        let soft = max(input.params.w, aa);
+        coverage = 1.0 - smoothstep(-soft, soft, distance);
+    } else if (kind == 5) {
+        let strokeDistance = abs(distance) - input.params.z * 0.5;
+        coverage = 1.0 - smoothstep(-aa, aa, strokeDistance);
+    } else if (kind != 7) {
+        coverage = 1.0 - smoothstep(-aa, aa, distance);
+    }
+
+    coverage = select(0.0, coverage, coverage > 0.002);
+    color.a = color.a * coverage;
+
+    if (globals.srgb > 0.5) {
+        color = vec4<f32>(srgbToLinear(color.rgb), color.a);
+    }
+
+    return color;
+}
+"""
+
+    let path =
+        """
+struct Globals {
+    viewport: vec2<f32>,
+    scale: f32,
+    srgb: f32,
+    padding: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> globals: Globals;
+
+struct VertexInput {
+    @location(0) position: vec2<f32>,
+    @location(1) color: vec4<f32>,
+};
+
+struct VertexOutput {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec4<f32>,
+};
+
+@vertex
+fn vs_main(input: VertexInput) -> VertexOutput {
+    let pixel = input.position * globals.scale;
+    let ndc = vec2<f32>(
+        pixel.x / globals.viewport.x * 2.0 - 1.0,
+        1.0 - pixel.y / globals.viewport.y * 2.0
+    );
+
+    var output: VertexOutput;
+    output.clip = vec4<f32>(ndc, 0.0, 1.0);
+    output.color = input.color;
+    return output;
+}
+
+fn srgbToLinear(c: vec3<f32>) -> vec3<f32> {
+    let low = c / 12.92;
+    let high = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(low, high, c > vec3<f32>(0.04045));
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    var color = input.color;
+
+    if (globals.srgb > 0.5) {
+        color = vec4<f32>(srgbToLinear(color.rgb), color.a);
+    }
+
+    return color;
+}
+"""
+
+    let composite =
+        """
+struct Params {
+    opacity: f32,
+    padding: vec3<f32>,
+};
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var sourceTexture: texture_2d<f32>;
+@group(0) @binding(2) var sourceSampler: sampler;
+
+struct VertexOutput {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
+    var positions = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(3.0, -1.0),
+        vec2<f32>(-1.0, 3.0)
+    );
+
+    let position = positions[vertexIndex];
+
+    var output: VertexOutput;
+    output.clip = vec4<f32>(position, 0.0, 1.0);
+    output.uv = vec2<f32>((position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
+    return output;
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    let value = textureSampleLevel(sourceTexture, sourceSampler, input.uv, 0.0);
+    return vec4<f32>(value.rgb, value.a * params.opacity);
+}
+"""
+
+    let blur =
+        """
+struct Params {
+    texel: vec2<f32>,
+    direction: vec2<f32>,
+};
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var sourceTexture: texture_2d<f32>;
+@group(0) @binding(2) var sourceSampler: sampler;
+
+struct VertexOutput {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
+    var positions = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(3.0, -1.0),
+        vec2<f32>(-1.0, 3.0)
+    );
+
+    let position = positions[vertexIndex];
+
+    var output: VertexOutput;
+    output.clip = vec4<f32>(position, 0.0, 1.0);
+    output.uv = vec2<f32>((position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
+    return output;
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    let step = params.texel * params.direction;
+    var color = textureSampleLevel(sourceTexture, sourceSampler, input.uv, 0.0) * 0.2270270270;
+    color += textureSampleLevel(sourceTexture, sourceSampler, input.uv + step * 1.3846153846, 0.0) * 0.3162162162;
+    color += textureSampleLevel(sourceTexture, sourceSampler, input.uv - step * 1.3846153846, 0.0) * 0.3162162162;
+    color += textureSampleLevel(sourceTexture, sourceSampler, input.uv + step * 3.2307692308, 0.0) * 0.0702702703;
+    color += textureSampleLevel(sourceTexture, sourceSampler, input.uv - step * 3.2307692308, 0.0) * 0.0702702703;
+    return color;
+}
+"""
 
 [<Struct>]
 type private Scissor =
@@ -42,13 +292,31 @@ type private CanvasState =
     { Transform: Matrix3x2
       Clip: Rect option }
 
-type private Batch =
+type private QuadBatch =
+    { FirstInstance: int
+      InstanceCount: int
+      Scissor: Scissor
+      Group: GpuBindGroup }
+
+type private PathBatch =
     { FirstVertex: int
       VertexCount: int
       Scissor: Scissor }
 
+type private LayerItem =
+    | DrawQuads of QuadBatch
+    | DrawPath of PathBatch
+    | ChildLayer of int
+
+type private LayerTarget =
+    { Items: ResizeArray<LayerItem>
+      Options: LayerOptions option
+      Parent: int option
+      Clip: Rect option }
+
 type private AtlasGlyph =
-    { U0: float32
+    { Page: int
+      U0: float32
       V0: float32
       U1: float32
       V1: float32
@@ -60,6 +328,29 @@ type private AtlasGlyph =
       Index: uint32
       Empty: bool }
 
+type private AtlasPage =
+    { Texture: GpuTexture
+      BindGroup: GpuBindGroup
+      mutable X: int
+      mutable Y: int
+      mutable RowHeight: int
+      mutable LastUsed: int64
+      mutable Entries: int }
+
+type private ImageEntry =
+    { Texture: GpuTexture
+      BindGroup: GpuBindGroup
+      Bytes: int64
+      mutable LastUsed: int64 }
+
+type private TextRun =
+    { Positions: float32[]
+      Advances: float32[]
+      Width: float32
+      Ascent: float32
+      Descent: float32
+      mutable LastUsed: int64 }
+
 type private PhysicalMetrics =
     { Width: float32
       Ascent: float32
@@ -67,41 +358,48 @@ type private PhysicalMetrics =
 
 /// WebGPU implementation of Fenix's ICanvas contract.
 ///
-/// The first backend is intentionally compact: one instanced-free triangle pipeline,
-/// SDF rounded rectangles, FreeType glyph atlases, scissor clips and an affine
-/// transform applied on the CPU. Every UI primitive in a frame is uploaded once.
-type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
+/// Primitives are recorded as 16-float quad instances and replayed once per frame.
+/// Glyphs live in bounded atlas pages, images in a bounded texture cache, paths are
+/// tessellated on the CPU and layers are composited from offscreen targets.
+type WebGpuUiRenderer
+    (device: GpuDevice, targetFormat: TextureFormat, ?missingGlyphPolicy: MissingGlyphPolicy, ?imageCacheBytes: int64) =
     [<Literal>]
-    let VertexFloats = 16
+    let InstanceFloats = 16
 
     [<Literal>]
-    let VertexStride = 64UL
+    let InstanceStride = 64UL
 
     [<Literal>]
-    let AtlasSize = 2048
+    let PathVertexFloats = 6
 
     [<Literal>]
-    let UniformBytes = 32UL
+    let PathVertexStride = 24UL
 
+    [<Literal>]
+    let AtlasPageSize = 1024
+
+    [<Literal>]
+    let MaxAtlasPages = 8
+
+    [<Literal>]
+    let MaxTextRuns = 2048
+
+    [<Literal>]
+    let MaxTransientTextures = 8
+
+    let policy = defaultArg missingGlyphPolicy ToFu
+    let gpuImageBudget = defaultArg imageCacheBytes (64L * 1024L * 1024L)
     let fonts = new FontManager()
+    let pathCache = new TessellationCache(256, 16L * 1024L * 1024L)
 
     let targetIsSrgb =
         targetFormat = TextureFormat.Bgra8UnormSrgb
         || targetFormat = TextureFormat.Rgba8UnormSrgb
 
-    let atlasTexture =
-        gpu.CreateTexture(
-            AtlasSize,
-            AtlasSize,
-            TextureFormat.R8Unorm,
-            TextureUsage.TextureBinding ||| TextureUsage.CopyDst,
-            "text atlas"
-        )
-
-    let sampler = gpu.CreateSampler()
+    let sampler = device.CreateSampler()
 
     let dummyScene =
-        gpu.CreateTexture(
+        device.CreateTexture(
             1,
             1,
             TextureFormat.Rgba8Unorm,
@@ -109,13 +407,24 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
             "empty scene"
         )
 
-    do gpu.WriteTexture(dummyScene, 0, 0, 1, 1, 4, [| 0uy; 0uy; 0uy; 255uy |])
+    do device.WriteTexture(dummyScene, 0, 0, 1, 1, 4, [| 0uy; 0uy; 0uy; 255uy |])
 
-    let bindGroupLayout =
+    let dummyAtlas =
+        device.CreateTexture(
+            1,
+            1,
+            TextureFormat.R8Unorm,
+            TextureUsage.TextureBinding ||| TextureUsage.CopyDst,
+            "empty atlas"
+        )
+
+    do device.WriteTexture(dummyAtlas, 0, 0, 1, 1, 1, [| 255uy |])
+
+    let quadLayout =
         let mutable bufferLayout = BufferBindingLayout()
         bufferLayout.Type <- BufferBindingType.Uniform
         bufferLayout.HasDynamicOffset <- Silk.NET.Core.Bool32(0u)
-        bufferLayout.MinBindingSize <- UniformBytes
+        bufferLayout.MinBindingSize <- 32UL
 
         let mutable bufferEntry = BindGroupLayoutEntry()
         bufferEntry.Binding <- 0u
@@ -145,36 +454,146 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
         sceneEntry.Visibility <- ShaderStage.Fragment
         sceneEntry.Texture <- textureLayout
 
-        gpu.CreateBindGroupLayout("ui", [| bufferEntry; atlasEntry; samplerEntry; sceneEntry |])
+        device.CreateBindGroupLayout("ui", [| bufferEntry; atlasEntry; samplerEntry; sceneEntry |])
 
-    let pipelineLayout = gpu.CreatePipelineLayout("ui", [| bindGroupLayout |])
+    let pathLayout =
+        let mutable bufferLayout = BufferBindingLayout()
+        bufferLayout.Type <- BufferBindingType.Uniform
+        bufferLayout.HasDynamicOffset <- Silk.NET.Core.Bool32(0u)
+        bufferLayout.MinBindingSize <- 32UL
 
-    let pipeline =
-        let shader = gpu.CreateShader("ui", UiShader.source)
+        let mutable bufferEntry = BindGroupLayoutEntry()
+        bufferEntry.Binding <- 0u
+        bufferEntry.Visibility <- ShaderStage.Vertex ||| ShaderStage.Fragment
+        bufferEntry.Buffer <- bufferLayout
+        device.CreateBindGroupLayout("path", [| bufferEntry |])
+
+    let compositeLayout =
+        let mutable bufferLayout = BufferBindingLayout()
+        bufferLayout.Type <- BufferBindingType.Uniform
+        bufferLayout.HasDynamicOffset <- Silk.NET.Core.Bool32(0u)
+        bufferLayout.MinBindingSize <- 32UL
+
+        let mutable bufferEntry = BindGroupLayoutEntry()
+        bufferEntry.Binding <- 0u
+        bufferEntry.Visibility <- ShaderStage.Fragment
+        bufferEntry.Buffer <- bufferLayout
+
+        let mutable textureLayout = TextureBindingLayout()
+        textureLayout.SampleType <- TextureSampleType.Float
+        textureLayout.ViewDimension <- TextureViewDimension.Dimension2D
+        textureLayout.Multisampled <- Silk.NET.Core.Bool32(0u)
+
+        let mutable textureEntry = BindGroupLayoutEntry()
+        textureEntry.Binding <- 1u
+        textureEntry.Visibility <- ShaderStage.Fragment
+        textureEntry.Texture <- textureLayout
+
+        let mutable samplerLayout = SamplerBindingLayout()
+        samplerLayout.Type <- SamplerBindingType.Filtering
+
+        let mutable samplerEntry = BindGroupLayoutEntry()
+        samplerEntry.Binding <- 2u
+        samplerEntry.Visibility <- ShaderStage.Fragment
+        samplerEntry.Sampler <- samplerLayout
+
+        device.CreateBindGroupLayout("composite", [| bufferEntry; textureEntry; samplerEntry |])
+
+    let quadPipelineLayout = device.CreatePipelineLayout("ui", [| quadLayout |])
+    let pathPipelineLayout = device.CreatePipelineLayout("path", [| pathLayout |])
+
+    let compositePipelineLayout =
+        device.CreatePipelineLayout("composite", [| compositeLayout |])
+
+    let blendState
+        (sourceColor: BlendFactor)
+        (destinationColor: BlendFactor)
+        (sourceAlpha: BlendFactor)
+        (destinationAlpha: BlendFactor)
+        =
+        let mutable color = BlendComponent()
+        color.Operation <- BlendOperation.Add
+        color.SrcFactor <- sourceColor
+        color.DstFactor <- destinationColor
+
+        let mutable alpha = BlendComponent()
+        alpha.Operation <- BlendOperation.Add
+        alpha.SrcFactor <- sourceAlpha
+        alpha.DstFactor <- destinationAlpha
+
+        let mutable blend = BlendState()
+        blend.Color <- color
+        blend.Alpha <- alpha
+        blend
+
+    let createPipeline
+        (label: string)
+        (shaderSource: string)
+        (vertexEntry: string)
+        (fragmentEntry: string)
+        (pipelineLayout: GpuPipelineLayout)
+        (vertexStride: uint64 option)
+        (instanceStep: bool)
+        (blend: BlendState)
+        =
+        let shader = device.CreateShader(label, shaderSource)
 
         try
-            let attribute format offset location =
-                let mutable value = VertexAttribute()
-                value.Format <- format
-                value.Offset <- uint64 offset
-                value.ShaderLocation <- uint32 location
-                value
+            let mutable vertexBuffer = VertexBufferLayout()
 
             let attributes =
-                [| attribute VertexFormat.Float32x2 0 0
-                   attribute VertexFormat.Float32x2 8 1
-                   attribute VertexFormat.Float32x2 16 2
-                   attribute VertexFormat.Float32x2 24 3
-                   attribute VertexFormat.Float32x4 32 4
-                   attribute VertexFormat.Float32x4 48 5 |]
+                if vertexStride.IsNone then
+                    [||]
+                elif instanceStep then
+                    [| let mutable rect = VertexAttribute()
+                       rect.Format <- VertexFormat.Float32x4
+                       rect.Offset <- 0UL
+                       rect.ShaderLocation <- 0u
+                       rect
+
+                       let mutable uv = VertexAttribute()
+                       uv.Format <- VertexFormat.Float32x4
+                       uv.Offset <- 16UL
+                       uv.ShaderLocation <- 1u
+                       uv
+
+                       let mutable color = VertexAttribute()
+                       color.Format <- VertexFormat.Float32x4
+                       color.Offset <- 32UL
+                       color.ShaderLocation <- 2u
+                       color
+
+                       let mutable parameters = VertexAttribute()
+                       parameters.Format <- VertexFormat.Float32x4
+                       parameters.Offset <- 48UL
+                       parameters.ShaderLocation <- 3u
+                       parameters |]
+                else
+                    [| let mutable position = VertexAttribute()
+                       position.Format <- VertexFormat.Float32x2
+                       position.Offset <- 0UL
+                       position.ShaderLocation <- 0u
+                       position
+
+                       let mutable color = VertexAttribute()
+                       color.Format <- VertexFormat.Float32x4
+                       color.Offset <- 8UL
+                       color.ShaderLocation <- 1u
+                       color |]
 
             use pinnedAttributes = fixed attributes
 
-            let mutable bufferLayout = VertexBufferLayout()
-            bufferLayout.ArrayStride <- VertexStride
-            bufferLayout.StepMode <- VertexStepMode.Vertex
-            bufferLayout.AttributeCount <- unativeint attributes.Length
-            bufferLayout.Attributes <- pinnedAttributes
+            if vertexStride.IsSome then
+                vertexBuffer.ArrayStride <- vertexStride.Value
+
+                vertexBuffer.StepMode <-
+                    (if instanceStep then
+                         VertexStepMode.Instance
+                     else
+                         VertexStepMode.Vertex)
+
+                vertexBuffer.AttributeCount <- unativeint attributes.Length
+                vertexBuffer.Attributes <- pinnedAttributes
 
             let mutable primitive = PrimitiveState()
             primitive.Topology <- PrimitiveTopology.TriangleList
@@ -182,28 +601,15 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
             primitive.FrontFace <- FrontFace.Ccw
             primitive.CullMode <- CullMode.None
 
-            let mutable multsample = MultisampleState()
-            multsample.Count <- 1u
-            multsample.Mask <- 0xFFFFFFFFu
-            multsample.AlphaToCoverageEnabled <- Silk.NET.Core.Bool32(0u)
+            let mutable multisample = MultisampleState()
+            multisample.Count <- 1u
+            multisample.Mask <- 0xFFFFFFFFu
+            multisample.AlphaToCoverageEnabled <- Silk.NET.Core.Bool32(0u)
 
-            let mutable colorBlend = BlendComponent()
-            colorBlend.Operation <- BlendOperation.Add
-            colorBlend.SrcFactor <- BlendFactor.SrcAlpha
-            colorBlend.DstFactor <- BlendFactor.OneMinusSrcAlpha
-
-            let mutable alphaBlend = BlendComponent()
-            alphaBlend.Operation <- BlendOperation.Add
-            alphaBlend.SrcFactor <- BlendFactor.One
-            alphaBlend.DstFactor <- BlendFactor.OneMinusSrcAlpha
-
-            let mutable blend = BlendState()
-            blend.Color <- colorBlend
-            blend.Alpha <- alphaBlend
-
+            let mutable blendState = blend
             let mutable target = ColorTargetState()
             target.Format <- targetFormat
-            target.Blend <- &&blend
+            target.Blend <- &&blendState
             target.WriteMask <- ColorWriteMask.All
 
             let mutable fragment = FragmentState()
@@ -211,60 +617,242 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
             fragment.TargetCount <- 1un
             fragment.Targets <- &&target
 
-            Native.withUtf8 "vs_main" (fun vertexEntry ->
-                Native.withUtf8 "fs_main" (fun fragmentEntry ->
+            Native.withUtf8 vertexEntry (fun vertexEntryPtr ->
+                Native.withUtf8 fragmentEntry (fun fragmentEntryPtr ->
                     let mutable vertex = VertexState()
                     vertex.Module <- shader.Handle
-                    vertex.EntryPoint <- vertexEntry
-                    vertex.BufferCount <- 1un
-                    vertex.Buffers <- &&bufferLayout
+                    vertex.EntryPoint <- vertexEntryPtr
+                    vertex.BufferCount <- (if vertexStride.IsSome then 1un else 0un)
 
-                    fragment.EntryPoint <- fragmentEntry
+                    vertex.Buffers <-
+                        (if vertexStride.IsSome then
+                             &&vertexBuffer
+                         else
+                             NativePtr.nullPtr<VertexBufferLayout>)
+
+                    fragment.EntryPoint <- fragmentEntryPtr
 
                     let mutable descriptor = RenderPipelineDescriptor()
                     descriptor.Layout <- pipelineLayout.Handle
                     descriptor.Vertex <- vertex
                     descriptor.Primitive <- primitive
                     descriptor.DepthStencil <- NativePtr.nullPtr<DepthStencilState>
-                    descriptor.Multisample <- multsample
+                    descriptor.Multisample <- multisample
                     descriptor.Fragment <- &&fragment
-                    gpu.CreateRenderPipeline("ui", descriptor)))
+                    device.CreateRenderPipeline(label, descriptor)))
         finally
             (shader :> IDisposable).Dispose()
 
-    let uniformBuffer =
-        gpu.CreateBuffer(BufferUsage.Uniform ||| BufferUsage.CopyDst, UniformBytes, "ui globals")
+    let normalBlend =
+        blendState BlendFactor.SrcAlpha BlendFactor.OneMinusSrcAlpha BlendFactor.One BlendFactor.OneMinusSrcAlpha
 
-    let mutable vertexBuffer: GpuBuffer option = None
-    let mutable vertexBufferBytes = 0
-    let mutable bindGroup: GpuBindGroup option = None
-    let mutable boundScene = 0n
-    let mutable disposed = false
+    let replaceBlend =
+        blendState BlendFactor.One BlendFactor.Zero BlendFactor.One BlendFactor.Zero
 
+    let quadPipeline =
+        createPipeline
+            "ui instanced"
+            Shaders.ui
+            "vs_main"
+            "fs_main"
+            quadPipelineLayout
+            (Some InstanceStride)
+            true
+            normalBlend
+
+    let pathPipeline =
+        createPipeline
+            "ui path"
+            Shaders.path
+            "vs_main"
+            "fs_main"
+            pathPipelineLayout
+            (Some PathVertexStride)
+            false
+            normalBlend
+
+    let compositePipelines = Dictionary<struct (BlendMode * bool), GpuRenderPipeline>()
+
+    let getCompositePipeline (mode: BlendMode) (replace: bool) =
+        let key = struct (mode, replace)
+
+        match compositePipelines.TryGetValue key with
+        | true, pipeline -> pipeline
+        | _ ->
+            let blend =
+                if replace then
+                    replaceBlend
+                else
+                    match mode with
+                    | Normal -> normalBlend
+                    | Additive -> blendState BlendFactor.SrcAlpha BlendFactor.One BlendFactor.One BlendFactor.One
+                    | Multiply -> blendState BlendFactor.Dst BlendFactor.Zero BlendFactor.DstAlpha BlendFactor.Zero
+                    | Screen ->
+                        blendState BlendFactor.OneMinusDst BlendFactor.One BlendFactor.One BlendFactor.OneMinusSrcAlpha
+
+            let pipeline =
+                createPipeline
+                    "ui composite"
+                    Shaders.composite
+                    "vs_main"
+                    "fs_main"
+                    compositePipelineLayout
+                    None
+                    false
+                    blend
+
+            compositePipelines[key] <- pipeline
+            pipeline
+
+    let blurPipeline =
+        createPipeline "ui blur" Shaders.blur "vs_main" "fs_main" compositePipelineLayout None false replaceBlend
+
+    let globalsBuffer =
+        device.CreateBuffer(BufferUsage.Uniform ||| BufferUsage.CopyDst, 32UL, "ui globals")
+
+    let deferredBuffers = ResizeArray<GpuBuffer>()
+
+    let makePassBuffer (data: float32[]) =
+        let buffer =
+            device.CreateBuffer(
+                BufferUsage.Uniform ||| BufferUsage.CopyDst,
+                uint64 (data.Length * sizeof<float32>),
+                "ui pass params"
+            )
+
+        device.WriteBuffer(buffer, data)
+        deferredBuffers.Add buffer
+        buffer
+
+    let pathBindGroup =
+        let mutable entry = BindGroupEntry()
+        entry.Binding <- 0u
+        entry.Buffer <- globalsBuffer.Handle
+        entry.Offset <- 0UL
+        entry.Size <- 32UL
+        device.CreateBindGroup("path", pathLayout, [| entry |])
+
+    let makeQuadBindGroup (label: string) (texture: nativeptr<TextureView>) (scene: nativeptr<TextureView>) =
+        let mutable uniformEntry = BindGroupEntry()
+        uniformEntry.Binding <- 0u
+        uniformEntry.Buffer <- globalsBuffer.Handle
+        uniformEntry.Offset <- 0UL
+        uniformEntry.Size <- 32UL
+
+        let mutable textureEntry = BindGroupEntry()
+        textureEntry.Binding <- 1u
+        textureEntry.TextureView <- texture
+
+        let mutable samplerEntry = BindGroupEntry()
+        samplerEntry.Binding <- 2u
+        samplerEntry.Sampler <- sampler.Handle
+
+        let mutable sceneEntry = BindGroupEntry()
+        sceneEntry.Binding <- 3u
+        sceneEntry.TextureView <- scene
+
+        device.CreateBindGroup(label, quadLayout, [| uniformEntry; textureEntry; samplerEntry; sceneEntry |])
+
+    let defaultQuadGroup =
+        makeQuadBindGroup "ui default" dummyAtlas.View dummyScene.View
+
+    let mutable sceneGroup: GpuBindGroup option = None
+    let mutable boundSceneAddress = 0n
+
+    let makeCompositeGroup (label: string) (buffer: GpuBuffer) (texture: nativeptr<TextureView>) =
+        let mutable uniformEntry = BindGroupEntry()
+        uniformEntry.Binding <- 0u
+        uniformEntry.Buffer <- buffer.Handle
+        uniformEntry.Offset <- 0UL
+        uniformEntry.Size <- 32UL
+
+        let mutable textureEntry = BindGroupEntry()
+        textureEntry.Binding <- 1u
+        textureEntry.TextureView <- texture
+
+        let mutable samplerEntry = BindGroupEntry()
+        samplerEntry.Binding <- 2u
+        samplerEntry.Sampler <- sampler.Handle
+
+        device.CreateBindGroup(label, compositeLayout, [| uniformEntry; textureEntry; samplerEntry |])
+
+    let makeBlurGroup (buffer: GpuBuffer) (texture: nativeptr<TextureView>) =
+        let mutable uniformEntry = BindGroupEntry()
+        uniformEntry.Binding <- 0u
+        uniformEntry.Buffer <- buffer.Handle
+        uniformEntry.Offset <- 0UL
+        uniformEntry.Size <- 32UL
+
+        let mutable textureEntry = BindGroupEntry()
+        textureEntry.Binding <- 1u
+        textureEntry.TextureView <- texture
+
+        let mutable samplerEntry = BindGroupEntry()
+        samplerEntry.Binding <- 2u
+        samplerEntry.Sampler <- sampler.Handle
+
+        device.CreateBindGroup("ui blur source", compositeLayout, [| uniformEntry; textureEntry; samplerEntry |])
+
+    let mutable instanceBuffer: GpuBuffer option = None
+    let mutable instanceBufferBytes = 0
+    let mutable pathVertexBuffer: GpuBuffer option = None
+    let mutable pathVertexBufferBytes = 0
+    let mutable uniformData = Array.zeroCreate<float32> 8
+
+    let atlasPages = ResizeArray<AtlasPage>()
     let glyphs = Dictionary<struct (int * int), AtlasGlyph>()
-    let measureCache = Dictionary<struct (int * string), PhysicalMetrics>()
-    let mutable atlasX = 0
-    let mutable atlasY = 0
-    let mutable atlasRowHeight = 0
-    let mutable warnedImage = false
-    let mutable warnedAtlas = false
-    let mutable failedGlyphs = 0
-
-    let vertices = ResizeArray<float32>()
-    let batches = ResizeArray<Batch>()
+    let textRuns = Dictionary<struct (int * string), TextRun>()
+    let imageEntries = Dictionary<ImageData, ImageEntry>(HashIdentity.Reference)
+    let instances = ResizeArray<float32>()
+    let pathVertices = ResizeArray<float32>()
+    let layers = ResizeArray<LayerTarget>()
     let states = ResizeArray<CanvasState>()
+
+    let transientPool =
+        Dictionary<struct (int * int * TextureFormat), ResizeArray<GpuTexture>>()
+
+    let mutable transientAcquired = 0
 
     let mutable width = 1
     let mutable height = 1
     let mutable scale = 1f
     let mutable sceneView = NativePtr.nullPtr<TextureView>
     let mutable state = Unchecked.defaultof<CanvasState>
-    let mutable baseState = Unchecked.defaultof<CanvasState>
+
+    let mutable baseState =
+        { Transform = Matrix3x2.Identity
+          Clip = None }
+
     let mutable fullScissor = Unchecked.defaultof<Scissor>
-    let mutable batchStart = 0
-    let mutable batchScissor = Unchecked.defaultof<Scissor>
-    let mutable uniformData = Array.zeroCreate<float32> 8
-    let mutable vertexData = Array.empty<float32>
+    let mutable activeQuad: (int * Scissor * GpuBindGroup) option = None
+    let mutable currentLayer = 0
+    let mutable disposed = false
+    let mutable warnedImage = false
+    let mutable warnedAtlas = false
+    let mutable frameNumber = 0L
+    let mutable frameStart = 0L
+    let mutable instanceCount = 0
+    let mutable pathVertexCount = 0
+    let mutable drawCalls = 0
+    let mutable pipelineSwitches = 0
+    let mutable bindGroupSwitches = 0
+    let mutable uploadBytes = 0L
+    let mutable batchCount = 0
+    let mutable passCount = 0
+    let mutable transientCreated = 0
+    let mutable glyphHits = 0L
+    let mutable glyphMisses = 0L
+    let mutable textRunHits = 0L
+    let mutable textRunMisses = 0L
+    let mutable missingGlyphs = 0L
+    let mutable imageHits = 0L
+    let mutable imageMisses = 0L
+    let mutable imageEvictions = 0L
+    let mutable gpuImageBytes = 0L
+    let mutable lastPipeline = 0n
+    let mutable lastBindGroup = 0n
+    let mutable frameEncoder = NativePtr.nullPtr<CommandEncoder>
+    let mutable uiTarget: GpuTexture option = None
 
     let colorToVector (color: Fenix.Core.Color) =
         Vector4(float32 color.R / 255f, float32 color.G / 255f, float32 color.B / 255f, float32 color.A / 255f)
@@ -322,305 +910,228 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
 
     let currentScissor () = scissorFor state.Clip
 
-    let flushBatch () =
-        if vertices.Count / VertexFloats > batchStart then
-            batches.Add(
-                { FirstVertex = batchStart
-                  VertexCount = vertices.Count / VertexFloats - batchStart
-                  Scissor = batchScissor }
-            )
+    let currentLayerItems () = layers[currentLayer].Items
 
-        batchStart <- vertices.Count / VertexFloats
+    let setPipeline (pass: nativeptr<RenderPassEncoder>) (pipeline: GpuRenderPipeline) =
+        let address = NativePtr.toNativeInt pipeline.Handle
 
-    let ensureBatch (scissor: Scissor) =
+        if address <> lastPipeline then
+            device.Api.RenderPassEncoderSetPipeline(pass, pipeline.Handle)
+            pipelineSwitches <- pipelineSwitches + 1
+            lastPipeline <- address
+
+    let flushQuads () =
+        match activeQuad with
+        | Some(first, scissor, group) ->
+            let count = instances.Count / InstanceFloats - first
+
+            if count > 0 then
+                batchCount <- batchCount + 1
+
+                currentLayerItems()
+                    .Add(
+                        DrawQuads
+                            { FirstInstance = first
+                              InstanceCount = count
+                              Scissor = scissor
+                              Group = group }
+                    )
+
+            activeQuad <- None
+        | None -> ()
+
+    let ensureQuadBatch (group: GpuBindGroup) (scissor: Scissor) =
         if scissor.Width <= 0 || scissor.Height <= 0 then
             false
-        elif vertices.Count / VertexFloats = batchStart then
-            batchScissor <- scissor
-            true
-        elif scissor <> batchScissor then
-            flushBatch ()
-            batchScissor <- scissor
-            true
         else
-            true
+            match activeQuad with
+            | Some(_, activeScissor, activeGroup) when
+                activeScissor = scissor && obj.ReferenceEquals(activeGroup, group)
+                ->
+                true
+            | Some _ ->
+                flushQuads ()
+                activeQuad <- Some(instances.Count / InstanceFloats, scissor, group)
+                true
+            | None ->
+                activeQuad <- Some(instances.Count / InstanceFloats, scissor, group)
+                true
 
-    let pushVertex
+    let addInstance
         (matrix: Matrix3x2)
-        (x: float32)
-        (y: float32)
-        (lx: float32)
-        (ly: float32)
-        (hx: float32)
-        (hy: float32)
-        (u: float32)
-        (v: float32)
+        (rect: Rect)
+        (u0: float32)
+        (v0: float32)
+        (u1: float32)
+        (v1: float32)
+        (color: Vector4)
+        (kind: float32)
+        (radius: float32)
+        (strokeWidth: float32)
+        (blur: float32)
+        (group: GpuBindGroup)
+        =
+        if rect.Width > 0f && rect.Height > 0f then
+            let transformed = transformRect matrix rect
+
+            if transformed.Width > 0f && transformed.Height > 0f then
+                let scissor = currentScissor ()
+
+                if ensureQuadBatch group scissor then
+                    let determinant = abs (matrix.M11 * matrix.M22 - matrix.M12 * matrix.M21)
+                    let transformScale = if determinant <= 1e-6f then 1f else sqrt determinant
+                    instances.Add transformed.X
+                    instances.Add transformed.Y
+                    instances.Add transformed.Width
+                    instances.Add transformed.Height
+                    instances.Add u0
+                    instances.Add v0
+                    instances.Add u1
+                    instances.Add v1
+                    instances.Add color.X
+                    instances.Add color.Y
+                    instances.Add color.Z
+                    instances.Add color.W
+                    instances.Add kind
+                    instances.Add(radius * transformScale)
+                    instances.Add(strokeWidth * transformScale)
+                    instances.Add blur
+
+    let addQuad
+        (rect: Rect)
+        (u0: float32)
+        (v0: float32)
+        (u1: float32)
+        (v1: float32)
         (color: Vector4)
         (kind: float32)
         (radius: float32)
         (strokeWidth: float32)
         (blur: float32)
         =
-        let position = Vector2.Transform(Vector2(x, y), matrix)
-        vertices.Add position.X
-        vertices.Add position.Y
-        vertices.Add lx
-        vertices.Add ly
-        vertices.Add hx
-        vertices.Add hy
-        vertices.Add u
-        vertices.Add v
-        vertices.Add color.X
-        vertices.Add color.Y
-        vertices.Add color.Z
-        vertices.Add color.W
-        vertices.Add kind
-        vertices.Add radius
-        vertices.Add strokeWidth
-        vertices.Add blur
+        addInstance state.Transform rect u0 v0 u1 v1 color kind radius strokeWidth blur defaultQuadGroup
 
-    let pushQuad
-        (matrix: Matrix3x2)
-        (p0: Vector2)
-        (p1: Vector2)
-        (p2: Vector2)
-        (p3: Vector2)
-        (local0: Vector2)
-        (local1: Vector2)
-        (local2: Vector2)
-        (local3: Vector2)
-        (halfSize: Vector2)
-        (uv0: Vector2)
-        (uv1: Vector2)
-        (uv2: Vector2)
-        (uv3: Vector2)
-        (c0: Vector4)
-        (c1: Vector4)
-        (c2: Vector4)
-        (c3: Vector4)
-        (kind: float32)
-        (radius: float32)
-        (strokeWidth: float32)
-        (blur: float32)
-        =
-        pushVertex matrix p0.X p0.Y local0.X local0.Y halfSize.X halfSize.Y uv0.X uv0.Y c0 kind radius strokeWidth blur
-        pushVertex matrix p1.X p1.Y local1.X local1.Y halfSize.X halfSize.Y uv1.X uv1.Y c1 kind radius strokeWidth blur
-        pushVertex matrix p2.X p2.Y local2.X local2.Y halfSize.X halfSize.Y uv2.X uv2.Y c2 kind radius strokeWidth blur
-
-        pushVertex matrix p0.X p0.Y local0.X local0.Y halfSize.X halfSize.Y uv0.X uv0.Y c0 kind radius strokeWidth blur
-
-        pushVertex matrix p2.X p2.Y local2.X local2.Y halfSize.X halfSize.Y uv2.X uv2.Y c2 kind radius strokeWidth blur
-        pushVertex matrix p3.X p3.Y local3.X local3.Y halfSize.X halfSize.Y uv3.X uv3.Y c3 kind radius strokeWidth blur
-
-    let pushSolidQuad (matrix: Matrix3x2) (p0: Vector2) (p1: Vector2) (p2: Vector2) (p3: Vector2) (color: Vector4) =
-        let zero = Vector2.Zero
-
-        pushQuad matrix p0 p1 p2 p3 zero zero zero zero zero zero zero zero zero color color color color 7f 0f 0f 0f
-
-    let corners (rect: Rect) =
-        Vector2(rect.X, rect.Y),
-        Vector2(rect.Right, rect.Y),
-        Vector2(rect.Right, rect.Bottom),
-        Vector2(rect.X, rect.Bottom)
-
-    let addShape
-        (rect: Rect)
-        (radius: float32)
-        (colors: Vector4 * Vector4 * Vector4 * Vector4)
-        (kind: float32)
-        (strokeWidth: float32)
-        (blur: float32)
-        =
-        let scissor = currentScissor ()
-
-        if ensureBatch scissor then
-            let p0, p1, p2, p3 = corners rect
-            let center = Vector2(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f)
-            let halfSize = Vector2(rect.Width / 2f, rect.Height / 2f)
-            let c0, c1, c2, c3 = colors
-            let zero = Vector2.Zero
-
-            pushQuad
-                state.Transform
-                p0
-                p1
-                p2
-                p3
-                (p0 - center)
-                (p1 - center)
-                (p2 - center)
-                (p3 - center)
-                halfSize
-                zero
-                zero
-                zero
-                zero
-                c0
-                c1
-                c2
-                c3
-                kind
-                radius
-                strokeWidth
-                blur
-
-    let gradientPoints (rect: Rect) (gradient: LinearGradient) =
+    let addGradientFill (rect: Rect) (radius: float32) (gradient: LinearGradient) =
         let midX = rect.X + rect.Width / 2f
         let midY = rect.Y + rect.Height / 2f
 
-        match gradient.Direction with
-        | GradientDirection.ToTop -> Vector2(midX, rect.Y), Vector2(midX, rect.Bottom)
-        | GradientDirection.ToBottom -> Vector2(midX, rect.Bottom), Vector2(midX, rect.Y)
-        | GradientDirection.ToLeft -> Vector2(rect.X, midY), Vector2(rect.Right, midY)
-        | GradientDirection.ToRight -> Vector2(rect.Right, midY), Vector2(rect.X, midY)
-        | GradientDirection.ToTopLeft -> Vector2(rect.X, rect.Y), Vector2(rect.Right, rect.Bottom)
-        | GradientDirection.ToTopRight -> Vector2(rect.Right, rect.Y), Vector2(rect.X, rect.Bottom)
-        | GradientDirection.ToBottomLeft -> Vector2(rect.X, rect.Bottom), Vector2(rect.Right, rect.Y)
-        | GradientDirection.ToBottomRight -> Vector2(rect.Right, rect.Bottom), Vector2(rect.X, rect.Y)
-        | GradientDirection.Angle degrees ->
-            let radians = float degrees * Math.PI / 180.0
-            let dx = float32 (cos radians)
-            let dy = float32 (sin radians)
-            let halfW = rect.Width / 2f
-            let halfH = rect.Height / 2f
-            Vector2(midX - dx * halfW, midY - dy * halfH), Vector2(midX + dx * halfW, midY + dy * halfH)
+        let start, finish =
+            match gradient.Direction with
+            | GradientDirection.ToTop -> Vector2(midX, rect.Y), Vector2(midX, rect.Bottom)
+            | GradientDirection.ToBottom -> Vector2(midX, rect.Bottom), Vector2(midX, rect.Y)
+            | GradientDirection.ToLeft -> Vector2(rect.X, midY), Vector2(rect.Right, midY)
+            | GradientDirection.ToRight -> Vector2(rect.Right, midY), Vector2(rect.X, midY)
+            | GradientDirection.ToTopLeft -> Vector2(rect.X, rect.Y), Vector2(rect.Right, rect.Bottom)
+            | GradientDirection.ToTopRight -> Vector2(rect.Right, rect.Y), Vector2(rect.X, rect.Bottom)
+            | GradientDirection.ToBottomLeft -> Vector2(rect.X, rect.Bottom), Vector2(rect.Right, rect.Y)
+            | GradientDirection.ToBottomRight -> Vector2(rect.Right, rect.Bottom), Vector2(rect.X, rect.Y)
+            | GradientDirection.Angle degrees ->
+                let radians = float degrees * Math.PI / 180.0
+                let dx = float32 (cos radians)
+                let dy = float32 (sin radians)
+                let halfW = rect.Width / 2f
+                let halfH = rect.Height / 2f
+                Vector2(midX - dx * halfW, midY - dy * halfH), Vector2(midX + dx * halfW, midY + dy * halfH)
 
-    let gradientColorAt (stops: GradientStop[]) (t: float32) =
-        if stops.Length = 0 then
-            Vector4.Zero
-        else
-            let sorted = stops |> Array.sortBy (fun stop -> stop.Offset)
-            let t = max 0f (min 1f t)
+        let stops = gradient.Stops |> Array.sortBy (fun stop -> stop.Offset)
 
-            if t <= sorted[0].Offset then
-                colorToVector sorted[0].Color
-            elif t >= sorted[sorted.Length - 1].Offset then
-                colorToVector sorted[sorted.Length - 1].Color
+        let colorAt (point: Vector2) =
+            let direction = finish - start
+            let lengthSquared = direction.LengthSquared()
+
+            let t =
+                if lengthSquared <= 1e-8f then
+                    0f
+                else
+                    max 0f (min 1f (Vector2.Dot(point - start, direction) / lengthSquared))
+
+            if stops.Length = 0 then
+                Vector4.Zero
+            elif t <= stops[0].Offset then
+                colorToVector stops[0].Color
+            elif t >= stops[stops.Length - 1].Offset then
+                colorToVector stops[stops.Length - 1].Color
             else
-                let mutable result = colorToVector sorted[sorted.Length - 1].Color
-
-                let mutable segment = 0
-
-                while segment < sorted.Length - 1 && result.W < 0f do
-                    segment <- segment + 1
-
-                let mutable found = false
+                let mutable result = colorToVector stops[stops.Length - 1].Color
                 let mutable index = 0
+                let mutable found = false
 
-                while index < sorted.Length - 1 && not found do
-                    let left = sorted[index]
-                    let right = sorted[index + 1]
+                while index < stops.Length - 1 && not found do
+                    let left = stops[index]
+                    let right = stops[index + 1]
 
                     if t >= left.Offset && t <= right.Offset then
                         let span = right.Offset - left.Offset
                         let localT = if span <= 0f then 0f else (t - left.Offset) / span
-                        let a = colorToVector left.Color
-                        let b = colorToVector right.Color
-                        result <- Vector4.Lerp(a, b, localT)
+                        result <- Vector4.Lerp(colorToVector left.Color, colorToVector right.Color, localT)
                         found <- true
 
                     index <- index + 1
 
                 result
 
-    let gradientAt (start: Vector2) (finish: Vector2) (point: Vector2) =
-        let direction = finish - start
-        let lengthSquared = direction.LengthSquared()
+        let cells = 8
+        let cellWidth = rect.Width / float32 cells
+        let cellHeight = rect.Height / float32 cells
 
-        if lengthSquared <= 1e-8f then
-            0f
-        else
-            let t = Vector2.Dot(point - start, direction) / lengthSquared
-            max 0f (min 1f t)
+        for row in 0 .. cells - 1 do
+            for column in 0 .. cells - 1 do
+                let x0 = rect.X + float32 column * cellWidth
+                let y0 = rect.Y + float32 row * cellHeight
+                let color = colorAt (Vector2(x0 + cellWidth / 2f, y0 + cellHeight / 2f))
 
-    let addGradientFill (rect: Rect) (radius: float32) (gradient: LinearGradient) =
-        let start, finish = gradientPoints rect gradient
-        let scissor = currentScissor ()
-
-        if ensureBatch scissor then
-            let center = Vector2(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f)
-            let halfSize = Vector2(rect.Width / 2f, rect.Height / 2f)
-            let zero = Vector2.Zero
-
-            if gradient.Stops.Length <= 2 || rect.Width <= 1f || rect.Height <= 1f then
-                let p0, p1, p2, p3 = corners rect
-
-                let colorAt point =
-                    gradientColorAt gradient.Stops (gradientAt start finish point)
-
-                pushQuad
-                    state.Transform
-                    p0
-                    p1
-                    p2
-                    p3
-                    (p0 - center)
-                    (p1 - center)
-                    (p2 - center)
-                    (p3 - center)
-                    halfSize
-                    zero
-                    zero
-                    zero
-                    zero
-                    (colorAt p0)
-                    (colorAt p1)
-                    (colorAt p2)
-                    (colorAt p3)
-                    0f
-                    radius
+                addQuad
+                    { X = x0
+                      Y = y0
+                      Width = cellWidth
+                      Height = cellHeight }
                     0f
                     0f
-            else
-                // Multi-stop gradients are evaluated on a small grid. The SDF still
-                // clips every cell against the original rounded rectangle.
-                let cells = 8
-                let cellWidth = rect.Width / float32 cells
-                let cellHeight = rect.Height / float32 cells
+                    0f
+                    0f
+                    color
+                    7f
+                    0f
+                    0f
+                    0f
 
-                for row in 0 .. cells - 1 do
-                    for column in 0 .. cells - 1 do
-                        let x0 = rect.X + float32 column * cellWidth
-                        let y0 = rect.Y + float32 row * cellHeight
-                        let x1 = x0 + cellWidth
-                        let y1 = y0 + cellHeight
+    let appendPathTriangles (positions: (float32 * float32)[]) (color: Vector4) =
+        if positions.Length > 0 then
+            flushQuads ()
+            let first = pathVertices.Count / PathVertexFloats
 
-                        let p0 = Vector2(x0, y0)
-                        let p1 = Vector2(x1, y0)
-                        let p2 = Vector2(x1, y1)
-                        let p3 = Vector2(x0, y1)
+            for (x, y) in positions do
+                let position = Vector2.Transform(Vector2(x, y), state.Transform)
+                pathVertices.Add position.X
+                pathVertices.Add position.Y
+                pathVertices.Add color.X
+                pathVertices.Add color.Y
+                pathVertices.Add color.Z
+                pathVertices.Add color.W
 
-                        let colorAt point =
-                            gradientColorAt gradient.Stops (gradientAt start finish point)
+            batchCount <- batchCount + 1
 
-                        pushQuad
-                            state.Transform
-                            p0
-                            p1
-                            p2
-                            p3
-                            (p0 - center)
-                            (p1 - center)
-                            (p2 - center)
-                            (p3 - center)
-                            halfSize
-                            zero
-                            zero
-                            zero
-                            zero
-                            (colorAt p0)
-                            (colorAt p1)
-                            (colorAt p2)
-                            (colorAt p3)
-                            0f
-                            radius
-                            0f
-                            0f
+            currentLayerItems()
+                .Add(
+                    DrawPath
+                        { FirstVertex = first
+                          VertexCount = positions.Length
+                          Scissor = currentScissor () }
+                )
 
     let addStroke (rect: Rect) (radius: float32) (stroke: StrokeStyle) =
         if stroke.Width > 0f then
-            let color = colorToVector stroke.Color
-            addShape rect radius (color, color, color, color) 5f stroke.Width 0f
+            addQuad rect 0f 0f 0f 0f (colorToVector stroke.Color) 5f radius stroke.Width 0f
+
+    let addShape
+        (rect: Rect)
+        (radius: float32)
+        (color: Vector4)
+        (kind: float32)
+        (strokeWidth: float32)
+        (blur: float32)
+        =
+        addQuad rect 0f 0f 0f 0f color kind radius strokeWidth blur
 
     let addShadow (rect: Rect) (radius: float32) (shadow: Shadow) =
         if shadow.Color.A > 0uy then
@@ -638,75 +1149,230 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
                   Width = shadowRect.Width + padding * 2f
                   Height = shadowRect.Height + padding * 2f }
 
-            let scissor = currentScissor ()
+            addQuad
+                paddedRect
+                0f
+                0f
+                0f
+                0f
+                (colorToVector shadow.Color)
+                3f
+                (clampRadius shadowRect radius)
+                0f
+                (max 0f shadow.Blur)
 
-            if ensureBatch scissor && paddedRect.Width > 0f && paddedRect.Height > 0f then
-                let p0, p1, p2, p3 = corners paddedRect
+    let trimTransientPool () =
+        let mutable total = transientPool.Values |> Seq.sumBy (fun pool -> pool.Count)
 
-                let center =
-                    Vector2(shadowRect.X + shadowRect.Width / 2f, shadowRect.Y + shadowRect.Height / 2f)
+        for pool in transientPool.Values do
+            while total > MaxTransientTextures && pool.Count > 0 do
+                let texture = pool[pool.Count - 1]
+                pool.RemoveAt(pool.Count - 1)
+                (texture :> IDisposable).Dispose()
+                total <- total - 1
 
-                let halfSize = Vector2(shadowRect.Width / 2f, shadowRect.Height / 2f)
-                let color = colorToVector shadow.Color
-                let zero = Vector2.Zero
+    let acquireTransient () =
+        let key = struct (width, height, targetFormat)
 
-                pushQuad
-                    state.Transform
-                    p0
-                    p1
-                    p2
-                    p3
-                    (p0 - center)
-                    (p1 - center)
-                    (p2 - center)
-                    (p3 - center)
-                    halfSize
-                    zero
-                    zero
-                    zero
-                    zero
-                    color
-                    color
-                    color
-                    color
-                    3f
-                    (clampRadius shadowRect radius)
-                    0f
-                    (max 0f shadow.Blur)
+        let pool =
+            match transientPool.TryGetValue key with
+            | true, value -> Some value
+            | _ -> None
 
-    let tryAllocateAtlas (glyphWidth: int) (glyphHeight: int) =
+        match pool with
+        | Some value when value.Count > 0 ->
+            let texture = value[value.Count - 1]
+            value.RemoveAt(value.Count - 1)
+            transientAcquired <- transientAcquired + 1
+            texture
+        | _ ->
+            let texture =
+                device.CreateTexture(
+                    width,
+                    height,
+                    targetFormat,
+                    TextureUsage.RenderAttachment
+                    ||| TextureUsage.TextureBinding
+                    ||| TextureUsage.CopySrc
+                    ||| TextureUsage.CopyDst,
+                    "ui layer"
+                )
+
+            transientAcquired <- transientAcquired + 1
+            transientCreated <- transientCreated + 1
+            texture
+
+    let releaseTransient (texture: GpuTexture) =
+        transientAcquired <- max 0 (transientAcquired - 1)
+        let key = struct (texture.Width, texture.Height, texture.Format)
+
+        let pool =
+            match transientPool.TryGetValue key with
+            | true, value -> value
+            | _ ->
+                let value = ResizeArray<GpuTexture>()
+                transientPool[key] <- value
+                value
+
+        pool.Add texture
+
+    let ensureUiTarget () =
+        match uiTarget with
+        | Some texture when texture.Width = width && texture.Height = height -> texture
+        | current ->
+            current |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
+
+            let texture =
+                device.CreateTexture(
+                    width,
+                    height,
+                    targetFormat,
+                    TextureUsage.RenderAttachment
+                    ||| TextureUsage.TextureBinding
+                    ||| TextureUsage.CopySrc,
+                    "ui target"
+                )
+
+            uiTarget <- Some texture
+            texture
+
+    let mutable atlasClock = 0L
+
+    let tryAllocateAtlas (glyphWidth: int) (glyphHeight: int) : (int * int * int) option =
+        atlasClock <- atlasClock + 1L
+
         if
             glyphWidth <= 0
             || glyphHeight <= 0
-            || glyphWidth > AtlasSize
-            || glyphHeight > AtlasSize
+            || glyphWidth > AtlasPageSize
+            || glyphHeight > AtlasPageSize
         then
             None
         else
-            if atlasX + glyphWidth + 1 > AtlasSize then
-                atlasX <- 0
-                atlasY <- atlasY + atlasRowHeight + 1
-                atlasRowHeight <- 0
+            let allocateIn (page: AtlasPage) (index: int) =
+                if page.X + glyphWidth + 1 > AtlasPageSize then
+                    page.X <- 0
+                    page.Y <- page.Y + page.RowHeight + 1
+                    page.RowHeight <- 0
 
-            if atlasY + glyphHeight + 1 > AtlasSize then
-                None
-            else
-                let result = Some(atlasX, atlasY)
-                atlasX <- atlasX + glyphWidth + 1
-                atlasRowHeight <- max atlasRowHeight glyphHeight
-                result
+                if page.Y + glyphHeight + 1 <= AtlasPageSize then
+                    let result = Some(index, page.X, page.Y)
+                    page.X <- page.X + glyphWidth + 1
+                    page.RowHeight <- max page.RowHeight glyphHeight
+                    page.LastUsed <- atlasClock
+                    result
+                else
+                    None
+
+            let mutable result = None
+            let mutable index = 0
+
+            while result.IsNone && index < atlasPages.Count do
+                result <- allocateIn atlasPages[index] index
+                index <- index + 1
+
+            match result with
+            | Some _ -> result
+            | None ->
+                let page =
+                    if atlasPages.Count < MaxAtlasPages then
+                        let texture =
+                            device.CreateTexture(
+                                AtlasPageSize,
+                                AtlasPageSize,
+                                TextureFormat.R8Unorm,
+                                TextureUsage.TextureBinding ||| TextureUsage.CopyDst,
+                                "text atlas page"
+                            )
+
+                        let group = makeQuadBindGroup "text atlas page" texture.View dummyScene.View
+
+                        let page =
+                            { Texture = texture
+                              BindGroup = group
+                              X = 0
+                              Y = 0
+                              RowHeight = 0
+                              LastUsed = 0L
+                              Entries = 0 }
+
+                        atlasPages.Add page
+                        page
+                    else
+                        let mutable victimIndex = 0
+
+                        for index in 1 .. atlasPages.Count - 1 do
+                            if atlasPages[index].LastUsed < atlasPages[victimIndex].LastUsed then
+                                victimIndex <- index
+
+                        let victim = atlasPages[victimIndex]
+                        (victim.BindGroup :> IDisposable).Dispose()
+                        (victim.Texture :> IDisposable).Dispose()
+                        atlasPages.RemoveAt victimIndex
+
+                        let texture =
+                            device.CreateTexture(
+                                AtlasPageSize,
+                                AtlasPageSize,
+                                TextureFormat.R8Unorm,
+                                TextureUsage.TextureBinding ||| TextureUsage.CopyDst,
+                                "text atlas page"
+                            )
+
+                        let group = makeQuadBindGroup "text atlas page" texture.View dummyScene.View
+
+                        let page =
+                            { Texture = texture
+                              BindGroup = group
+                              X = 0
+                              Y = 0
+                              RowHeight = 0
+                              LastUsed = 0L
+                              Entries = 0 }
+
+                        let kept = ResizeArray<struct (int * int) * AtlasGlyph>()
+
+                        for pair in glyphs do
+                            if pair.Value.Page < victimIndex then
+                                kept.Add(pair.Key, pair.Value)
+                            elif pair.Value.Page > victimIndex then
+                                kept.Add(
+                                    pair.Key,
+                                    { pair.Value with
+                                        Page = pair.Value.Page - 1 }
+                                )
+
+                        glyphs.Clear()
+
+                        for (key, glyph) in kept do
+                            glyphs[key] <- glyph
+
+                        atlasPages.Add page
+                        page
+
+                let value = allocateIn page (atlasPages.Count - 1)
+                value
 
     let getGlyph (face: FontFace) (charCode: int) =
         let key = struct (face.Id, charCode)
 
         match glyphs.TryGetValue key with
-        | true, glyph -> glyph
+        | true, glyph ->
+            glyphHits <- glyphHits + 1L
+
+            if glyph.Page >= 0 then
+                atlasClock <- atlasClock + 1L
+                atlasPages[glyph.Page].LastUsed <- atlasClock
+
+            glyph
         | _ ->
+            glyphMisses <- glyphMisses + 1L
             let bitmap = face.LoadGlyph charCode
 
-            let glyph =
-                if bitmap.Width <= 0 || bitmap.Height <= 0 then
-                    { U0 = 0f
+            if bitmap.Index = 0u || bitmap.Width <= 0 || bitmap.Height <= 0 then
+                let glyph =
+                    { Page = -1
+                      U0 = 0f
                       V0 = 0f
                       U1 = 0f
                       V1 = 0f
@@ -717,15 +1383,31 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
                       Advance = bitmap.Advance
                       Index = bitmap.Index
                       Empty = true }
-                else
-                    match tryAllocateAtlas bitmap.Width bitmap.Height with
-                    | Some(x, y) ->
-                        gpu.WriteTexture(atlasTexture, x, y, bitmap.Width, bitmap.Height, bitmap.Width, bitmap.Pixels)
 
-                        { U0 = float32 x / float32 AtlasSize
-                          V0 = float32 y / float32 AtlasSize
-                          U1 = float32 (x + bitmap.Width) / float32 AtlasSize
-                          V1 = float32 (y + bitmap.Height) / float32 AtlasSize
+                glyphs[key] <- glyph
+                glyph
+            else
+                match tryAllocateAtlas bitmap.Width bitmap.Height with
+                | Some(page, x, y) ->
+                    device.WriteTexture(
+                        atlasPages[page].Texture,
+                        x,
+                        y,
+                        bitmap.Width,
+                        bitmap.Height,
+                        bitmap.Width,
+                        bitmap.Pixels
+                    )
+
+                    uploadBytes <- uploadBytes + int64 bitmap.Pixels.Length
+                    atlasPages[page].Entries <- atlasPages[page].Entries + 1
+
+                    let glyph =
+                        { Page = page
+                          U0 = float32 x / float32 AtlasPageSize
+                          V0 = float32 y / float32 AtlasPageSize
+                          U1 = float32 (x + bitmap.Width) / float32 AtlasPageSize
+                          V1 = float32 (y + bitmap.Height) / float32 AtlasPageSize
                           Width = bitmap.Width
                           Height = bitmap.Height
                           BearingX = bitmap.BearingX
@@ -733,113 +1415,562 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
                           Advance = bitmap.Advance
                           Index = bitmap.Index
                           Empty = false }
-                    | None ->
-                        if not warnedAtlas then
-                            warnedAtlas <- true
 
-                            Logger.warn
-                                LogArea.Render
-                                (obj ())
-                                "The WebGPU glyph atlas is full; new glyphs are skipped."
+                    glyphs[key] <- glyph
+                    glyph
+                | None ->
+                    if not warnedAtlas then
+                        warnedAtlas <- true
 
-                        { U0 = 0f
-                          V0 = 0f
-                          U1 = 0f
-                          V1 = 0f
-                          Width = 0
-                          Height = 0
-                          BearingX = bitmap.BearingX
-                          BearingY = bitmap.BearingY
-                          Advance = bitmap.Advance
-                          Index = bitmap.Index
-                          Empty = true }
+                        Logger.warn
+                            LogArea.Render
+                            (obj ())
+                            "The WebGPU glyph atlas budget is exhausted; new glyphs are skipped."
 
-            glyphs[key] <- glyph
-            glyph
+                    { Page = -1
+                      U0 = 0f
+                      V0 = 0f
+                      U1 = 0f
+                      V1 = 0f
+                      Width = 0
+                      Height = 0
+                      BearingX = bitmap.BearingX
+                      BearingY = bitmap.BearingY
+                      Advance = bitmap.Advance
+                      Index = bitmap.Index
+                      Empty = true }
+                    |> fun glyph ->
+                        glyphs[key] <- glyph
+                        glyph
 
-    let measurePhysical (face: FontFace) (text: string) =
+    let layoutRun (face: FontFace) (text: string) =
         let key = struct (face.Id, text)
 
-        match measureCache.TryGetValue key with
-        | true, metrics -> metrics
+        match textRuns.TryGetValue key with
+        | true, run ->
+            textRunHits <- textRunHits + 1L
+            run.LastUsed <- frameNumber
+            run
         | _ ->
-            let mutable advance = 0f
+            textRunMisses <- textRunMisses + 1L
+            let positions = ResizeArray<float32>()
+            let advances = ResizeArray<float32>()
+            let mutable pen = 0f
             let mutable previous = 0u
 
             for rune in text.EnumerateRunes() do
                 let glyph = face.LoadGlyph rune.Value
 
                 if previous <> 0u then
-                    advance <- advance + face.Kerning(previous, glyph.Index)
+                    pen <- pen + face.Kerning(previous, glyph.Index)
 
-                advance <- advance + glyph.Advance
+                positions.Add pen
+                advances.Add glyph.Advance
+                pen <- pen + glyph.Advance
                 previous <- glyph.Index
 
-            let metrics =
-                { Width = advance
+            let run =
+                { Positions = positions.ToArray()
+                  Advances = advances.ToArray()
+                  Width = pen
                   Ascent = face.Ascent
-                  Descent = face.Descent }
+                  Descent = face.Descent
+                  LastUsed = frameNumber }
 
-            measureCache[key] <- metrics
-            metrics
+            if textRuns.Count >= MaxTextRuns then
+                let mutable oldestKey = struct (0, "")
+                let mutable oldest = Int64.MaxValue
 
-    let ensureVertexBuffer (requiredBytes: int) =
-        match vertexBuffer with
-        | Some buffer when vertexBufferBytes >= requiredBytes -> buffer
+                for pair in textRuns do
+                    if pair.Value.LastUsed < oldest then
+                        oldest <- pair.Value.LastUsed
+                        oldestKey <- pair.Key
+
+                textRuns.Remove oldestKey |> ignore
+
+            textRuns[key] <- run
+            run
+
+    let ensureInstanceBuffer (requiredBytes: int) =
+        match instanceBuffer with
+        | Some buffer when instanceBufferBytes >= requiredBytes -> buffer
         | _ ->
-            vertexBuffer |> Option.iter (fun buffer -> (buffer :> IDisposable).Dispose())
-            let mutable capacity = max 1_048_576 vertexBufferBytes
+            instanceBuffer |> Option.iter (fun buffer -> (buffer :> IDisposable).Dispose())
+            let mutable capacity = max 1_048_576 instanceBufferBytes
 
             while capacity < requiredBytes do
                 capacity <- capacity * 2
 
             let buffer =
-                gpu.CreateBuffer(BufferUsage.Vertex ||| BufferUsage.CopyDst, uint64 capacity, "ui vertices")
+                device.CreateBuffer(BufferUsage.Vertex ||| BufferUsage.CopyDst, uint64 capacity, "ui instances")
 
-            vertexBuffer <- Some buffer
-            vertexBufferBytes <- capacity
+            instanceBuffer <- Some buffer
+            instanceBufferBytes <- capacity
             buffer
 
-    let ensureBindGroup (scene: nativeptr<TextureView>) =
-        let sceneAddress = NativePtr.toNativeInt scene
-        let chosen = if sceneAddress = 0n then dummyScene.View else scene
+    let ensurePathBuffer (requiredBytes: int) =
+        match pathVertexBuffer with
+        | Some buffer when pathVertexBufferBytes >= requiredBytes -> buffer
+        | _ ->
+            pathVertexBuffer
+            |> Option.iter (fun buffer -> (buffer :> IDisposable).Dispose())
 
-        if bindGroup.IsNone || boundScene <> NativePtr.toNativeInt chosen then
-            bindGroup |> Option.iter (fun group -> (group :> IDisposable).Dispose())
+            let mutable capacity = max 262_144 pathVertexBufferBytes
 
-            let mutable uniformEntry = BindGroupEntry()
-            uniformEntry.Binding <- 0u
-            uniformEntry.Buffer <- uniformBuffer.Handle
-            uniformEntry.Offset <- 0UL
-            uniformEntry.Size <- UniformBytes
+            while capacity < requiredBytes do
+                capacity <- capacity * 2
 
-            let mutable atlasEntry = BindGroupEntry()
-            atlasEntry.Binding <- 1u
-            atlasEntry.TextureView <- atlasTexture.View
+            let buffer =
+                device.CreateBuffer(BufferUsage.Vertex ||| BufferUsage.CopyDst, uint64 capacity, "ui path vertices")
 
-            let mutable samplerEntry = BindGroupEntry()
-            samplerEntry.Binding <- 2u
-            samplerEntry.Sampler <- sampler.Handle
+            pathVertexBuffer <- Some buffer
+            pathVertexBufferBytes <- capacity
+            buffer
 
-            let mutable sceneEntry = BindGroupEntry()
-            sceneEntry.Binding <- 3u
-            sceneEntry.TextureView <- chosen
+    let evictOldestImage () =
+        let mutable candidate: (ImageData * ImageEntry) option = None
 
-            bindGroup <-
-                Some(
-                    gpu.CreateBindGroup("ui", bindGroupLayout, [| uniformEntry; atlasEntry; samplerEntry; sceneEntry |])
+        for pair in imageEntries do
+            if pair.Value.LastUsed < frameNumber then
+                match candidate with
+                | None -> candidate <- Some(pair.Key, pair.Value)
+                | Some(_, current) when pair.Value.LastUsed < current.LastUsed ->
+                    candidate <- Some(pair.Key, pair.Value)
+                | _ -> ()
+
+        match candidate with
+        | Some(key, entry) ->
+            imageEntries.Remove key |> ignore
+            gpuImageBytes <- gpuImageBytes - entry.Bytes
+            imageEvictions <- imageEvictions + 1L
+            (entry.BindGroup :> IDisposable).Dispose()
+            (entry.Texture :> IDisposable).Dispose()
+            true
+        | None -> false
+
+    let trimImageCache () =
+        while gpuImageBytes > gpuImageBudget && evictOldestImage () do
+            ()
+
+    let tryImageEntry (image: ImageData) =
+        if
+            image.Width <= 0
+            || image.Height <= 0
+            || isNull image.Pixels
+            || int64 image.Pixels.Length <> int64 image.Width * int64 image.Height * 4L
+        then
+            None
+        else
+            match imageEntries.TryGetValue image with
+            | true, entry ->
+                imageHits <- imageHits + 1L
+                entry.LastUsed <- frameNumber
+                Some entry
+            | _ ->
+                imageMisses <- imageMisses + 1L
+                let bytes = int64 image.Width * int64 image.Height * 4L
+
+                while gpuImageBytes + bytes > gpuImageBudget && evictOldestImage () do
+                    ()
+
+                let texture =
+                    device.CreateTexture(
+                        image.Width,
+                        image.Height,
+                        TextureFormat.Rgba8Unorm,
+                        TextureUsage.TextureBinding ||| TextureUsage.CopyDst,
+                        "ui image"
+                    )
+
+                try
+                    device.WriteTexture(texture, 0, 0, image.Width, image.Height, image.Width * 4, image.Pixels)
+                    uploadBytes <- uploadBytes + bytes
+                    let group = makeQuadBindGroup "ui image" texture.View dummyScene.View
+
+                    let entry =
+                        { Texture = texture
+                          BindGroup = group
+                          Bytes = bytes
+                          LastUsed = frameNumber }
+
+                    imageEntries[image] <- entry
+                    gpuImageBytes <- gpuImageBytes + bytes
+                    Some entry
+                with _ ->
+                    (texture :> IDisposable).Dispose()
+                    reraise ()
+
+    let drawQuadsInPass (pass: nativeptr<RenderPassEncoder>) (buffer: GpuBuffer) (batches: QuadBatch list) =
+        setPipeline pass quadPipeline
+        device.Api.RenderPassEncoderSetVertexBuffer(pass, 0u, buffer.Handle, 0UL, uint64 instanceBufferBytes)
+
+        for batch in batches do
+            let scissor = batch.Scissor
+
+            if scissor.Width > 0 && scissor.Height > 0 then
+                let groupAddress = NativePtr.toNativeInt batch.Group.Handle
+
+                if groupAddress <> lastBindGroup then
+                    device.Api.RenderPassEncoderSetBindGroup(
+                        pass,
+                        0u,
+                        batch.Group.Handle,
+                        0un,
+                        NativePtr.nullPtr<uint32>
+                    )
+
+                    lastBindGroup <- groupAddress
+                    bindGroupSwitches <- bindGroupSwitches + 1
+
+                device.Api.RenderPassEncoderSetScissorRect(
+                    pass,
+                    uint32 scissor.MinX,
+                    uint32 scissor.MinY,
+                    uint32 scissor.Width,
+                    uint32 scissor.Height
                 )
 
-            boundScene <- NativePtr.toNativeInt chosen
+                device.Api.RenderPassEncoderDraw(pass, 6u, uint32 batch.InstanceCount, 0u, uint32 batch.FirstInstance)
+                drawCalls <- drawCalls + 1
+                instanceCount <- instanceCount + batch.InstanceCount
+
+    let drawPathsInPass (pass: nativeptr<RenderPassEncoder>) (buffer: GpuBuffer) (batches: PathBatch list) =
+        setPipeline pass pathPipeline
+        device.Api.RenderPassEncoderSetBindGroup(pass, 0u, pathBindGroup.Handle, 0un, NativePtr.nullPtr<uint32>)
+        lastBindGroup <- NativePtr.toNativeInt pathBindGroup.Handle
+        bindGroupSwitches <- bindGroupSwitches + 1
+        device.Api.RenderPassEncoderSetVertexBuffer(pass, 0u, buffer.Handle, 0UL, uint64 pathVertexBufferBytes)
+
+        for batch in batches do
+            let scissor = batch.Scissor
+
+            if scissor.Width > 0 && scissor.Height > 0 then
+                device.Api.RenderPassEncoderSetScissorRect(
+                    pass,
+                    uint32 scissor.MinX,
+                    uint32 scissor.MinY,
+                    uint32 scissor.Width,
+                    uint32 scissor.Height
+                )
+
+                device.Api.RenderPassEncoderDraw(pass, uint32 batch.VertexCount, 1u, uint32 batch.FirstVertex, 0u)
+                drawCalls <- drawCalls + 1
+                pathVertexCount <- pathVertexCount + batch.VertexCount
+
+    let beginPass (view: nativeptr<TextureView>) (clear: bool) (clearColor: Vector4) =
+        let mutable attachment = RenderPassColorAttachment()
+        attachment.View <- view
+        attachment.LoadOp <- (if clear then LoadOp.Clear else LoadOp.Load)
+        attachment.StoreOp <- StoreOp.Store
+
+        let mutable color = Silk.NET.WebGPU.Color()
+        color.R <- float clearColor.X
+        color.G <- float clearColor.Y
+        color.B <- float clearColor.Z
+        color.A <- float clearColor.W
+        attachment.ClearValue <- color
+
+        let mutable descriptor = RenderPassDescriptor()
+        descriptor.ColorAttachmentCount <- 1un
+        descriptor.ColorAttachments <- &&attachment
+
+        let pass = device.Api.CommandEncoderBeginRenderPass(frameEncoder, &descriptor)
+        Native.checkPointer "render pass" pass
+        passCount <- passCount + 1
+        lastPipeline <- 0n
+        lastBindGroup <- 0n
+        pass
+
+    let endPass (pass: nativeptr<RenderPassEncoder>) =
+        device.Api.RenderPassEncoderEnd pass
+        device.Api.RenderPassEncoderRelease pass
+
+    let compositeTexture
+        (source: GpuTexture)
+        (targetView: nativeptr<TextureView>)
+        (clear: bool)
+        (clearColor: Vector4)
+        (clip: Rect option)
+        (opacity: float32)
+        (mode: BlendMode)
+        (replace: bool)
+        =
+        let data = [| opacity; 0f; 0f; 0f; 0f; 0f; 0f; 0f |]
+        let buffer = makePassBuffer data
+        let group = makeCompositeGroup "ui composite" buffer source.View
+
+        try
+            let pass = beginPass targetView clear clearColor
+            let scissor = scissorFor clip
+
+            try
+                let pipeline = getCompositePipeline mode replace
+                setPipeline pass pipeline
+                device.Api.RenderPassEncoderSetBindGroup(pass, 0u, group.Handle, 0un, NativePtr.nullPtr<uint32>)
+
+                device.Api.RenderPassEncoderSetScissorRect(
+                    pass,
+                    uint32 scissor.MinX,
+                    uint32 scissor.MinY,
+                    uint32 (max 1 scissor.Width),
+                    uint32 (max 1 scissor.Height)
+                )
+
+                device.Api.RenderPassEncoderDraw(pass, 3u, 1u, 0u, 0u)
+                drawCalls <- drawCalls + 1
+            finally
+                endPass pass
+        finally
+            (group :> IDisposable).Dispose()
+
+    let recordBlur (source: GpuTexture) (destination: GpuTexture) (directionX: float32) (directionY: float32) =
+        let data =
+            [| 1f / float32 source.Width
+               1f / float32 source.Height
+               directionX
+               directionY
+               0f
+               0f
+               0f
+               0f |]
+
+        let buffer = makePassBuffer data
+        let group = makeBlurGroup buffer source.View
+
+        try
+            let pass = beginPass destination.View true Vector4.Zero
+
+            try
+                setPipeline pass blurPipeline
+                device.Api.RenderPassEncoderSetBindGroup(pass, 0u, group.Handle, 0un, NativePtr.nullPtr<uint32>)
+                device.Api.RenderPassEncoderSetScissorRect(pass, 0u, 0u, uint32 width, uint32 height)
+                device.Api.RenderPassEncoderDraw(pass, 3u, 1u, 0u, 0u)
+                drawCalls <- drawCalls + 1
+            finally
+                endPass pass
+        finally
+            (group :> IDisposable).Dispose()
+
+    let blurTexture (source: GpuTexture) (radius: float32) : GpuTexture =
+        if radius <= 0f then
+            source
+        else
+            let horizontal = acquireTransient ()
+            let vertical = acquireTransient ()
+            recordBlur source horizontal 1f 0f
+            recordBlur horizontal vertical 0f 1f
+            releaseTransient horizontal
+            vertical
+
+    let copyTexture (source: GpuTexture) (destination: GpuTexture) =
+        let mutable sourceImage = ImageCopyTexture()
+        sourceImage.Texture <- source.Handle
+        sourceImage.MipLevel <- 0u
+        sourceImage.Origin <- Origin3D()
+        sourceImage.Aspect <- TextureAspect.All
+
+        let mutable destinationImage = ImageCopyTexture()
+        destinationImage.Texture <- destination.Handle
+        destinationImage.MipLevel <- 0u
+        destinationImage.Origin <- Origin3D()
+        destinationImage.Aspect <- TextureAspect.All
+
+        let mutable extent = Extent3D()
+        extent.Width <- uint32 width
+        extent.Height <- uint32 height
+        extent.DepthOrArrayLayers <- 1u
+
+        device.Api.CommandEncoderCopyTextureToTexture(frameEncoder, &sourceImage, &destinationImage, &extent)
+
+    let rec renderLayer (layerId: int) (target: GpuTexture option) : GpuTexture =
+        let layer = layers[layerId]
+
+        let target =
+            match target with
+            | Some value -> value
+            | None -> acquireTransient ()
+
+        let mutable pass = None
+        let mutable clear = true
+
+        let clearColor =
+            if layer.Options.IsNone then
+                Vector4(0f, 0f, 0f, 1f)
+            else
+                Vector4.Zero
+
+        let quadBatches = ResizeArray<QuadBatch>()
+        let pathBatches = ResizeArray<PathBatch>()
+
+        let ensurePass () =
+            match pass with
+            | Some value -> value
+            | None ->
+                let value = beginPass target.View clear clearColor
+                pass <- Some value
+                clear <- false
+                value
+
+        let flushBatches () =
+            if quadBatches.Count > 0 || pathBatches.Count > 0 then
+                let currentPass = ensurePass ()
+
+                if quadBatches.Count > 0 then
+                    match instanceBuffer with
+                    | Some buffer -> drawQuadsInPass currentPass buffer (List.ofSeq quadBatches)
+                    | None -> ()
+
+                if pathBatches.Count > 0 then
+                    match pathVertexBuffer with
+                    | Some buffer -> drawPathsInPass currentPass buffer (List.ofSeq pathBatches)
+                    | None -> ()
+
+                quadBatches.Clear()
+                pathBatches.Clear()
+
+        let finishPass () =
+            flushBatches ()
+
+            match pass with
+            | Some value ->
+                endPass value
+                pass <- None
+            | None -> ()
+
+        for item in layer.Items do
+            match item with
+            | DrawQuads batch ->
+                quadBatches.Add batch
+
+                if quadBatches.Count >= 64 then
+                    flushBatches ()
+            | DrawPath batch ->
+                pathBatches.Add batch
+
+                if pathBatches.Count >= 64 then
+                    flushBatches ()
+            | ChildLayer childId ->
+                flushBatches ()
+                finishPass ()
+                let options = layers[childId].Options |> Option.defaultValue LayerOptions.Default
+                let child = renderLayer childId None
+
+                let mutable compositeSource = child
+                let mutable blurred: GpuTexture option = None
+
+                if options.BlurRadius > 0f then
+                    let value = blurTexture child options.BlurRadius
+                    compositeSource <- value
+
+                    blurred <-
+                        if obj.ReferenceEquals(value, child) then
+                            None
+                        else
+                            Some value
+
+                if options.BackdropBlur > 0f then
+                    let backdrop = acquireTransient ()
+                    let blurredBackdrop = acquireTransient ()
+                    copyTexture target backdrop
+                    recordBlur backdrop blurredBackdrop 1f 0f
+                    recordBlur blurredBackdrop backdrop 0f 1f
+
+                    compositeTexture backdrop target.View false Vector4.Zero options.Clip 1f options.BlendMode true
+
+                    releaseTransient backdrop
+                    releaseTransient blurredBackdrop
+
+                compositeTexture
+                    compositeSource
+                    target.View
+                    false
+                    Vector4.Zero
+                    options.Clip
+                    (max 0f (min 1f options.Opacity))
+                    options.BlendMode
+                    false
+
+                blurred |> Option.iter releaseTransient
+
+                if not (obj.ReferenceEquals(child, target)) then
+                    releaseTransient child
+
+        finishPass ()
+        target
+
+    member _.TargetFormat = targetFormat
+    member val PresentMode: string option = None with get, set
+
+    member this.Stats: RenderStats =
+        let images = imageEntries.Values |> Seq.sumBy (fun entry -> entry.Bytes)
+
+        { RenderStats.Empty with
+            FrameNumber = frameNumber
+            CpuFrameMilliseconds =
+                if frameStart = 0L then
+                    0.0
+                else
+                    float (Stopwatch.GetTimestamp() - frameStart) * 1000.0
+                    / float Stopwatch.Frequency
+            SurfaceWidth = width
+            SurfaceHeight = height
+            Scale = scale
+            TargetFormat = string targetFormat
+            PresentMode = this.PresentMode
+            DrawCalls = drawCalls
+            Instances = instanceCount
+            Vertices = instanceCount * 6 + pathVertexCount
+            Batches = batchCount
+            PipelineSwitches = pipelineSwitches
+            BindGroupSwitches = bindGroupSwitches
+            UploadBytes = uploadBytes
+            TransientTextures = transientAcquired + transientPool.Values.Count
+            Passes = passCount
+            GlyphAtlasPages = atlasPages.Count
+            GlyphEntries = glyphs.Count
+            GlyphCacheHits = glyphHits
+            GlyphCacheMisses = glyphMisses
+            TextRunCacheHits = textRunHits
+            TextRunCacheMisses = textRunMisses
+            MissingGlyphs = missingGlyphs
+            ImageCacheEntries = imageEntries.Count
+            ImageCacheBytes = images
+            ImageCacheHits = imageHits
+            ImageCacheMisses = imageMisses
+            ImageCacheEvictions = imageEvictions
+            ResourceCount = device.ResourceCount
+            EstimatedGpuBytes = device.EstimatedGpuBytes }
 
     member _.BeginFrame(scaleFactor: float32, pixelWidth: int, pixelHeight: int, scene: nativeptr<TextureView>) =
         width <- max 1 pixelWidth
         height <- max 1 pixelHeight
         scale <- if scaleFactor > 0f then scaleFactor else 1f
         sceneView <- scene
-        vertices.Clear()
-        batches.Clear()
-        batchStart <- 0
+        frameNumber <- frameNumber + 1L
+        frameStart <- Stopwatch.GetTimestamp()
+        instances.Clear()
+        pathVertices.Clear()
+        layers.Clear()
+        states.Clear()
+        atlasPages |> Seq.iter (fun page -> page.LastUsed <- frameNumber)
+        activeQuad <- None
+        currentLayer <- 0
+        instanceCount <- 0
+        pathVertexCount <- 0
+        drawCalls <- 0
+        batchCount <- 0
+        pipelineSwitches <- 0
+        bindGroupSwitches <- 0
+        uploadBytes <- 0L
+        passCount <- 0
+        transientCreated <- 0
+
+        layers.Add(
+            { Items = ResizeArray<LayerItem>()
+              Options = None
+              Parent = None
+              Clip = None }
+        )
 
         baseState <-
             { Transform = Matrix3x2.Identity
@@ -851,7 +1982,6 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
                       Height = float32 height / scale } }
 
         state <- baseState
-        states.Clear()
         states.Add baseState
 
         fullScissor <-
@@ -860,124 +1990,105 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
               MaxX = width
               MaxY = height }
 
-        batchScissor <- fullScissor
+        sceneGroup |> Option.iter (fun group -> (group :> IDisposable).Dispose())
 
-    /// Records the UI render pass. Scene rendering must already have been recorded
-    /// into the same encoder and the same frame.
+        sceneGroup <-
+            if NativePtr.toNativeInt scene = 0n then
+                None
+            else
+                Some(makeQuadBindGroup "ui scene" dummyAtlas.View scene)
+
+        boundSceneAddress <- NativePtr.toNativeInt scene
+
+        for buffer in deferredBuffers do
+            (buffer :> IDisposable).Dispose()
+
+        deferredBuffers.Clear()
+        trimTransientPool ()
+        trimImageCache ()
+
+    /// Records the UI display list into the target view. Scene rendering must already
+    /// have been recorded into the same encoder and frame.
     member _.Finish(encoder: nativeptr<CommandEncoder>, targetView: nativeptr<TextureView>) =
-        flushBatch ()
+        flushQuads ()
+        frameEncoder <- encoder
 
-        let vertexCount = vertices.Count / VertexFloats
+        if instances.Count > 0 then
+            let requiredBytes = instances.Count * sizeof<float32>
+            let buffer = ensureInstanceBuffer requiredBytes
+            let data = instances.ToArray()
+            device.WriteBuffer(buffer, data)
+            uploadBytes <- uploadBytes + int64 requiredBytes
 
-        if vertexCount > 0 then
-            let requiredBytes = vertices.Count * sizeof<float32>
-            let buffer = ensureVertexBuffer requiredBytes
-            let mutable data = vertices.ToArray()
-            gpu.WriteBuffer(buffer, data, 0UL)
-            uniformData[0] <- float32 width
-            uniformData[1] <- float32 height
-            uniformData[2] <- scale
-            uniformData[3] <- (if targetIsSrgb then 1f else 0f)
-            gpu.WriteBuffer(uniformBuffer, uniformData)
-            ensureBindGroup sceneView
+        if pathVertices.Count > 0 then
+            let requiredBytes = pathVertices.Count * sizeof<float32>
+            let buffer = ensurePathBuffer requiredBytes
+            let data = pathVertices.ToArray()
+            device.WriteBuffer(buffer, data)
+            uploadBytes <- uploadBytes + int64 requiredBytes
 
-        let mutable attachment = RenderPassColorAttachment()
-        attachment.View <- targetView
-        attachment.LoadOp <- LoadOp.Clear
-        attachment.StoreOp <- StoreOp.Store
+        uniformData[0] <- float32 width
+        uniformData[1] <- float32 height
+        uniformData[2] <- scale
+        uniformData[3] <- (if targetIsSrgb then 1f else 0f)
+        device.WriteBuffer(globalsBuffer, uniformData)
 
-        let mutable clear = Silk.NET.WebGPU.Color()
-        clear.R <- 0.0
-        clear.G <- 0.0
-        clear.B <- 0.0
-        clear.A <- 1.0
+        let target = ensureUiTarget ()
+        let baseLayer = renderLayer 0 (Some target)
 
-        attachment.ClearValue <- clear
+        // The base layer is rendered into the UI target; the final composite writes
+        // the completed target to the surface.
+        compositeTexture baseLayer targetView true (Vector4(0f, 0f, 0f, 1f)) None 1f Normal false
 
-        let mutable descriptor = RenderPassDescriptor()
-        descriptor.ColorAttachmentCount <- 1un
-        descriptor.ColorAttachments <- &&attachment
+        // Release transients acquired by this frame but keep the pool bounded.
+        trimTransientPool ()
 
-        let pass = gpu.Api.CommandEncoderBeginRenderPass(encoder, &descriptor)
-        Native.checkPointer "UI render pass" pass
-
-        try
-            gpu.Api.RenderPassEncoderSetPipeline(pass, pipeline.Handle)
-
-            bindGroup
-            |> Option.iter (fun group ->
-                gpu.Api.RenderPassEncoderSetBindGroup(pass, 0u, group.Handle, 0un, NativePtr.nullPtr<uint32>))
-
-            match vertexBuffer with
-            | Some buffer ->
-                gpu.Api.RenderPassEncoderSetVertexBuffer(pass, 0u, buffer.Handle, 0UL, uint64 vertexBufferBytes)
-            | None -> ()
-
-            for batch in batches do
-                let scissor = batch.Scissor
-
-                if scissor.Width > 0 && scissor.Height > 0 then
-                    gpu.Api.RenderPassEncoderSetScissorRect(
-                        pass,
-                        uint32 scissor.MinX,
-                        uint32 scissor.MinY,
-                        uint32 scissor.Width,
-                        uint32 scissor.Height
-                    )
-
-                    gpu.Api.RenderPassEncoderDraw(pass, uint32 batch.VertexCount, 1u, uint32 batch.FirstVertex, 0u)
-
-            gpu.Api.RenderPassEncoderEnd pass
-        finally
-            gpu.Api.RenderPassEncoderRelease pass
+    interface IRenderStatsSource with
+        member this.Stats = this.Stats
 
     interface ICanvas with
         member this.Clear(color) =
-            let scissor = fullScissor
+            let logicalWidth = float32 width / scale
+            let logicalHeight = float32 height / scale
+            let group = sceneGroup |> Option.defaultValue defaultQuadGroup
 
-            if ensureBatch scissor then
-                let logicalWidth = float32 width / scale
-                let logicalHeight = float32 height / scale
-
-                let p0 = Vector2(0f, 0f)
-                let p1 = Vector2(logicalWidth, 0f)
-                let p2 = Vector2(logicalWidth, logicalHeight)
-                let p3 = Vector2(0f, logicalHeight)
-                let zero = Vector2.Zero
-
-                if NativePtr.toNativeInt sceneView <> 0n then
-                    pushQuad
-                        Matrix3x2.Identity
-                        p0
-                        p1
-                        p2
-                        p3
-                        zero
-                        zero
-                        zero
-                        zero
-                        zero
-                        (Vector2(0f, 0f))
-                        (Vector2(1f, 0f))
-                        (Vector2(1f, 1f))
-                        (Vector2(0f, 1f))
-                        Vector4.One
-                        Vector4.One
-                        Vector4.One
-                        Vector4.One
-                        4f
-                        0f
-                        0f
-                        0f
-                else
-                    pushSolidQuad Matrix3x2.Identity p0 p1 p2 p3 (colorToVector color)
+            if NativePtr.toNativeInt sceneView <> 0n then
+                addInstance
+                    Matrix3x2.Identity
+                    { X = 0f
+                      Y = 0f
+                      Width = logicalWidth
+                      Height = logicalHeight }
+                    0f
+                    0f
+                    1f
+                    1f
+                    Vector4.One
+                    4f
+                    0f
+                    0f
+                    0f
+                    group
+            else
+                addQuad
+                    { X = 0f
+                      Y = 0f
+                      Width = logicalWidth
+                      Height = logicalHeight }
+                    0f
+                    0f
+                    0f
+                    0f
+                    (colorToVector color)
+                    7f
+                    0f
+                    0f
+                    0f
 
         member _.DrawRect(rect, fill, stroke) =
             if rect.Width > 0f && rect.Height > 0f then
                 fill
-                |> Option.iter (fun style ->
-                    let color = colorToVector style.Color
-                    addShape rect 0f (color, color, color, color) 0f 0f 0f)
+                |> Option.iter (fun style -> addShape rect 0f (colorToVector style.Color) 0f 0f 0f)
 
                 stroke |> Option.iter (fun style -> addStroke rect 0f style)
 
@@ -986,9 +2097,7 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
                 let radius = clampRadius rect radius
 
                 fill
-                |> Option.iter (fun style ->
-                    let color = colorToVector style.Color
-                    addShape rect radius (color, color, color, color) 0f 0f 0f)
+                |> Option.iter (fun style -> addShape rect radius (colorToVector style.Color) 0f 0f 0f)
 
                 stroke |> Option.iter (fun style -> addStroke rect radius style)
 
@@ -1003,90 +2112,189 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
                     let nx = -dy / length * half
                     let ny = dx / length * half
 
-                    let p0 = Vector2(start.X + nx, start.Y + ny)
-                    let p1 = Vector2(finish.X + nx, finish.Y + ny)
-                    let p2 = Vector2(finish.X - nx, finish.Y - ny)
-                    let p3 = Vector2(start.X - nx, start.Y - ny)
+                    let p0 = (start.X + nx, start.Y + ny)
+                    let p1 = (finish.X + nx, finish.Y + ny)
+                    let p2 = (finish.X - nx, finish.Y - ny)
+                    let p3 = (start.X - nx, start.Y - ny)
 
-                    let scissor = currentScissor ()
-
-                    if ensureBatch scissor then
-                        pushSolidQuad state.Transform p0 p1 p2 p3 (colorToVector stroke.Color)
+                    appendPathTriangles [| p0; p1; p2; p0; p2; p3 |] (colorToVector stroke.Color)
 
         member _.DrawText(text, position, style) =
             if not (String.IsNullOrEmpty text) then
                 let face = fonts.GetFace(style, scale)
                 let color = colorToVector style.Color
-                let mutable pen = position.X * scale
-                let baseline = position.Y * scale
-                let mutable previous = 0u
+                let run = layoutRun face text
+
+                let pixelAligned =
+                    state.Transform.M11 = 1f
+                    && state.Transform.M12 = 0f
+                    && state.Transform.M21 = 0f
+                    && state.Transform.M22 = 1f
+
+                let textTransform, origin =
+                    if pixelAligned then
+                        Matrix3x2.Identity, Vector2.Transform(Vector2(position.X, position.Y), state.Transform)
+                    else
+                        state.Transform, Vector2(position.X, position.Y)
+
+                let alignPixel value =
+                    if pixelAligned then
+                        MathF.Round(value, MidpointRounding.AwayFromZero)
+                    else
+                        value
+
+                let alignedOrigin =
+                    if pixelAligned then
+                        Vector2(alignPixel (origin.X * scale) / scale, alignPixel (origin.Y * scale) / scale)
+                    else
+                        origin
+
+                let baseline = alignPixel (alignedOrigin.Y * scale)
+                let mutable index = 0
 
                 for rune in text.EnumerateRunes() do
                     let glyph = getGlyph face rune.Value
+                    let pen = alignedOrigin.X * scale + run.Positions[index]
 
-                    if previous <> 0u then
-                        pen <- pen + face.Kerning(previous, glyph.Index)
+                    if glyph.Empty && rune.Value <> 32 then
+                        missingGlyphs <- missingGlyphs + 1L
 
                     if not glyph.Empty then
-                        let x0 = (pen + float32 glyph.BearingX) / scale
+                        let x0 = alignPixel (pen + float32 glyph.BearingX) / scale
                         let y0 = (baseline - float32 glyph.BearingY) / scale
                         let x1 = x0 + float32 glyph.Width / scale
                         let y1 = y0 + float32 glyph.Height / scale
+                        let group = atlasPages[glyph.Page].BindGroup
 
-                        let scissor = currentScissor ()
+                        addInstance
+                            textTransform
+                            { X = x0
+                              Y = y0
+                              Width = x1 - x0
+                              Height = y1 - y0 }
+                            glyph.U0
+                            glyph.V0
+                            glyph.U1
+                            glyph.V1
+                            color
+                            2f
+                            0f
+                            0f
+                            0f
+                            group
+                    elif policy = ToFu && rune.Value <> 32 then
+                        let width = max 2f (glyph.Advance / scale * 0.6f)
+                        let height = max 2f (face.Ascent / scale * 0.7f)
 
-                        if ensureBatch scissor then
-                            let zero = Vector2.Zero
+                        addInstance
+                            textTransform
+                            { X = pen / scale
+                              Y = (baseline - height * scale) / scale
+                              Width = width
+                              Height = height }
+                            0f
+                            0f
+                            0f
+                            0f
+                            color
+                            5f
+                            0f
+                            1.5f
+                            0f
+                            defaultQuadGroup
 
-                            pushQuad
-                                state.Transform
-                                (Vector2(x0, y0))
-                                (Vector2(x1, y0))
-                                (Vector2(x1, y1))
-                                (Vector2(x0, y1))
-                                zero
-                                zero
-                                zero
-                                zero
-                                zero
-                                (Vector2(glyph.U0, glyph.V0))
-                                (Vector2(glyph.U1, glyph.V0))
-                                (Vector2(glyph.U1, glyph.V1))
-                                (Vector2(glyph.U0, glyph.V1))
-                                color
-                                color
-                                color
-                                color
-                                2f
-                                0f
-                                0f
-                                0f
-
-                    pen <- pen + glyph.Advance
-                    previous <- glyph.Index
+                    index <- index + 1
 
         member _.MeasureText(text, style) =
             let face = fonts.GetFace(style, scale)
-            let metrics = measurePhysical face (if isNull text then "" else text)
+            let run = layoutRun face (if isNull text then "" else text)
 
-            { Width = metrics.Width / scale
-              Height = (metrics.Ascent + metrics.Descent) / scale
-              Baseline = metrics.Ascent / scale }
+            { Width = run.Width / scale
+              Height = (run.Ascent + run.Descent) / scale
+              Baseline = run.Ascent / scale }
 
-        member _.DrawImage(ImageHandle _, destRect) =
-            if not warnedImage then
-                warnedImage <- true
+        member this.DrawImage(ImageHandle image, destRect) =
+            (this :> ICanvas).DrawImage(ImageHandle image, destRect, ImageOptions.Default)
 
-                Logger.warn
-                    LogArea.Render
-                    (obj ())
-                    "WebGPU DrawImage is not implemented yet; image elements are skipped in this build."
-
+        member _.DrawImage(ImageHandle image, destRect, options) =
             if destRect.Width > 0f && destRect.Height > 0f then
-                // Reserve the space visually with a neutral placeholder until the
-                // texture binding path lands. Interactive UI rarely depends on it.
-                let color = Vector4(0f, 0f, 0f, 0f)
-                addShape destRect 0f (color, color, color, color) 0f 0f 0f
+                match tryImageEntry image with
+                | Some entry ->
+                    let source =
+                        options.Source
+                        |> Option.defaultValue
+                            { X = 0f
+                              Y = 0f
+                              Width = float32 image.Width
+                              Height = float32 image.Height }
+
+                    let source =
+                        { X = max 0f (min source.X (float32 image.Width - 1f))
+                          Y = max 0f (min source.Y (float32 image.Height - 1f))
+                          Width = max 1f (min source.Width (float32 image.Width - max 0f source.X))
+                          Height = max 1f (min source.Height (float32 image.Height - max 0f source.Y)) }
+
+                    let mutable targetRect = destRect
+                    let mutable sourceRect = source
+
+                    if options.Fit = Contain || options.Fit = Cover || options.Fit = ScaleDown then
+                        let sourceAspect = source.Width / source.Height
+                        let targetAspect = destRect.Width / destRect.Height
+
+                        if options.Fit = Contain || options.Fit = ScaleDown then
+                            if sourceAspect > targetAspect then
+                                let height = destRect.Width / sourceAspect
+
+                                targetRect <-
+                                    { destRect with
+                                        Y = destRect.Y + (destRect.Height - height) / 2f
+                                        Height = height }
+                            else
+                                let width = destRect.Height * sourceAspect
+
+                                targetRect <-
+                                    { destRect with
+                                        X = destRect.X + (destRect.Width - width) / 2f
+                                        Width = width }
+                        elif sourceAspect > targetAspect then
+                            let height = source.Width / targetAspect
+
+                            sourceRect <-
+                                { source with
+                                    Y = source.Y + (source.Height - height) / 2f
+                                    Height = height }
+                        else
+                            let width = source.Height * targetAspect
+
+                            sourceRect <-
+                                { source with
+                                    X = source.X + (source.Width - width) / 2f
+                                    Width = width }
+
+                    let tint = colorToVector options.Tint
+                    let opacity = max 0f (min 1f options.Opacity)
+
+                    addInstance
+                        state.Transform
+                        targetRect
+                        (sourceRect.X / float32 image.Width)
+                        (sourceRect.Y / float32 image.Height)
+                        ((sourceRect.X + sourceRect.Width) / float32 image.Width)
+                        ((sourceRect.Y + sourceRect.Height) / float32 image.Height)
+                        (Vector4(tint.X, tint.Y, tint.Z, tint.W * opacity))
+                        6f
+                        (max 0f options.CornerRadius)
+                        0f
+                        0f
+                        entry.BindGroup
+                | None ->
+                    if not warnedImage then
+                        warnedImage <- true
+
+                        Logger.warn
+                            LogArea.Render
+                            (obj ())
+                            "A WebGPU image had invalid dimensions or pixel data and was skipped."
 
         member _.PushClip(rect) =
             let transformed = transformRect state.Transform rect
@@ -1144,9 +2352,7 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
                 addShadow rect 0f shadow
 
                 fill
-                |> Option.iter (fun style ->
-                    let color = colorToVector style.Color
-                    addShape rect 0f (color, color, color, color) 0f 0f 0f)
+                |> Option.iter (fun style -> addShape rect 0f (colorToVector style.Color) 0f 0f 0f)
 
                 stroke |> Option.iter (fun style -> addStroke rect 0f style)
 
@@ -1156,119 +2362,129 @@ type WebGpuUiRenderer(gpu: GpuContext, targetFormat: TextureFormat) =
                 addShadow rect radius shadow
 
                 fill
-                |> Option.iter (fun style ->
-                    let color = colorToVector style.Color
-                    addShape rect radius (color, color, color, color) 0f 0f 0f)
+                |> Option.iter (fun style -> addShape rect radius (colorToVector style.Color) 0f 0f 0f)
 
                 stroke |> Option.iter (fun style -> addStroke rect radius style)
+
+        member _.DrawPath(path, fill, stroke) =
+            let emit (mesh: PathMesh) (color: Vector4) =
+                if not mesh.IsEmpty then
+                    flushQuads ()
+                    let first = pathVertices.Count / PathVertexFloats
+
+                    for index in mesh.Indices do
+                        let vertex = mesh.Vertices[index]
+                        let position = Vector2.Transform(Vector2(vertex.Px, vertex.Py), state.Transform)
+                        pathVertices.Add position.X
+                        pathVertices.Add position.Y
+                        pathVertices.Add color.X
+                        pathVertices.Add color.Y
+                        pathVertices.Add color.Z
+                        pathVertices.Add color.W
+
+                    batchCount <- batchCount + 1
+
+                    currentLayerItems()
+                        .Add(
+                            DrawPath
+                                { FirstVertex = first
+                                  VertexCount = mesh.Indices.Length
+                                  Scissor = currentScissor () }
+                        )
+
+            fill
+            |> Option.iter (fun style ->
+                let mesh = pathCache.GetOrAdd(path, true, 0f, scale, 0.35f)
+                emit mesh (colorToVector style.Color))
+
+            stroke
+            |> Option.iter (fun style ->
+                if style.Width > 0f then
+                    let mesh = pathCache.GetOrAdd(path, false, style.Width, scale, 0.35f)
+                    emit mesh (colorToVector style.Color))
+
+        member _.PushLayer(options) =
+            flushQuads ()
+            let parent = currentLayer
+
+            let clip =
+                match options.Clip with
+                | Some rect ->
+                    let transformed = transformRect state.Transform rect
+
+                    (match state.Clip with
+                     | Some current -> intersect current transformed
+                     | None -> Some transformed)
+                | None -> state.Clip
+
+            let layer =
+                { Items = ResizeArray<LayerItem>()
+                  Options = Some { options with Clip = clip }
+                  Parent = Some parent
+                  Clip = clip }
+
+            layers.Add layer
+            layers[parent].Items.Add(ChildLayer(layers.Count - 1))
+            currentLayer <- layers.Count - 1
+
+        member _.PopLayer() =
+            if currentLayer > 0 then
+                flushQuads ()
+                currentLayer <- layers[currentLayer].Parent |> Option.defaultValue 0
 
     interface IDisposable with
         member _.Dispose() =
             if not disposed then
                 disposed <- true
                 (fonts :> IDisposable).Dispose()
-                (atlasTexture :> IDisposable).Dispose()
+
+                for entry in imageEntries.Values do
+                    (entry.BindGroup :> IDisposable).Dispose()
+                    (entry.Texture :> IDisposable).Dispose()
+
+                imageEntries.Clear()
+                glyphs.Clear()
+                textRuns.Clear()
+
+                for page in atlasPages do
+                    (page.BindGroup :> IDisposable).Dispose()
+                    (page.Texture :> IDisposable).Dispose()
+
+                atlasPages.Clear()
+
+                for pool in transientPool.Values do
+                    for texture in pool do
+                        (texture :> IDisposable).Dispose()
+
+                transientPool.Clear()
+                uiTarget |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
+                sceneGroup |> Option.iter (fun group -> (group :> IDisposable).Dispose())
+                (defaultQuadGroup :> IDisposable).Dispose()
+                (dummyAtlas :> IDisposable).Dispose()
                 (dummyScene :> IDisposable).Dispose()
                 (sampler :> IDisposable).Dispose()
-                (uniformBuffer :> IDisposable).Dispose()
-                vertexBuffer |> Option.iter (fun buffer -> (buffer :> IDisposable).Dispose())
-                bindGroup |> Option.iter (fun group -> (group :> IDisposable).Dispose())
-                (pipeline :> IDisposable).Dispose()
-                (pipelineLayout :> IDisposable).Dispose()
-                (bindGroupLayout :> IDisposable).Dispose()
+                (globalsBuffer :> IDisposable).Dispose()
 
-and private UiShader =
-    static member source =
-        """
-struct Globals {
-    viewport: vec2<f32>,
-    scale: f32,
-    srgb: f32,
-    padding: vec4<f32>,
-};
+                for buffer in deferredBuffers do
+                    (buffer :> IDisposable).Dispose()
 
-@group(0) @binding(0) var<uniform> globals: Globals;
-@group(0) @binding(1) var atlasTexture: texture_2d<f32>;
-@group(0) @binding(2) var atlasSampler: sampler;
-@group(0) @binding(3) var sceneTexture: texture_2d<f32>;
+                deferredBuffers.Clear()
+                (pathBindGroup :> IDisposable).Dispose()
+                instanceBuffer |> Option.iter (fun buffer -> (buffer :> IDisposable).Dispose())
 
-struct VertexInput {
-    @location(0) position: vec2<f32>,
-    @location(1) local: vec2<f32>,
-    @location(2) halfSize: vec2<f32>,
-    @location(3) uv: vec2<f32>,
-    @location(4) color: vec4<f32>,
-    @location(5) params: vec4<f32>,
-};
+                pathVertexBuffer
+                |> Option.iter (fun buffer -> (buffer :> IDisposable).Dispose())
 
-struct VertexOutput {
-    @builtin(position) clip: vec4<f32>,
-    @location(0) local: vec2<f32>,
-    @location(1) halfSize: vec2<f32>,
-    @location(2) uv: vec2<f32>,
-    @location(3) color: vec4<f32>,
-    @location(4) params: vec4<f32>,
-};
+                for pipeline in compositePipelines.Values do
+                    (pipeline :> IDisposable).Dispose()
 
-@vertex
-fn vs_main(input: VertexInput) -> VertexOutput {
-    var output: VertexOutput;
-    let pixel = input.position * globals.scale;
-    let ndc = vec2<f32>(
-        pixel.x / globals.viewport.x * 2.0 - 1.0,
-        1.0 - pixel.y / globals.viewport.y * 2.0
-    );
-    output.clip = vec4<f32>(ndc, 0.0, 1.0);
-    output.local = input.local;
-    output.halfSize = input.halfSize;
-    output.uv = input.uv;
-    output.color = input.color;
-    output.params = input.params;
-    return output;
-}
-
-fn sdRoundBox(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
-    let q = abs(p) - b + vec2<f32>(r);
-    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
-}
-
-fn srgbToLinear(c: vec3<f32>) -> vec3<f32> {
-    let low = c / 12.92;
-    let high = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
-    return select(low, high, c > vec3<f32>(0.04045));
-}
-
-@fragment
-fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let kind = i32(round(input.params.x));
-    var color = input.color;
-    var coverage = 1.0;
-
-    let distance = sdRoundBox(input.local, input.halfSize, input.params.y);
-    let aa = max(fwidth(distance), 0.0001);
-
-    if (kind == 2) {
-        coverage = textureSampleLevel(atlasTexture, atlasSampler, input.uv, 0.0).r;
-    } else if (kind == 4) {
-        let sampled = textureSampleLevel(sceneTexture, atlasSampler, input.uv, 0.0);
-        color = vec4<f32>(sampled.rgb, 1.0);
-        coverage = 1.0;
-    } else if (kind == 3) {
-        let soft = max(input.params.w, aa);
-        coverage = 1.0 - smoothstep(-soft, soft, distance);
-    } else if (kind == 5) {
-        let strokeDistance = abs(distance) - input.params.z * 0.5;
-        coverage = 1.0 - smoothstep(-aa, aa, strokeDistance);
-    } else if (kind != 7) {
-        coverage = 1.0 - smoothstep(-aa, aa, distance);
-    }
-
-    color.a = color.a * coverage;
-
-    if (globals.srgb > 0.5) {
-        color = vec4<f32>(srgbToLinear(color.rgb), color.a);
-    }
-
-    return color;
-}
-"""
+                compositePipelines.Clear()
+                (blurPipeline :> IDisposable).Dispose()
+                (pathPipeline :> IDisposable).Dispose()
+                (quadPipeline :> IDisposable).Dispose()
+                (compositePipelineLayout :> IDisposable).Dispose()
+                (pathPipelineLayout :> IDisposable).Dispose()
+                (quadPipelineLayout :> IDisposable).Dispose()
+                (compositeLayout :> IDisposable).Dispose()
+                (pathLayout :> IDisposable).Dispose()
+                (quadLayout :> IDisposable).Dispose()

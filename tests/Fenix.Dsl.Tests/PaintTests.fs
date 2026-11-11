@@ -46,6 +46,10 @@ type RecordingCanvas(calls: RecordedCall list ref) =
         member _.DrawRoundedRectGradient(_rect, _radius, _gradient, _stroke) = ()
         member _.DrawRectShadow(_rect, _shadow, _fill, _stroke) = ()
         member _.DrawRoundedRectShadow(_rect, _radius, _shadow, _fill, _stroke) = ()
+        member _.DrawPath(_, _, _) = ()
+        member _.PushLayer _ = ()
+        member _.PopLayer() = ()
+        member _.DrawImage(_, _, _) = ()
 
 let private emptyNode =
     { Layout = LayoutProps.Default

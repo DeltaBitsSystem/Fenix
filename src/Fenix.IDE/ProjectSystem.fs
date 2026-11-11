@@ -140,6 +140,20 @@ module ProjectSystem =
             with ex ->
                 Error ex.Message
 
+    let metadataPath rootPath fileName =
+        try
+            if Path.GetFileName(fileName: string) <> fileName then
+                Error "Nombre de metadatos no valido."
+            else
+                let path = Path.GetFullPath(Path.Combine(rootPath, ".fenix", fileName))
+
+                if isWithin (resolveSymlinks rootPath) (resolveSymlinks path) then
+                    Ok path
+                else
+                    Error "El directorio de metadatos sale del proyecto por un enlace simbolico."
+        with ex ->
+            Error ex.Message
+
     let private writeTextAtomic (path: string) (content: string) : Result<unit, string> =
         try
             let fullPath = Path.GetFullPath path
@@ -302,7 +316,7 @@ module ProjectSystem =
 
         let load (projectRoot: string) : WorkspaceState =
             try
-                let path = workspacePath projectRoot
+                let path = metadataPath projectRoot "workspace.json" |> Result.defaultWith invalidOp
 
                 if not (File.Exists path) then
                     empty
@@ -347,7 +361,7 @@ module ProjectSystem =
             | Some path -> Error(sprintf "La ruta '%s' no es segura dentro del proyecto." path)
             | None ->
                 try
-                    let path = workspacePath projectRoot
+                    let path = metadataPath projectRoot "workspace.json" |> Result.defaultWith invalidOp
 
                     if not (isWithin projectRoot path) then
                         Error "El estado del workspace solo puede guardarse dentro del proyecto."
@@ -615,6 +629,7 @@ module ProjectSystem =
 
                 writeTextAtomic projectFile (projectXml.ToString())
                 |> Result.bind (fun () -> writeTextAtomic (Path.Combine(root, "Program.fs")) programModule)
+                |> Result.bind (fun () -> writeTextAtomic (Path.Combine(root, ".gitignore")) "bin/\nobj/\n.fenix/\n")
                 |> Result.bind (fun () -> Workspace.save root workspace)
                 |> Result.bind (fun () -> openProject root)
         with ex ->
@@ -684,7 +699,10 @@ module ProjectSystem =
             |> Seq.toList
             |> List.iter (fun element -> element.Remove()))
 
-    let applyFileOperation (projectRoot: string) (operation: FileOperation) : Result<ProjectSnapshot, string> =
+    let private applyFileOperationUnchecked
+        (projectRoot: string)
+        (operation: FileOperation)
+        : Result<ProjectSnapshot, string> =
         let resolve = resolvePath projectRoot
 
         let finish (result: Result<unit, string>) =
@@ -747,3 +765,9 @@ module ProjectSystem =
                     else
                         Ok()
                     |> finish)
+
+    let applyFileOperation projectRoot operation =
+        try
+            applyFileOperationUnchecked projectRoot operation
+        with ex ->
+            Error ex.Message

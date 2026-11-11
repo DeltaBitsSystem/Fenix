@@ -35,7 +35,24 @@ let private noModifiers =
 let tests =
     testList
         "Fenix IDE documents"
-        [ testCase "menu bar exposes only implemented actions"
+        [ testCase "designer gestures reject a divergent document base"
+          <| fun () ->
+              let initial = state ()
+              let oldRoot = initial.Designer.RootNode
+              let changed, _ = Ide.update (UpdateProperty(oldRoot.Id, "Padding", "24")) initial
+
+              let rejected, effects =
+                  Ide.update (ApplyDesignerGesture(oldRoot, [ SetProperty(oldRoot.Id, "Padding", "8") ])) changed
+
+              Expect.equal
+                  rejected.Designer.RootNode
+                  changed.Designer.RootNode
+                  "A stale gesture cannot overwrite newer edits"
+
+              Expect.isEmpty effects "No stale IO is scheduled"
+              let undone, _ = Ide.update UndoDesigner rejected
+              Expect.equal undone.Designer.RootNode oldRoot "Rejection adds no undo entry"
+          testCase "menu bar exposes only implemented actions"
           <| fun () ->
               let initial = state ()
               let menu = (IdeView.view initial ignore).Children |> List.head
@@ -56,10 +73,10 @@ let tests =
               Expect.isSome fileMenu "The File menu must be present"
               Expect.isSome fileMenu.Value.OnClick "The File menu must open the File actions"
 
-              for removed in [ "Editar"; "Ver" ] do
-                  Expect.isFalse
-                      (menu.Children |> List.exists (fun element -> element.Text = Some removed))
-                      (sprintf "Menu item '%s' must be absent while it has no action" removed)
+              for implemented in [ "Editar"; "Ver"; "Navegar"; "Proyecto"; "Compilar"; "Herramientas"; "Ayuda" ] do
+                  Expect.isTrue
+                      (menu.Children |> List.exists (fun element -> element.Text = Some implemented))
+                      (sprintf "Menu item '%s' opens real actions" implemented)
 
               let mutable dispatched = None
 
@@ -74,16 +91,17 @@ let tests =
               Expect.equal dispatched (Some ToggleFileMenu) "The File menu must toggle the File actions"
 
               let executeButton =
-                  menu.Children |> List.find (fun element -> element.Text = Some "Ejecutar")
+                  menu.Children
+                  |> List.find (fun element -> element.Text = Some "Comandos  Ctrl+Shift+P")
 
               executeButton.OnClick.Value()
 
               match dispatched with
-              | Some BuildProject -> ()
-              | _ -> failtest "The Execute menu item must dispatch BuildProject"
+              | Some OpenCommandPalette -> ()
+              | _ -> failtest "The command button opens the real command palette"
 
               let updated, _ = Ide.update BuildProject initial
-              Expect.equal updated.Process.Operation (Some BuildOperation) "The menu action must start a build"
+              Expect.isFalse (ProcessState.isActive updated.Process) "Dirty buffers block build until explicitly saved"
           testCase "editing a document marks its project file dirty"
           <| fun () ->
               let initial = state ()
@@ -635,7 +653,8 @@ let tests =
                           Project =
                               { initial.Project with
                                   RootPath = opened.Snapshot.RootPath
-                                  ProjectFilePath = Some opened.Snapshot.ProjectFilePath } }
+                                  ProjectFilePath = Some opened.Snapshot.ProjectFilePath
+                                  Files = initial.Project.Files |> List.map (fun file -> { file with IsDirty = false }) } }
 
                   let building, commands = Ide.update BuildProject rooted
                   Expect.equal building.Process.Status ProcessBuilding "Build enters the building state"

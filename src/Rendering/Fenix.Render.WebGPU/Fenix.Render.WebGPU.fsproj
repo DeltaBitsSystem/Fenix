@@ -5,10 +5,26 @@
   <ItemGroup>
     <Compile Include="Font.fs" />
     <Compile Include="UiRenderer.fs" />
+    <Compile Include="CanvasCapture.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />
     <ProjectReference Include="..\Fenix.Render\Fenix.Render.fsproj" />
     <ProjectReference Include="..\..\Gpu\Fenix.Gpu\Fenix.Gpu.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AlvorKit.FreeType.Native" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\assets\fonts\Inter-Regular.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.Inter-Regular.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\Inter-Bold.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.Inter-Bold.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\Inter-Italic.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.Inter-Italic.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\Inter-BoldItalic.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.Inter-BoldItalic.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-Regular.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.JetBrainsMono-Regular.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-Bold.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.JetBrainsMono-Bold.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-Italic.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.JetBrainsMono-Italic.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-BoldItalic.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.JetBrainsMono-BoldItalic.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\Inter-LICENSE.txt" LogicalName="Fenix.Render.WebGPU.Fonts.Inter-LICENSE.txt" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-LICENSE.txt" LogicalName="Fenix.Render.WebGPU.Fonts.JetBrainsMono-LICENSE.txt" />
   </ItemGroup>
 </Project>

@@ -106,6 +106,8 @@ module internal SdlInput =
           Alt = modifiers &&& 0x0300 <> 0
           Meta = modifiers &&& 0x0C00 <> 0 }
 
+    let publishesKeyEvent (eventType: uint32) = eventType = SdlNative.EventKeyDown
+
     let mapKeyEvent (scancode: int) (nativeCode: int) (modifiers: int) (isRepeat: bool) (timestamp: int64) : KeyEvent =
         { Key = mapScancode scancode
           NativeCode = nativeCode
@@ -266,6 +268,8 @@ module internal SdlInput =
         | Hand -> Some 11
         | ResizeHorizontal -> Some 7
         | ResizeVertical -> Some 8
+        | ResizeNorthWestSouthEast -> Some 5
+        | ResizeNorthEastSouthWest -> Some 6
         | Hidden -> None
 
     let penPointer

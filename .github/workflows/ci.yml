@@ -65,7 +65,7 @@ jobs:
       - name: GPU backend boundary gate
         if: runner.os == 'Linux'
         run: |
-          silk_allow='^(src/Gpu/|src/Rendering/Fenix.Render.WebGPU/|src/Presentation/Fenix.Presentation.WebGPU.Sdl/|engine/src/Fenix.Engine.Render.WebGPU/|engine/samples/)'
+          silk_allow='^(src/Gpu/|src/Rendering/Fenix.Render.WebGPU/|src/Presentation/Fenix.Presentation.WebGPU.Sdl/|engine/src/Fenix.Engine.Render.WebGPU/|engine/samples/|tests/Fenix.Render.Tests/)'
           if grep -ri "silk" src/ tests/ samples/ engine/ --exclude-dir=bin --exclude-dir=obj | grep -vE "$silk_allow"; then
             echo "Silk references outside the GPU backend projects" >&2
             exit 1
@@ -88,6 +88,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers
+          FENIX_GPU_SMOKE=1 dotnet run --project tests/Fenix.Render.Tests --no-build -c Debug
           dotnet run --project engine/samples/Sample.Scene3D --no-build -c Debug -- --capture /tmp/scene3d.png --time 0.5
 
       - name: Cache SDL3 build

@@ -23,6 +23,7 @@ let main argv =
               DialogTests.tests
               ScrollContainerTests.tests
               SplitterTests.tests
+              StudioSurfaceTests.tests
               DocumentTabsTests.tests
               OutputPanelTests.tests
               ToolBarTests.tests

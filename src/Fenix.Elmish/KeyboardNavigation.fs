@@ -5,10 +5,26 @@ open Fenix.Dsl
 module KeyboardNavigation =
     let private disabledKey = "controls.isEnabled"
 
-    let private isEnabled (element: Element) =
+    let isEnabled (element: Element) =
         match element.Extra.TryFind disabledKey with
         | Some(:? bool as enabled) -> enabled
         | _ -> true
+
+    let withKeys element =
+        let rec assign path (element: Element) =
+            let key =
+                if element.OnFocus.IsSome && element.Key.IsNone then
+                    Some("focus." + String.concat "." (List.map string path))
+                else
+                    element.Key
+
+            { element with
+                Key = key
+                Children =
+                    element.Children
+                    |> List.mapi (fun index child -> assign (path @ [ index ]) child) }
+
+        assign [] element
 
     let collectFocusable (element: Element) : Element list =
         let result = ResizeArray<Element>()

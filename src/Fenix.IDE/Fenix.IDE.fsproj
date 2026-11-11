@@ -6,16 +6,35 @@
     <Compile Include="ProjectSystem.fs" />
     <Compile Include="DesignCli.fs" />
     <Compile Include="ProcessRunner.fs" />
+    <Compile Include="StudioAi.fs" />
+    <Compile Include="TaskLimits.fs" />
+    <Compile Include="LocalTools.fs" />
+    <Compile Include="TaskTypes.fs" />
+    <Compile Include="TaskWorkspace.fs" />
+    <Compile Include="TaskStore.fs" />
+    <Compile Include="TaskValidation.fs" />
+    <Compile Include="FSharpSemantic.fs" />
+    <Compile Include="TaskRuntime.fs" />
+    <Compile Include="TaskRunner.fs" />
+    <Compile Include="TaskCli.fs" />
     <Compile Include="Commands.fs" />
     <Compile Include="FSharpCompiler.fs" />
     <Compile Include="ErrorList.fs" />
     <Compile Include="Model.fs" />
+    <Compile Include="TaskPanel.fs" />
+    <Compile Include="StudioShortcuts.fs" />
     <Compile Include="Update.fs" />
     <Compile Include="View.fs" />
+    <Compile Include="StudioCapture.fs" />
+    <Compile Include="StudioVerification.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="FSharp.Compiler.Service" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\Fenix.Ai\Fenix.Ai.fsproj" />
     <ProjectReference Include="..\Rendering\Fenix.Render\Fenix.Render.fsproj" />
     <ProjectReference Include="..\Rendering\Fenix.Render.WebGPU\Fenix.Render.WebGPU.fsproj" />
     <ProjectReference Include="..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />

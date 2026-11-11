@@ -22,3 +22,8 @@ type ICanvas =
 
     abstract member DrawRoundedRectShadow:
         Rect * radius: float32 * Shadow * FillStyle option * StrokeStyle option -> unit
+
+    abstract member DrawPath: Path * fill: FillStyle option * stroke: StrokeStyle option -> unit
+    abstract member PushLayer: LayerOptions -> unit
+    abstract member PopLayer: unit -> unit
+    abstract member DrawImage: ImageHandle * destRect: Rect * options: ImageOptions -> unit

@@ -148,6 +148,16 @@ module Splitter =
                 Style =
                     { first.Style with
                         Basis = Some(Px 0f)
+                        MinWidth =
+                            if direction = Horizontal then
+                                Some 0f
+                            else
+                                first.Style.MinWidth
+                        MinHeight =
+                            if direction = Vertical then
+                                Some 0f
+                            else
+                                first.Style.MinHeight
                         Grow = ratio
                         Shrink = 0f } }
 
@@ -156,6 +166,16 @@ module Splitter =
                 Style =
                     { second.Style with
                         Basis = Some(Px 0f)
+                        MinWidth =
+                            if direction = Horizontal then
+                                Some 0f
+                            else
+                                second.Style.MinWidth
+                        MinHeight =
+                            if direction = Vertical then
+                                Some 0f
+                            else
+                                second.Style.MinHeight
                         Grow = secondRatio
                         Shrink = 0f } }
 

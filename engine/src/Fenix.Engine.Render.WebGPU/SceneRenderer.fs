@@ -34,7 +34,7 @@ type private GpuMesh =
 /// Renders an engine Scene into the offscreen colour texture the Fenix presenter
 /// composes. The scene is a pure function of time, so the renderer owns no
 /// simulation state: it only owns GPU resources.
-type WebGpuSceneRenderer(gpu: GpuContext, sceneAt: TimeSpan -> Scene) =
+type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene) =
 
     let FrameBytes = 224UL
     let ObjectStrideBytes = 256

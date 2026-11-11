@@ -37,7 +37,7 @@ let private intOption (name: string) (fallback: int) (argv: string[]) =
 /// Renders one deterministic frame offscreen, composites the Fenix HUD over it
 /// and writes the result as a PNG. This path touches no window and no surface.
 let private capture (width: int) (height: int) (elapsed: TimeSpan) (path: string) =
-    use gpu = GpuContext.Create None
+    use gpu = GpuDevice.Create()
 
     use sceneTarget =
         gpu.CreateTexture(
@@ -60,7 +60,7 @@ let private capture (width: int) (height: int) (elapsed: TimeSpan) (path: string
     use sceneRenderer = new WebGpuSceneRenderer(gpu, Demo.sceneAt)
 
     let mutable descriptor = CommandEncoderDescriptor()
-    let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.Device, &descriptor)
+    let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.DeviceHandle, &descriptor)
 
     if NativePtr.toNativeInt encoder = 0n then
         invalidOp "WebGPU could not create the capture command encoder."

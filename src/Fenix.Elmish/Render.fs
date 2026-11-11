@@ -79,6 +79,9 @@ module Render =
         let mutable stateModel = Unchecked.defaultof<'model>
         let mutable stateView = Unchecked.defaultof<Element>
         let mutable viewDirty = false
+        let mutable modelVersion = 0L
+        let mutable inputView: (int64 * Element) option = None
+        let mutable appliedFocusRequest: FocusRequest option = None
 
         let overlayState = DebugOverlayState.create ()
         let mutable overlayConfig = DebugOverlayConfig.defaults
@@ -89,6 +92,7 @@ module Render =
             stateModel <- newModel
 
             if not (Unchecked.equals oldModel newModel) then
+                modelVersion <- modelVersion + 1L
                 viewDirty <- true
                 window.RequestFrame()
 
@@ -104,7 +108,7 @@ module Render =
         let initialize () =
             let initModel, initCmd = program.Init()
             stateModel <- initModel
-            stateView <- program.View initModel dispatch
+            stateView <- program.View initModel dispatch |> KeyboardNavigation.withKeys
             viewDirty <- false
 
             Logger.info LogArea.Elmish (obj ()) (sprintf "Model initialized, %d commands" initCmd.Length)
@@ -112,9 +116,21 @@ module Render =
             for cmdF in initCmd do
                 cmdF dispatch
 
+        let inputTree () =
+            if not viewDirty then
+                currentElement
+            else
+                match inputView with
+                | Some(version, tree) when version = modelVersion -> tree
+                | _ ->
+                    let tree = program.View stateModel dispatch |> KeyboardNavigation.withKeys
+                    inputView <- Some(modelVersion, tree)
+                    tree
+
         let focusedElement () =
             focusState.FocusedKey
-            |> Option.bind (fun key -> findElementByKey currentElement key)
+            |> Option.bind (fun key -> findElementByKey (inputTree ()) key)
+            |> Option.filter KeyboardNavigation.isEnabled
 
         let writeClipboard (text: string) =
             window.Clipboard
@@ -131,7 +147,7 @@ module Render =
         let pasteFromClipboard (key: string) =
             let apply (value: string) =
                 if focusState.FocusedKey = Some key then
-                    findElementByKey currentElement key
+                    findElementByKey (inputTree ()) key
                     |> Option.iter (fun el -> el.OnPaste |> Option.iter (fun handler -> handler value))
 
                     window.RequestFrame()
@@ -168,12 +184,16 @@ module Render =
                 window.RequestFrame()
 
         let clearFocus () =
-            Focus.blur (fun key -> findElementByKey currentElement key) focusState
+            Focus.blur (fun key -> findElementByKey (inputTree ()) key) focusState
             |> applyFocus
 
         let focusTarget (target: Element) =
-            Focus.focus (fun key -> findElementByKey currentElement key) target focusState
-            |> applyFocus
+            let tree = inputTree ()
+
+            let target =
+                target.Key |> Option.bind (findElementByKey tree) |> Option.defaultValue target
+
+            Focus.focus (findElementByKey tree) target focusState |> applyFocus
 
         let mutable capturedPointer: string option = None
         let mutable pressedPath: int list option = None
@@ -213,6 +233,13 @@ module Render =
 
         let routePointerPress (pointer: PointerEvent) =
             let chain = pointerChain pointer.Position
+
+            let chain =
+                if List.forall KeyboardNavigation.isEnabled chain then
+                    chain
+                else
+                    []
+
             let paths = pointerPathChain pointer.Position
 
 
@@ -222,12 +249,14 @@ module Render =
                 |> Option.bind (fun index -> List.tryItem index paths)
 
             let pointerTarget =
-                chain |> List.tryFind (fun element -> element.OnPointerDown.IsSome)
+                chain
+                |> List.tryFind (fun element -> element.OnPointerDown.IsSome || element.OnPointerPressed.IsSome)
 
             let pointerHandled =
                 match pointerTarget with
                 | Some target ->
                     capturedPointer <- target.Key
+                    target.OnPointerPressed |> Option.iter (fun handler -> handler pointer)
                     target.OnPointerDown |> Option.iter (fun handler -> handler pointer.Position)
                     true
                 | None ->
@@ -251,7 +280,10 @@ module Render =
                     focusTarget target
                     true
                 | None ->
-                    clearFocus ()
+                    match pointerTarget with
+                    | Some target when target.OnFocus.IsSome -> focusTarget target
+                    | _ -> clearFocus ()
+
                     false
 
             pressedPath <- clickTarget |> Option.orElse pointerTarget |> Option.bind pathOf
@@ -261,10 +293,10 @@ module Render =
         let routePointerRelease (pointer: PointerEvent) =
             let handled =
                 match capturedPointer |> Option.bind (fun key -> findElementByKey currentElement key) with
-                | Some element ->
+                | Some element when KeyboardNavigation.isEnabled element ->
                     element.OnPointerUp |> Option.iter (fun handler -> handler pointer.Position)
                     element.OnPointerUp.IsSome
-                | None -> false
+                | _ -> false
 
             capturedPointer <- None
             pressedPath <- None
@@ -306,12 +338,20 @@ module Render =
                 candidate
                 |> Option.iter (fun element -> element.OnMouseEnter |> Option.iter (fun f -> f ()))
 
+            let cursorElements =
+                match capturedPointer |> Option.bind (findElementByKey currentElement) with
+                | Some element -> [ element ]
+                | None -> pointerChain point
+
             let cursor =
-                pointerChain point
+                cursorElements
                 |> List.tryPick (fun element ->
-                    match element.Extra.TryFind ElementKeys.Cursor with
-                    | Some(:? Cursor as value) -> Some value
-                    | _ -> None)
+                    match element.Extra.TryFind ElementKeys.CursorAt with
+                    | Some(:? (Point -> Cursor) as resolve) -> Some(resolve point)
+                    | _ ->
+                        match element.Extra.TryFind ElementKeys.Cursor with
+                        | Some(:? Cursor as value) -> Some value
+                        | _ -> None)
 
             let cursorChanged = cursor <> hoveredCursor
 
@@ -379,6 +419,12 @@ module Render =
                     | _ -> ()
 
                 if not consumed then
+                    let keyboardTree =
+                        if focusState.FocusedKey.IsSome || key = Escape || key = Tab then
+                            inputTree ()
+                        else
+                            currentElement
+
                     match key with
                     | F3 ->
                         overlayConfig <-
@@ -390,7 +436,7 @@ module Render =
                             (obj ())
                             (sprintf "Debug overlay: %s" (if overlayConfig.Enabled then "ON" else "OFF"))
                     | Tab ->
-                        let scope = findModalRoot currentElement |> Option.defaultValue currentElement
+                        let scope = findModalRoot keyboardTree |> Option.defaultValue keyboardTree
 
                         let focusable = KeyboardNavigation.collectFocusable scope
 
@@ -406,7 +452,7 @@ module Render =
                             repaint <- element.OnClick.IsSome)
                     | _ -> ()
 
-                    match findModalRoot currentElement, key with
+                    match findModalRoot keyboardTree, key with
                     | Some modal, Escape ->
                         modal.OnKeyDown |> Option.iter (fun handler -> handler key modifiers)
                         consumed <- modal.OnKeyDown.IsSome
@@ -494,7 +540,13 @@ module Render =
 
                             if viewDirty then
                                 Logger.debug LogArea.Elmish (obj ()) (sprintf "View recomputed (frame %d)" frameCount)
-                                stateView <- program.View stateModel dispatch
+
+                                stateView <-
+                                    match inputView with
+                                    | Some(version, tree) when version = modelVersion -> tree
+                                    | _ -> program.View stateModel dispatch |> KeyboardNavigation.withKeys
+
+                                inputView <- None
                                 viewDirty <- false
 
                             let themedView = injectTheme theme stateView
@@ -560,6 +612,17 @@ module Render =
                                     |> List.tryHead
                                     |> Option.iter focusTarget
                                 | None -> ()
+
+                            match currentElement.Extra.TryFind ElementKeys.FocusRequest with
+                            | Some(:? FocusRequest as request) when appliedFocusRequest <> Some request ->
+                                let scope = modalRoot |> Option.defaultValue currentElement
+
+                                KeyboardNavigation.collectFocusable scope
+                                |> List.tryFind (fun element -> element.Key = Some request.Key)
+                                |> Option.iter (fun element ->
+                                    appliedFocusRequest <- Some request
+                                    focusTarget element)
+                            | _ -> ()
 
                             let mt txt ts = canvas.MeasureText(txt, ts)
 
