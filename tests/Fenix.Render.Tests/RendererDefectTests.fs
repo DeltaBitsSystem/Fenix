@@ -206,10 +206,69 @@ let pathFillTests =
               expectFilled mesh 95f 50f false
               expectFilled mesh 12f 12f false) ]
 
+let private blendProbe mode check =
+    withFrame
+        60
+        40
+        (fun canvas ->
+            canvas.Clear(Color.rgb 200uy 100uy 50uy)
+
+            canvas.PushLayer
+                { LayerOptions.Default with
+                    BlendMode = mode }
+
+            canvas.DrawRect(rect 20f 10f 20f 20f, fill (Color.rgb 128uy 128uy 128uy), None)
+            canvas.PopLayer())
+        check
+
 let tests =
     testList
         "Fenix.Render.Defects"
         [ pathFillTests
+
+          testCase "Multiply and Screen layers leave the base untouched where the layer is transparent" (fun _ ->
+              blendProbe Multiply (fun frame ->
+                  expectPixel frame 5 5 (200, 100, 50, 255) 1
+                  expectPixel frame 55 35 (200, 100, 50, 255) 1
+                  expectPixel frame 30 20 (100, 50, 25, 255) 3)
+
+              blendProbe Screen (fun frame ->
+                  expectPixel frame 5 5 (200, 100, 50, 255) 1
+                  expectPixel frame 55 35 (200, 100, 50, 255) 1
+                  expectPixel frame 30 20 (228, 178, 152, 255) 3)
+
+              blendProbe Additive (fun frame ->
+                  expectPixel frame 5 5 (200, 100, 50, 255) 1
+                  expectPixel frame 30 20 (255, 228, 178, 255) 3)
+
+              blendProbe Normal (fun frame ->
+                  expectPixel frame 5 5 (200, 100, 50, 255) 1
+                  expectPixel frame 30 20 (128, 128, 128, 255) 2))
+
+          testCase "Partially covered layer pixels blend proportionally" (fun _ ->
+              withFrame 40 20 (fun canvas ->
+                  canvas.Clear(Color.rgb 255uy 255uy 255uy)
+
+                  canvas.PushLayer
+                      { LayerOptions.Default with
+                          BlendMode = Multiply }
+
+                  canvas.DrawRect(rect 10f 0f 20f 20f, fill (Color.rgba 0uy 0uy 0uy 128uy), None)
+                  canvas.PopLayer())
+              <| fun frame ->
+                  expectPixel frame 2 10 (255, 255, 255, 255) 1
+                  expectPixel frame 20 10 (127, 127, 127, 255) 3
+
+              withFrame 40 20 (fun canvas ->
+                  canvas.Clear(Color.rgb 255uy 255uy 255uy)
+
+                  canvas.PushLayer
+                      { LayerOptions.Default with
+                          Opacity = 0.5f }
+
+                  canvas.DrawRect(rect 10f 0f 20f 20f, fill (Color.rgba 0uy 0uy 0uy 128uy), None)
+                  canvas.PopLayer())
+              <| fun frame -> expectPixel frame 20 10 (191, 191, 191, 255) 3)
 
           testCase "ImageFit.ScaleDown never upscales and Contain does" (fun _ ->
               let image = ImageHandle(solid 8 255uy 0uy 0uy)

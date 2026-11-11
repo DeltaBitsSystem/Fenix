@@ -287,7 +287,7 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let value = textureSampleLevel(sourceTexture, sourceSampler, input.uv, 0.0);
-    return vec4<f32>(value.rgb, value.a * params.opacity);
+    return value * params.opacity;
 }
 """
 
@@ -710,6 +710,9 @@ type WebGpuUiRenderer
     let normalBlend =
         blendState BlendFactor.SrcAlpha BlendFactor.OneMinusSrcAlpha BlendFactor.One BlendFactor.OneMinusSrcAlpha
 
+    let premultipliedBlend =
+        blendState BlendFactor.One BlendFactor.OneMinusSrcAlpha BlendFactor.One BlendFactor.OneMinusSrcAlpha
+
     let replaceBlend =
         blendState BlendFactor.One BlendFactor.Zero BlendFactor.One BlendFactor.Zero
 
@@ -748,11 +751,20 @@ type WebGpuUiRenderer
                     replaceBlend
                 else
                     match mode with
-                    | Normal -> normalBlend
-                    | Additive -> blendState BlendFactor.SrcAlpha BlendFactor.One BlendFactor.One BlendFactor.One
-                    | Multiply -> blendState BlendFactor.Dst BlendFactor.Zero BlendFactor.DstAlpha BlendFactor.Zero
+                    | Normal -> premultipliedBlend
+                    | Additive -> blendState BlendFactor.One BlendFactor.One BlendFactor.One BlendFactor.One
+                    | Multiply ->
+                        blendState
+                            BlendFactor.Dst
+                            BlendFactor.OneMinusSrcAlpha
+                            BlendFactor.One
+                            BlendFactor.OneMinusSrcAlpha
                     | Screen ->
-                        blendState BlendFactor.OneMinusDst BlendFactor.One BlendFactor.One BlendFactor.OneMinusSrcAlpha
+                        blendState
+                            BlendFactor.One
+                            BlendFactor.OneMinusSrc
+                            BlendFactor.One
+                            BlendFactor.OneMinusSrcAlpha
 
             let pipeline =
                 createPipeline

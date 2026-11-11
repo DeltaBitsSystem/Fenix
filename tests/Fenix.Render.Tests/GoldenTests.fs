@@ -379,8 +379,7 @@ let private layerScene (canvas: ICanvas) =
 
     canvas.PushLayer
         { LayerOptions.Default with
-            BlendMode = Multiply
-            Clip = Some(rect 10f 90f 75f 70f) }
+            BlendMode = Multiply }
 
     canvas.DrawRect(rect 10f 90f 75f 70f, fill (rgb 255uy 200uy 100uy), None)
     square 35f 110f (rgb 100uy 200uy 255uy)
@@ -388,8 +387,7 @@ let private layerScene (canvas: ICanvas) =
 
     canvas.PushLayer
         { LayerOptions.Default with
-            BlendMode = Screen
-            Clip = Some(rect 100f 90f 75f 70f) }
+            BlendMode = Screen }
 
     canvas.DrawRect(rect 100f 90f 75f 70f, fill (rgb 200uy 100uy 100uy), None)
     square 125f 110f (rgb 100uy 100uy 200uy)
