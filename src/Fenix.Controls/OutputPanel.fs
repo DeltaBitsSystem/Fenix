@@ -1,6 +1,5 @@
 namespace Fenix.Controls
 
-open System.Collections.Concurrent
 open Fenix.Core
 open Fenix.Render
 open Fenix.Layout
@@ -28,18 +27,17 @@ module OutputPanel =
     let private headerHeight = 32f
     let private lineHeight = 22f
     let private iconWidth = 16f
-    let private defaultKey = "outputPanel"
     let private scrollbarWidth = 6f
     let private scrollbarMargin = 2f
     let private thumbRadius = 3f
 
-    let private states = ConcurrentDictionary<string, PanelState>()
-
-    let private defaultState =
-        { Offset = 0f
-          ContentHeight = 0f
-          ViewportHeight = 0f
-          Following = true }
+    [<Sealed>]
+    type private PanelSlot() =
+        member val State =
+            { Offset = 0f
+              ContentHeight = 0f
+              ViewportHeight = 0f
+              Following = true } with get, set
 
     let contentHeight (messageCount: int) = lineHeight * float32 messageCount
 
@@ -82,13 +80,17 @@ module OutputPanel =
         : Element =
         let baseElem =
             { Element.Default with
-                Kind = Custom "OutputPanel"
-                Key = Some defaultKey }
+                Kind = Custom "OutputPanel" }
 
         let elem = List.fold (fun e p -> p e) baseElem props
-        let panelKey = elem.Key |> Option.defaultValue defaultKey
-        let stored = states.GetOrAdd(panelKey, defaultState)
-        let extra = elem.Extra.Add(Keys.outputScrollY, box stored.Offset)
+        let cell = StateCell("outputPanel")
+        let slot () = cell.GetOrCreate PanelSlot
+
+        let extra =
+            elem.Extra
+                .Add(Keys.outputScrollY, box (slot ()).State.Offset)
+                .Add(ElementKeys.StateBinder, ControlState.bindOf cell)
+
         let mutable lastRect: Rect option = None
         let mutable lastClearWidth = 0f
 
@@ -158,7 +160,7 @@ module OutputPanel =
             let viewportHeight = max 0f (rect.Height - headerHeight)
             let contentHeight = contentHeight messages.Length
 
-            let state = states.GetOrAdd(panelKey, defaultState)
+            let state = (slot ()).State
             let maximum = ScrollContainer.maxOffset contentHeight viewportHeight
 
             let offset =
@@ -169,7 +171,7 @@ module OutputPanel =
 
             let following = state.Following || isAtBottom offset contentHeight viewportHeight
 
-            states.[panelKey] <-
+            (slot ()).State <-
                 { Offset = offset
                   ContentHeight = contentHeight
                   ViewportHeight = viewportHeight
@@ -258,7 +260,7 @@ module OutputPanel =
             | None -> ()
 
         let handleScroll (delta: float32) =
-            let stored = states.GetOrAdd(panelKey, defaultState)
+            let stored = (slot ()).State
 
             let next =
                 if stored.ViewportHeight <= 0f then
@@ -272,7 +274,7 @@ module OutputPanel =
                 else
                     isAtBottom next stored.ContentHeight stored.ViewportHeight
 
-            states.[panelKey] <-
+            (slot ()).State <-
                 { stored with
                     Offset = next
                     Following = following }

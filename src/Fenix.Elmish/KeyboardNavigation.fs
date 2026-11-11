@@ -10,21 +10,7 @@ module KeyboardNavigation =
         | Some(:? bool as enabled) -> enabled
         | _ -> true
 
-    let withKeys element =
-        let rec assign path (element: Element) =
-            let key =
-                if element.OnFocus.IsSome && element.Key.IsNone then
-                    Some("focus." + String.concat "." (List.map string path))
-                else
-                    element.Key
-
-            { element with
-                Key = key
-                Children =
-                    element.Children
-                    |> List.mapi (fun index child -> assign (path @ [ index ]) child) }
-
-        assign [] element
+    let withKeysIn (store: ControlStateStore) element = ControlState.resolve store element
 
     let collectFocusable (element: Element) : Element list =
         let result = ResizeArray<Element>()

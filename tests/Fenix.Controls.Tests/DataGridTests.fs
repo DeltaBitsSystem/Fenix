@@ -172,7 +172,7 @@ let tests =
               let cols: DataColumn list = []
               let rows: obj list = []
               let elem = DataGrid.create theme cols rows []
-              Expect.equal elem.Key (Some "datagrid") "Key should be datagrid"
+              Expect.isNone elem.Key "Key should be assigned by tree identity"
           }
 
           test "DataGrid.create wires pointer, scroll and keyboard handlers" {
@@ -297,6 +297,7 @@ let tests =
 
           test "DataGrid header click invokes the sort hook and toggles the direction" {
               let sorted = ResizeArray<int * SortDirection>()
+              let store = ControlStateStore()
 
               let elem =
                   DataGrid.create
@@ -305,6 +306,7 @@ let tests =
                       rows
                       [ key "grid-sort"
                         DataGrid.onSort (fun (column, direction) -> sorted.Add(column, direction)) ]
+                  |> ControlState.resolve store
 
               render elem area |> ignore
               pointerDown elem 50f 16f
@@ -315,7 +317,10 @@ let tests =
                   [ (0, Ascending); (0, Descending) ]
                   "The header should report both directions"
 
-              Expect.equal (DataGrid.sortState "grid-sort") (Some(0, Descending)) "The grid should keep the sort state"
+              Expect.equal
+                  (DataGrid.sortState store "grid-sort")
+                  (Some(0, Descending))
+                  "The grid should keep the sort state"
           }
 
           test "DataGrid header click selects the column" {
@@ -337,6 +342,7 @@ let tests =
 
           test "DataGrid dragging a column boundary resizes the column" {
               let resized = ResizeArray<int * float32>()
+              let store = ControlStateStore()
 
               let elem =
                   DataGrid.create
@@ -345,6 +351,7 @@ let tests =
                       rows
                       [ key "grid-resize"
                         DataGrid.onColumnResized (fun column width -> resized.Add(column, width)) ]
+                  |> ControlState.resolve store
 
               render elem area |> ignore
               pointerDown elem 100f 16f
@@ -354,7 +361,7 @@ let tests =
               Expect.equal (List.ofSeq resized) [ (0, 130f) ] "The first column should report its new width"
 
               Expect.equal
-                  (DataGrid.columnWidths "grid-resize")
+                  (DataGrid.columnWidths store "grid-resize")
                   [| 130f; 80f |]
                   "The grid should keep the resized widths"
           }

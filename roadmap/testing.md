@@ -13,11 +13,11 @@ with zero tests.
 |---|---:|---|
 | `Fenix.Core.Tests` | 27 | Passing |
 | `Fenix.Layout.Tests` | 145 | Passing; incremental layout and text layout |
-| `Fenix.Dsl.Tests` | 32 | Passing; paint states, wrapping and truncation |
+| `Fenix.Dsl.Tests` | 33 | Passing; paint states, wrapping and truncation |
 | `Fenix.Elmish.Tests` | 87 | Passing; fresh handlers between frames, explicit focus, disabled buttons, runtime and interaction suite |
-| `Fenix.Controls.Tests` | 368 | Passing; typed property inputs, editing, splitter proportions, vector icons, diff, tabs, trees, grids and dialogs |
+| `Fenix.Controls.Tests` | 374 | Passing; typed property inputs, editing, splitter proportions, vector icons, diff, tabs, trees, grids and dialogs |
 | `Fenix.Designer.Tests` | 52 | Passing; clipboard IDs, resize snap/minimum, selection and atomic gesture undo |
-| `Fenix.IDE.Tests` | 76 | Passing; real controller edit/save/design/build/run, protected batch save/close, stale gesture rejection, local runners, NuGet argv and persistence; sequenced because runtime process ownership is shared |
+| `Fenix.IDE.Tests` | 108 | Passing; real controller edit/save/design/build/run, protected batch save/close, stale gesture rejection, local runners, NuGet argv and persistence; sequenced because runtime process ownership is shared |
 | `Fenix.Platform.Tests` | 29 | Passing; SDL input mapping and services |
 | `Fenix.Ai.Tests` | 119 | Passing against fake providers; no paid API calls |
 | `Fenix.Engine.Core.Tests` | 7 | Passing |

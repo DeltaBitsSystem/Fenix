@@ -1,6 +1,5 @@
 namespace Fenix.Controls
 
-open System.Collections.Concurrent
 open System.Numerics
 open Fenix.Core
 open Fenix.Render
@@ -16,9 +15,10 @@ module ScrollContainer =
           ViewportWidth: float32
           ViewportHeight: float32 }
 
-    let private states = ConcurrentDictionary<string, ScrollEntry>()
+    [<Sealed>]
+    type private ScrollSlot(initial: ScrollEntry) =
+        member val Entry = initial with get, set
 
-    let private defaultKey = "scrollContainer"
     let private scrollbarWidth = 8f
     let private scrollbarMargin = 2f
     let private minimumThumb = 24f
@@ -92,7 +92,7 @@ module ScrollContainer =
                         Overflow = Overflow.Scroll } }
 
         let configured = List.fold (fun e p -> p e) baseElem props
-        let containerKey = configured.Key |> Option.defaultValue defaultKey
+        let cell = StateCell("scrollContainer")
         let initialX = readFloat Keys.scrollX configured.Extra
         let initialY = readFloat Keys.scrollY configured.Extra
 
@@ -104,7 +104,10 @@ module ScrollContainer =
               ViewportWidth = 0f
               ViewportHeight = 0f }
 
-        let current = states.GetOrAdd(containerKey, initial)
+        let slot () =
+            cell.GetOrCreate(fun () -> ScrollSlot initial)
+
+        let current = (slot ()).Entry
 
         let extra =
             configured.Extra
@@ -118,13 +121,12 @@ module ScrollContainer =
             (mt: string -> TextStyle -> TextMetrics)
             =
             let rect = result.Rect
-            let key = element.Key |> Option.defaultValue defaultKey
             let contentWidth, contentHeight = paintedContentExtent rect result
-            let stored = states.GetOrAdd(key, initial)
+            let stored = (slot ()).Entry
             let offsetX = clampOffset stored.OffsetX contentWidth rect.Width
             let offsetY = clampOffset stored.OffsetY contentHeight rect.Height
 
-            states.[key] <-
+            (slot ()).Entry <-
                 { OffsetX = offsetX
                   OffsetY = offsetY
                   ContentWidth = contentWidth
@@ -167,7 +169,7 @@ module ScrollContainer =
             | None -> ()
 
         let handleScroll (delta: float32) =
-            let stored = states.GetOrAdd(containerKey, initial)
+            let stored = (slot ()).Entry
 
             let next =
                 if stored.ViewportHeight <= 0f then
@@ -175,10 +177,10 @@ module ScrollContainer =
                 else
                     clampOffset (stored.OffsetY - delta) stored.ContentHeight stored.ViewportHeight
 
-            states.[containerKey] <- { stored with OffsetY = next }
+            (slot ()).Entry <- { stored with OffsetY = next }
 
         { configured with
-            Extra = extra
+            Extra = extra.Add(ElementKeys.StateBinder, ControlState.bindOf cell)
             Theme = Some theme
             RenderCallback = Some renderCallback
             OnScroll = Some handleScroll }

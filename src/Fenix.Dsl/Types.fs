@@ -225,6 +225,9 @@ module ElementKeys =
     let IsFocused = "element.isFocused"
 
     [<Literal>]
+    let StateBinder = "element.stateBinder"
+
+    [<Literal>]
     let IsHovered = "element.isHovered"
 
     [<Literal>]

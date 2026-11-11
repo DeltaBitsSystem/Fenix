@@ -115,6 +115,9 @@ let private drawnTexts (canvas: RecordingCanvas) =
         | DrawnText(text, _) -> Some text
         | _ -> None)
 
+let private scrollIn (store: ControlStateStore) keyName =
+    ControlState.resolve store (ScrollContainer.create theme [ key keyName ] [])
+
 let tests =
     testList
         "ScrollContainer"
@@ -214,12 +217,13 @@ let tests =
 
           test "wheel scrolling persists across element re-renders with the same key" {
               let keyName = "scroll-persistent"
+              let store = ControlStateStore()
 
-              let first = ScrollContainer.create theme [ key keyName ] []
+              let first = scrollIn store keyName
               render first viewport tallContent |> ignore
               first.OnScroll.Value -40f
 
-              let second = ScrollContainer.create theme [ key keyName ] []
+              let second = scrollIn store keyName
               let canvas = render second viewport tallContent
               let transforms = transformed canvas
 
@@ -230,12 +234,13 @@ let tests =
 
           test "wheel offsets clamp to the content height" {
               let keyName = "scroll-clamped"
+              let store = ControlStateStore()
 
-              let first = ScrollContainer.create theme [ key keyName ] []
+              let first = scrollIn store keyName
               render first viewport tallContent |> ignore
               first.OnScroll.Value -500f
 
-              let second = ScrollContainer.create theme [ key keyName ] []
+              let second = scrollIn store keyName
               let canvas = render second viewport tallContent
 
               Expect.equal (transformed canvas).Head.M32 -200f "The offset stops at content height minus viewport"
@@ -243,15 +248,15 @@ let tests =
 
           test "wheel up subtracts from the stored offset" {
               let keyName = "scroll-direction"
+              let store = ControlStateStore()
 
-              let first = ScrollContainer.create theme [ key keyName ] []
+              let first = scrollIn store keyName
               render first viewport tallContent |> ignore
               first.OnScroll.Value -100f
               first.OnScroll.Value 30f
 
               let canvas =
-                  ScrollContainer.create theme [ key keyName ] []
-                  |> fun element -> render element viewport tallContent
+                  scrollIn store keyName |> fun element -> render element viewport tallContent
 
               Expect.equal (transformed canvas).Head.M32 -70f "A positive wheel delta scrolls back up"
           }
@@ -269,17 +274,18 @@ let tests =
 
           test "wheel scrolling uses the viewport height from the latest render" {
               let keyName = "scroll-viewport"
+              let store = ControlStateStore()
 
-              let first = ScrollContainer.create theme [ key keyName ] []
+              let first = scrollIn store keyName
               render first viewport tallContent |> ignore
               first.OnScroll.Value -500f
 
-              let second = ScrollContainer.create theme [ key keyName ] []
+              let second = scrollIn store keyName
               let smallViewport = { viewport with Height = 50f }
               render second smallViewport tallContent |> ignore
               second.OnScroll.Value -100f
 
-              let third = ScrollContainer.create theme [ key keyName ] []
+              let third = scrollIn store keyName
               let canvas = render third smallViewport tallContent
 
               Expect.equal (transformed canvas).Head.M32 -250f "The latest viewport height drives the clamp"

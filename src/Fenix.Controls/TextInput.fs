@@ -60,6 +60,16 @@ module TextInput =
 
             if before <= after then low - 1 else low
 
+    [<Sealed>]
+    type private TextInputRuntime(text: string) =
+        member val Session = Editing.ofText text with get, set
+        member val ModelText = text with get, set
+        member val ScrollX = 0f with get, set
+        member val LastRect: Rect option = None with get, set
+        member val LastMeasure: (string -> TextStyle -> TextMetrics) option = None with get, set
+        member val LastStyle: TextStyle option = None with get, set
+        member val PressedColumn: int option = None with get, set
+
     let create
         (theme: ExtendedTheme)
         (text: string)
@@ -67,44 +77,37 @@ module TextInput =
         (props: Prop list)
         (onChanged: string -> unit)
         : Element =
-        let mutable session = Editing.ofText text
-        let mutable scrollX = 0f
-        let mutable lastRect = None
-        let mutable lastMeasure = None
-        let mutable lastStyle = None
-        let mutable pressedColumn = None
+        let cell = StateCell("textInput")
 
-        let defaultKey =
-            if String.IsNullOrEmpty placeholder then
-                "textInput"
-            else
-                "textInput." + placeholder
+        let runtime () =
+            cell.GetOrCreate(fun () -> TextInputRuntime text)
 
         let elem =
             { Element.Default with
                 Kind = TextInput
-                Text = Some text
-                Key = Some defaultKey }
+                Text = Some text }
 
         let elem = List.fold (fun e p -> p e) elem props
 
-        let selectionStart = session.Anchor |> Option.defaultValue session.Caret
+        let selectionStart =
+            (runtime ()).Session.Anchor |> Option.defaultValue (runtime ()).Session.Caret
 
         let extra =
             let stateful =
                 elem.Extra
-                |> fun m -> m.Add(Keys.caretPos, box session.Caret.Column)
+                |> fun m -> m.Add(Keys.caretPos, box (runtime ()).Session.Caret.Column)
                 |> fun m -> m.Add(Keys.selectionStart, box selectionStart.Column)
-                |> fun m -> m.Add(Keys.selectionEnd, box session.Caret.Column)
+                |> fun m -> m.Add(Keys.selectionEnd, box (runtime ()).Session.Caret.Column)
                 |> fun m -> m.Add(Keys.scrollX, box 0f)
                 |> fun m -> m.Add(ElementKeys.Placeholder, box placeholder)
+                |> fun m -> m.Add(ElementKeys.StateBinder, ControlState.bindOf cell)
 
             if stateful.ContainsKey ElementKeys.Cursor then
                 stateful
             else
                 stateful.Add(ElementKeys.Cursor, box (if isEnabled elem then Cursor.Text else Cursor.Default))
 
-        let currentText () = Editing.text session
+        let currentText () = Editing.text (runtime ()).Session
 
         let displayValue (value: string) =
             if flag "controls.masked" elem && not (String.IsNullOrEmpty value) then
@@ -117,10 +120,10 @@ module TextInput =
 
             if
                 textChanged
-                || updated.Caret <> session.Caret
-                || updated.Anchor <> session.Anchor
+                || updated.Caret <> (runtime ()).Session.Caret
+                || updated.Anchor <> (runtime ()).Session.Anchor
             then
-                session <- updated
+                (runtime ()).Session <- updated
 
             if textChanged then
                 onChanged (Editing.text updated)
@@ -131,6 +134,14 @@ module TextInput =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
+            let rt = runtime ()
+
+            if rt.ModelText <> text then
+                if Editing.text rt.Session <> text then
+                    rt.Session <- Editing.ofText text
+
+                rt.ModelText <- text
+
             let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
             let enabled = isEnabled element
             let hovered = enabled && flag ElementKeys.IsHovered element
@@ -155,7 +166,7 @@ module TextInput =
             let textTop = baseline - textSize.Baseline
             let contentLeft = result.Rect.X + padding
             let contentWidth = max 0f (result.Rect.Width - padding * 2f)
-            let caretColumn = max 0 (min session.Caret.Column value.Length)
+            let caretColumn = max 0 (min (runtime ()).Session.Caret.Column value.Length)
             let caretOffset = textWidth mt ts measured caretColumn
             let fullWidth = textWidth mt ts measured value.Length
             let maxScroll = max 0f (fullWidth - contentWidth)
@@ -166,16 +177,16 @@ module TextInput =
                 | _ -> false
 
             if focused then
-                if caretOffset < scrollX then
-                    scrollX <- caretOffset
-                elif caretOffset > scrollX + contentWidth then
-                    scrollX <- caretOffset - contentWidth
+                if caretOffset < (runtime ()).ScrollX then
+                    (runtime ()).ScrollX <- caretOffset
+                elif caretOffset > (runtime ()).ScrollX + contentWidth then
+                    (runtime ()).ScrollX <- caretOffset - contentWidth
 
-            scrollX <- max 0f (min maxScroll scrollX)
+            (runtime ()).ScrollX <- max 0f (min maxScroll (runtime ()).ScrollX)
 
-            lastRect <- Some result.Rect
-            lastMeasure <- Some mt
-            lastStyle <- Some ts
+            (runtime ()).LastRect <- Some result.Rect
+            (runtime ()).LastMeasure <- Some mt
+            (runtime ()).LastStyle <- Some ts
 
             let borderColor =
                 if not enabled then theme.Interactive.DisabledForeground
@@ -205,9 +216,9 @@ module TextInput =
                   Height = result.Rect.Height }
             )
 
-            let originX = contentLeft - scrollX
+            let originX = contentLeft - (runtime ()).ScrollX
 
-            Editing.selection session
+            Editing.selection (runtime ()).Session
             |> Option.iter (fun selection ->
                 let normalized = Selection.normalize selection
                 let startColumn = max 0 (min normalized.Start.Column value.Length)
@@ -240,10 +251,10 @@ module TextInput =
             canvas.PopClip()
 
         let columnAtPoint (point: Point) =
-            match lastRect, lastMeasure, lastStyle with
+            match (runtime ()).LastRect, (runtime ()).LastMeasure, (runtime ()).LastStyle with
             | Some rect, Some mt, Some style ->
                 let value = displayValue (currentText ())
-                let x = point.X - (rect.X + padding) + scrollX
+                let x = point.X - (rect.X + padding) + (runtime ()).ScrollX
                 Some(columnAt mt style value x)
             | _ -> None
 
@@ -251,31 +262,32 @@ module TextInput =
             if isEnabled elem then
                 columnAtPoint point
                 |> Option.iter (fun column ->
-                    session <- Editing.moveCaret false { Line = 0; Column = column } session
-                    pressedColumn <- Some column)
+                    (runtime ()).Session <- Editing.moveCaret false { Line = 0; Column = column } (runtime ()).Session
+                    (runtime ()).PressedColumn <- Some column)
 
         let handlePointerMove (point: Point) =
             if isEnabled elem then
-                match pressedColumn with
+                match (runtime ()).PressedColumn with
                 | Some _ ->
                     columnAtPoint point
                     |> Option.iter (fun column ->
-                        session <- Editing.moveCaret true { Line = 0; Column = column } session)
+                        (runtime ()).Session <-
+                            Editing.moveCaret true { Line = 0; Column = column } (runtime ()).Session)
                 | None -> ()
 
         let handlePointerUp (point: Point) =
             if isEnabled elem then
                 handlePointerMove point
 
-            pressedColumn <- None
+            (runtime ()).PressedColumn <- None
 
         let handleText (newText: string) =
             if isEnabled elem then
                 let updated =
                     if newText = "\b" then
-                        Editing.deleteBackward session
+                        Editing.deleteBackward (runtime ()).Session
                     else
-                        Editing.insertText newText session
+                        Editing.insertText newText (runtime ()).Session
 
                 apply updated
 
@@ -285,30 +297,30 @@ module TextInput =
 
                 let updated =
                     match key with
-                    | Key.Backspace when modifiers.Ctrl -> Editing.deleteWordLeft session
-                    | Key.Backspace -> Editing.deleteBackward session
-                    | Key.Delete when modifiers.Ctrl -> Editing.deleteWordRight session
-                    | Key.Delete -> Editing.deleteForward session
-                    | Key.ArrowLeft when modifiers.Ctrl -> Editing.moveWordLeft selecting session
-                    | Key.ArrowLeft -> Editing.moveLeft selecting session
-                    | Key.ArrowRight when modifiers.Ctrl -> Editing.moveWordRight selecting session
-                    | Key.ArrowRight -> Editing.moveRight selecting session
-                    | Key.Home when modifiers.Ctrl -> Editing.moveToDocumentStart selecting session
-                    | Key.Home -> Editing.moveToLineStart selecting session
-                    | Key.End when modifiers.Ctrl -> Editing.moveToDocumentEnd selecting session
-                    | Key.End -> Editing.moveToLineEnd selecting session
-                    | Key.KeyA when modifiers.Ctrl -> Editing.selectAll session
-                    | _ -> session
+                    | Key.Backspace when modifiers.Ctrl -> Editing.deleteWordLeft (runtime ()).Session
+                    | Key.Backspace -> Editing.deleteBackward (runtime ()).Session
+                    | Key.Delete when modifiers.Ctrl -> Editing.deleteWordRight (runtime ()).Session
+                    | Key.Delete -> Editing.deleteForward (runtime ()).Session
+                    | Key.ArrowLeft when modifiers.Ctrl -> Editing.moveWordLeft selecting (runtime ()).Session
+                    | Key.ArrowLeft -> Editing.moveLeft selecting (runtime ()).Session
+                    | Key.ArrowRight when modifiers.Ctrl -> Editing.moveWordRight selecting (runtime ()).Session
+                    | Key.ArrowRight -> Editing.moveRight selecting (runtime ()).Session
+                    | Key.Home when modifiers.Ctrl -> Editing.moveToDocumentStart selecting (runtime ()).Session
+                    | Key.Home -> Editing.moveToLineStart selecting (runtime ()).Session
+                    | Key.End when modifiers.Ctrl -> Editing.moveToDocumentEnd selecting (runtime ()).Session
+                    | Key.End -> Editing.moveToLineEnd selecting (runtime ()).Session
+                    | Key.KeyA when modifiers.Ctrl -> Editing.selectAll (runtime ()).Session
+                    | _ -> (runtime ()).Session
 
                 apply updated
 
         let copyText () =
-            match Editing.copy session with
+            match Editing.copy (runtime ()).Session with
             | Some payload, _ -> payload.Text
             | None, _ -> ""
 
         let cutText () =
-            match Editing.cut session with
+            match Editing.cut (runtime ()).Session with
             | Some payload, updated ->
                 apply updated
                 payload.Text
@@ -316,7 +328,7 @@ module TextInput =
 
         let pasteText (value: string) =
             if isEnabled elem then
-                apply (Editing.pasteText value session)
+                apply (Editing.pasteText value (runtime ()).Session)
 
         let enabled = isEnabled elem
         let masked = flag "controls.masked" elem

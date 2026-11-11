@@ -133,7 +133,7 @@ let tests =
 
           test "ListView.create sets Key" {
               let elem = ListView.create theme [] 0 [] ignore
-              Expect.equal elem.Key (Some "listview") "Key should be listview"
+              Expect.isNone elem.Key "Key should be assigned by tree identity"
           }
 
           test "ListView.create uses a stable key independent of the selection" {

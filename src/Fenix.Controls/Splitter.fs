@@ -12,8 +12,9 @@ type SplitDirection =
     | Vertical
 
 module Splitter =
-    let private drags =
-        System.Collections.Concurrent.ConcurrentDictionary<string, Point * float32>()
+    [<Sealed>]
+    type private DragState() =
+        member val Active: (Point * float32) option = None with get, set
 
     let create
         (theme: ExtendedTheme)
@@ -42,12 +43,12 @@ module Splitter =
                 Style =
                     { LayoutProps.Default with
                         Direction = dir }
-                Key = Some "splitter"
                 Theme = Some theme }
 
         let configured = List.fold (fun e p -> p e) baseElem props
-        let splitterKey = configured.Key |> Option.defaultValue "splitter"
-        let dividerKey = splitterKey + ".divider"
+        let dividerCell = StateCell("splitter.divider")
+        let dividerKey = configured.Key |> Option.map (fun key -> key + ".divider")
+        let drag () = dividerCell.GetOrCreate DragState
 
         let mutable lastRect: Rect option = None
 
@@ -84,8 +85,8 @@ module Splitter =
                     max lower (min upper value)
 
         let moveTo (point: Point) =
-            match drags.TryGetValue dividerKey with
-            | true, (start, startRatio) ->
+            match (drag ()).Active with
+            | Some(start, startRatio) ->
                 let extent = axisExtent ()
 
                 if extent > 0f then
@@ -96,15 +97,15 @@ module Splitter =
                             point.Y - start.Y
 
                     emit (clampRatio (startRatio + delta / extent))
-            | _ -> ()
+            | None -> ()
 
-        let handlePointerDown (point: Point) = drags.[dividerKey] <- (point, ratio)
+        let handlePointerDown (point: Point) = (drag ()).Active <- Some(point, ratio)
 
         let handlePointerMove (point: Point) = moveTo point
 
         let handlePointerUp (point: Point) =
             moveTo point
-            drags.TryRemove dividerKey |> ignore
+            (drag ()).Active <- None
 
         let cursorShape =
             match direction with
@@ -114,7 +115,7 @@ module Splitter =
         let divider =
             { Element.Default with
                 Kind = Box
-                Key = Some dividerKey
+                Key = dividerKey
                 Theme = Some theme
                 OnPointerDown = Some handlePointerDown
                 OnPointerMove = Some handlePointerMove
@@ -122,6 +123,7 @@ module Splitter =
 
         let divider =
             List.fold (fun e p -> p e) divider dividerStyle
+            |> ControlState.attach dividerCell
             |> fun e ->
                 { e with
                     Extra = e.Extra.Add(ElementKeys.Cursor, box cursorShape) }

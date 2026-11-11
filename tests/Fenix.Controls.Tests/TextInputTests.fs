@@ -232,21 +232,20 @@ let tests =
               Expect.isSome elem.Theme "Theme should be set"
           }
 
-          test "TextInput.create sets a placeholder-derived Key" {
+          test "TextInput.create leaves the key to tree identity" {
               let elem = TextInput.create theme "abc" "Search" [] ignore
-              Expect.equal elem.Key (Some "textInput.Search") "Key should derive from the placeholder"
+              Expect.isNone elem.Key "Key should be assigned from the tree path"
           }
 
-          test "Key is stable when the text changes" {
-              let first = TextInput.create theme "a" "Email" [] ignore
-              let second = TextInput.create theme "ab" "Email" [] ignore
-              let third = TextInput.create theme "" "Email" [] ignore
+          test "Resolved key is stable when the text changes" {
+              let resolve text =
+                  Fenix.Dsl.ControlState.resolve (ControlStateStore()) (TextInput.create theme text "Email" [] ignore)
 
-              Expect.equal first.Key (Some "textInput.Email") "First key should derive from the placeholder"
+              let first = resolve "a"
 
-              Expect.equal second.Key first.Key "Typing must not change the focus key"
-
-              Expect.equal third.Key first.Key "Clearing the text must not change the focus key"
+              Expect.isSome first.Key "A resolved key should exist"
+              Expect.equal (resolve "ab").Key first.Key "Typing must not change the focus key"
+              Expect.equal (resolve "").Key first.Key "Clearing the text must not change the focus key"
           }
 
           test "Key prop overrides the derived default" {
@@ -255,9 +254,14 @@ let tests =
           }
 
           test "Different placeholders produce different keys" {
-              let first = TextInput.create theme "" "Email" [] ignore
-              let second = TextInput.create theme "" "Password" [] ignore
-              Expect.notEqual first.Key second.Key "Placeholders should disambiguate controls"
+              let form =
+                  { Element.Default with
+                      Children =
+                          [ TextInput.create theme "" "Email" [] ignore
+                            TextInput.create theme "" "Password" [] ignore ] }
+                  |> ControlState.resolve (ControlStateStore())
+
+              Expect.notEqual form.Children.[0].Key form.Children.[1].Key "Siblings must not share a focus key"
           }
 
           test "TextInput.create has OnTextChanged handler" {

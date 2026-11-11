@@ -35,12 +35,8 @@ module DataGrid =
         member val DragColumn = -1 with get, set
         member val DragStartX = 0f with get, set
         member val DragStartWidth = 0f with get, set
-
-    let private sessions =
-        System.Collections.Concurrent.ConcurrentDictionary<string, GridSession>()
-
-    let private sessionFor key =
-        sessions.GetOrAdd(key, (fun _ -> GridSession()))
+        member val AppliedRow: int option = None with get, set
+        member val AppliedColumn: int option = None with get, set
 
     let maxScrollOffset (rowCount: int) (viewportHeight: float32) =
         max 0f (float32 rowCount * rowHeight - max 0f viewportHeight)
@@ -160,16 +156,16 @@ module DataGrid =
             { element with
                 Extra = element.Extra.Add("datagrid.selectedColumn", box index) }
 
-    let sortState (controlKey: string) : (int * SortDirection) option =
-        match sessions.TryGetValue controlKey with
-        | true, session when session.SortedColumn >= 0 ->
+    let sortState (store: ControlStateStore) (controlKey: string) : (int * SortDirection) option =
+        match store.TryGet<GridSession> controlKey with
+        | Some session when session.SortedColumn >= 0 ->
             Some(session.SortedColumn, (if session.SortAscending then Ascending else Descending))
         | _ -> None
 
-    let columnWidths (controlKey: string) : float32 array =
-        match sessions.TryGetValue controlKey with
-        | true, session -> Array.copy session.Widths
-        | _ -> [||]
+    let columnWidths (store: ControlStateStore) (controlKey: string) : float32 array =
+        match store.TryGet<GridSession> controlKey with
+        | Some session -> Array.copy session.Widths
+        | None -> [||]
 
     let private isEnabled (element: Element) =
         match element.Extra.TryFind "controls.isEnabled" with
@@ -198,33 +194,43 @@ module DataGrid =
         | None -> None
 
     let create (theme: ExtendedTheme) (columns: DataColumn list) (rows: obj list) (props: Prop list) : Element =
-        let elem =
-            { Element.Default with
-                Kind = DataGrid
-                Key = Some "datagrid" }
+        let elem = { Element.Default with Kind = DataGrid }
 
         let elem = List.fold (fun e p -> p e) elem props
-        let controlKey = elem.Key |> Option.defaultValue "datagrid"
+        let cell = StateCell("datagrid")
         let columnArray = Array.ofList columns
         let rowArray = Array.ofList rows
-        let session = sessionFor controlKey
+        let requestedRow = extraInt "datagrid.selectedRow" elem
+        let requestedColumn = extraInt "datagrid.selectedColumn" elem
 
-        if session.Widths.Length <> columnArray.Length then
-            session.Widths <- columnArray |> Array.map (fun column -> column.Width)
+        let sync (session: GridSession) =
+            if session.Widths.Length <> columnArray.Length then
+                session.Widths <- columnArray |> Array.map (fun column -> column.Width)
 
-        extraInt "datagrid.selectedRow" elem
-        |> Option.iter (fun index -> session.SelectedRow <- index)
+            if requestedRow <> session.AppliedRow then
+                session.AppliedRow <- requestedRow
+                requestedRow |> Option.iter (fun index -> session.SelectedRow <- index)
 
-        extraInt "datagrid.selectedColumn" elem
-        |> Option.iter (fun index -> session.SelectedColumn <- index)
+            if requestedColumn <> session.AppliedColumn then
+                session.AppliedColumn <- requestedColumn
+
+                requestedColumn |> Option.iter (fun index -> session.SelectedColumn <- index)
+
+        let session () =
+            let current = cell.GetOrCreate GridSession
+            sync current
+            current
+
+        let initial = session ()
 
         let extra =
             elem.Extra
             |> fun map -> map.Add("columns", box columns)
             |> fun map -> map.Add("rows", box rows)
-            |> fun map -> map.Add("datagrid.selectedRow", box session.SelectedRow)
-            |> fun map -> map.Add("datagrid.selectedColumn", box session.SelectedColumn)
-            |> fun map -> map.Add("datagrid.scrollY", box session.ScrollY)
+            |> fun map -> map.Add("datagrid.selectedRow", box initial.SelectedRow)
+            |> fun map -> map.Add("datagrid.selectedColumn", box initial.SelectedColumn)
+            |> fun map -> map.Add("datagrid.scrollY", box initial.ScrollY)
+            |> fun map -> map.Add(ElementKeys.StateBinder, ControlState.bindOf cell)
 
         let rowSelectedHandler = tryCallback<int -> unit> "datagrid.onRowSelected" elem
 
@@ -247,43 +253,43 @@ module DataGrid =
             | None -> max 0f ((defaultRect elem).Height - headerHeight)
 
         let selectRow index =
-            if index >= 0 && index < rowArray.Length && session.SelectedRow <> index then
-                session.SelectedRow <- index
+            if index >= 0 && index < rowArray.Length && (session ()).SelectedRow <> index then
+                (session ()).SelectedRow <- index
                 rowSelectedHandler |> Option.iter (fun handler -> handler index)
 
         let selectColumn index =
-            if index >= 0 && index < columnArray.Length && session.SelectedColumn <> index then
-                session.SelectedColumn <- index
+            if index >= 0 && index < columnArray.Length && (session ()).SelectedColumn <> index then
+                (session ()).SelectedColumn <- index
                 columnSelectedHandler |> Option.iter (fun handler -> handler index)
 
         let toggleSort column =
             let current =
-                if session.SortedColumn >= 0 then
-                    Some(session.SortedColumn, (if session.SortAscending then Ascending else Descending))
+                if (session ()).SortedColumn >= 0 then
+                    Some((session ()).SortedColumn, (if (session ()).SortAscending then Ascending else Descending))
                 else
                     None
 
             let sortedColumn, direction = nextSort current column
-            session.SortedColumn <- sortedColumn
-            session.SortAscending <- (direction = Ascending)
+            (session ()).SortedColumn <- sortedColumn
+            (session ()).SortAscending <- (direction = Ascending)
             sortHandler |> Option.iter (fun handler -> handler (sortedColumn, direction))
 
         let scrollTo offset =
             let next = clampScrollOffset rowArray.Length (viewportHeight ()) offset
 
-            if next <> session.ScrollY then
-                session.ScrollY <- next
+            if next <> (session ()).ScrollY then
+                (session ()).ScrollY <- next
 
         let applyResize (point: Point) =
             if
-                session.Dragging
-                && session.DragColumn >= 0
-                && session.DragColumn < session.Widths.Length
+                (session ()).Dragging
+                && (session ()).DragColumn >= 0
+                && (session ()).DragColumn < (session ()).Widths.Length
             then
                 let width =
-                    max minColumnWidth (session.DragStartWidth + point.X - session.DragStartX)
+                    max minColumnWidth ((session ()).DragStartWidth + point.X - (session ()).DragStartX)
 
-                session.Widths.[session.DragColumn] <- width
+                (session ()).Widths.[(session ()).DragColumn] <- width
 
         let renderCallback
             (canvas: ICanvas)
@@ -293,10 +299,10 @@ module DataGrid =
             =
             renderedRect <- Some result.Rect
             let rect = result.Rect
-            let widths = session.Widths
+            let widths = (session ()).Widths
             let viewport = max 0f (rect.Height - headerHeight)
-            session.ViewportHeight <- viewport
-            session.ScrollY <- clampScrollOffset rowArray.Length viewport session.ScrollY
+            (session ()).ViewportHeight <- viewport
+            (session ()).ScrollY <- clampScrollOffset rowArray.Length viewport (session ()).ScrollY
 
             let ts =
                 element.TextStyle
@@ -333,7 +339,7 @@ module DataGrid =
                       Width = width
                       Height = headerHeight }
 
-                if index = session.SelectedColumn then
+                if index = (session ()).SelectedColumn then
                     canvas.DrawRect(headerCell, Some { Color = theme.Accent.Subtle }, None)
 
                 let headerMetrics = mt column.Header headerTs
@@ -345,8 +351,8 @@ module DataGrid =
                     headerTs
                 )
 
-                if index = session.SortedColumn then
-                    let marker = if session.SortAscending then "^" else "v"
+                if index = (session ()).SortedColumn then
+                    let marker = if (session ()).SortAscending then "^" else "v"
                     let markerMetrics = mt marker ts
 
                     canvas.DrawText(
@@ -373,12 +379,12 @@ module DataGrid =
                 if rowArray.Length <= virtualizationThreshold then
                     0, rowArray.Length
                 else
-                    visibleRange rowArray.Length session.ScrollY viewport
+                    visibleRange rowArray.Length (session ()).ScrollY viewport
 
             for rowIndex in startRow .. endRow - 1 do
                 let row = rowArray.[rowIndex]
 
-                let rowTop = bodyTop + float32 rowIndex * rowHeight - session.ScrollY
+                let rowTop = bodyTop + float32 rowIndex * rowHeight - (session ()).ScrollY
 
                 let rowRect =
                     { X = rect.X
@@ -387,7 +393,7 @@ module DataGrid =
                       Height = rowHeight }
 
                 let rowBackground =
-                    if rowIndex = session.SelectedRow then
+                    if rowIndex = (session ()).SelectedRow then
                         { Color = theme.Accent.Subtle }
                     else
                         { Color = theme.SurfaceRaised }
@@ -428,7 +434,7 @@ module DataGrid =
                 canvas.DrawLine(
                     { X = gridX; Y = rect.Y },
                     { X = gridX
-                      Y = bodyTop + float32 rowArray.Length * rowHeight - session.ScrollY },
+                      Y = bodyTop + float32 rowArray.Length * rowHeight - (session ()).ScrollY },
                     { Width = theme.BorderWidth
                       Color = theme.Border.Default }
                 )
@@ -452,7 +458,7 @@ module DataGrid =
 
                 let ratio =
                     if maxOffset > 0f then
-                        max 0f (min 1f (session.ScrollY / maxOffset))
+                        max 0f (min 1f ((session ()).ScrollY / maxOffset))
                     else
                         0f
 
@@ -478,23 +484,23 @@ module DataGrid =
                 let rect = bounds ()
 
                 if point.Y >= rect.Y && point.Y <= rect.Y + headerHeight then
-                    match resizeBoundaryAt session.Widths rect point.X with
+                    match resizeBoundaryAt (session ()).Widths rect point.X with
                     | Some column ->
-                        session.Dragging <- true
-                        session.DragColumn <- column
-                        session.DragStartX <- point.X
-                        session.DragStartWidth <- session.Widths.[column]
+                        (session ()).Dragging <- true
+                        (session ()).DragColumn <- column
+                        (session ()).DragStartX <- point.X
+                        (session ()).DragStartWidth <- (session ()).Widths.[column]
                     | None ->
-                        match columnAt session.Widths rect point.X with
+                        match columnAt (session ()).Widths rect point.X with
                         | Some column ->
                             selectColumn column
                             toggleSort column
                         | None -> ()
                 else
-                    match rowAt rect session.ScrollY rowArray.Length point with
+                    match rowAt rect (session ()).ScrollY rowArray.Length point with
                     | Some row ->
                         selectRow row
-                        columnAt session.Widths rect point.X |> Option.iter selectColumn
+                        columnAt (session ()).Widths rect point.X |> Option.iter selectColumn
                     | None -> ()
 
         let handlePointerMove (point: Point) =
@@ -502,19 +508,19 @@ module DataGrid =
                 applyResize point
 
         let handlePointerUp (point: Point) =
-            if session.Dragging then
+            if (session ()).Dragging then
                 applyResize point
-                let column = session.DragColumn
+                let column = (session ()).DragColumn
 
                 let width =
-                    if column >= 0 && column < session.Widths.Length then
-                        session.Widths.[column]
+                    if column >= 0 && column < (session ()).Widths.Length then
+                        (session ()).Widths.[column]
                     else
                         0f
 
-                let changed = width <> session.DragStartWidth
-                session.Dragging <- false
-                session.DragColumn <- -1
+                let changed = width <> (session ()).DragStartWidth
+                (session ()).Dragging <- false
+                (session ()).DragColumn <- -1
 
                 if changed then
                     resizedHandler |> Option.iter (fun handler -> handler column width)
@@ -523,8 +529,8 @@ module DataGrid =
             if isEnabled elem then
                 let nextRow =
                     match key with
-                    | ArrowDown -> Some(session.SelectedRow + 1)
-                    | ArrowUp -> Some(max 0 (session.SelectedRow - 1))
+                    | ArrowDown -> Some((session ()).SelectedRow + 1)
+                    | ArrowUp -> Some(max 0 ((session ()).SelectedRow - 1))
                     | Home -> Some 0
                     | End -> Some(rowArray.Length - 1)
                     | _ -> None
@@ -534,8 +540,8 @@ module DataGrid =
 
                 let nextColumn =
                     match key with
-                    | ArrowRight -> Some(session.SelectedColumn + 1)
-                    | ArrowLeft -> Some(max 0 (session.SelectedColumn - 1))
+                    | ArrowRight -> Some((session ()).SelectedColumn + 1)
+                    | ArrowLeft -> Some(max 0 ((session ()).SelectedColumn - 1))
                     | _ -> None
 
                 nextColumn
@@ -543,7 +549,7 @@ module DataGrid =
 
         let handleScroll (delta: float32) =
             if isEnabled elem then
-                scrollTo (session.ScrollY - delta)
+                scrollTo ((session ()).ScrollY - delta)
 
         let enabled = isEnabled elem
 

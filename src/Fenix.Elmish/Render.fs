@@ -75,6 +75,7 @@ module Render =
         let mutable cachedResult: LayoutResult option = None
         let mutable cachedMetrics: WindowMetrics option = None
         let mutable focusState = Focus.initial
+        let controlState = ControlStateStore()
 
         let mutable stateModel = Unchecked.defaultof<'model>
         let mutable stateView = Unchecked.defaultof<Element>
@@ -108,7 +109,7 @@ module Render =
         let initialize () =
             let initModel, initCmd = program.Init()
             stateModel <- initModel
-            stateView <- program.View initModel dispatch |> KeyboardNavigation.withKeys
+            stateView <- program.View initModel dispatch |> KeyboardNavigation.withKeysIn controlState
             viewDirty <- false
 
             Logger.info LogArea.Elmish (obj ()) (sprintf "Model initialized, %d commands" initCmd.Length)
@@ -123,7 +124,9 @@ module Render =
                 match inputView with
                 | Some(version, tree) when version = modelVersion -> tree
                 | _ ->
-                    let tree = program.View stateModel dispatch |> KeyboardNavigation.withKeys
+                    let tree =
+                        program.View stateModel dispatch |> KeyboardNavigation.withKeysIn controlState
+
                     inputView <- Some(modelVersion, tree)
                     tree
 
@@ -544,7 +547,8 @@ module Render =
                                 stateView <-
                                     match inputView with
                                     | Some(version, tree) when version = modelVersion -> tree
-                                    | _ -> program.View stateModel dispatch |> KeyboardNavigation.withKeys
+                                    | _ ->
+                                        program.View stateModel dispatch |> KeyboardNavigation.withKeysIn controlState
 
                                 inputView <- None
                                 viewDirty <- false

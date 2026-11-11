@@ -11,8 +11,9 @@ module ListView =
     let virtualizationThreshold = 50
     let scrollbarWidth = 8f
 
-    let private scrollOffsets =
-        System.Collections.Concurrent.ConcurrentDictionary<string, float32>()
+    [<Sealed>]
+    type private ListSlot() =
+        member val Offset = 0f with get, set
 
     let maxScrollOffset (itemCount: int) (viewportHeight: float32) =
         max 0f (float32 itemCount * rowHeight - max 0f viewportHeight)
@@ -97,27 +98,20 @@ module ListView =
         (props: Prop list)
         (onSelected: int -> unit)
         : Element =
-        let elem =
-            { Element.Default with
-                Kind = ListView
-                Key = Some "listview" }
+        let elem = { Element.Default with Kind = ListView }
 
         let elem = List.fold (fun e p -> p e) elem props
-        let controlKey = elem.Key |> Option.defaultValue "listview"
+        let cell = StateCell("listview")
+        let slot () = cell.GetOrCreate ListSlot
         let itemArray = Array.ofList items
-
-        let initialOffset =
-            match scrollOffsets.TryGetValue controlKey with
-            | true, offset -> offset
-            | _ -> 0f
 
         let extra =
             elem.Extra
             |> fun map -> map.Add(Keys.selectedindex, box selectedIndex)
-            |> fun map -> map.Add(Keys.scrollY, box initialOffset)
+            |> fun map -> map.Add(Keys.scrollY, box (slot ()).Offset)
+            |> fun map -> map.Add(ElementKeys.StateBinder, ControlState.bindOf cell)
 
         let mutable currentSelected = selectedIndex
-        let mutable currentOffset = initialOffset
         let mutable renderedRect: Rect option = None
 
         let bounds () =
@@ -133,9 +127,8 @@ module ListView =
         let scrollTo offset =
             let next = clampScrollOffset itemArray.Length (viewportHeight ()) offset
 
-            if next <> currentOffset then
-                currentOffset <- next
-                scrollOffsets.[controlKey] <- next
+            if next <> (slot ()).Offset then
+                (slot ()).Offset <- next
 
         let renderCallback
             (canvas: ICanvas)
@@ -150,9 +143,8 @@ module ListView =
             canvas.DrawRect(result.Rect, Some background, element.Border)
             canvas.PushClip(result.Rect)
 
-            currentOffset <- clampScrollOffset itemArray.Length result.Rect.Height currentOffset
-
-            scrollOffsets.[controlKey] <- currentOffset
+            (slot ()).Offset <- clampScrollOffset itemArray.Length result.Rect.Height (slot ()).Offset
+            let currentOffset = (slot ()).Offset
 
             let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
 
@@ -210,7 +202,8 @@ module ListView =
 
         let handlePointerDown (point: Point) =
             if isEnabled elem then
-                indexAt (bounds ()) currentOffset itemArray.Length point |> Option.iter select
+                indexAt (bounds ()) (slot ()).Offset itemArray.Length point
+                |> Option.iter select
 
         let handleKey (key: Key) (_modifiers: KeyModifiers) =
             if isEnabled elem then
@@ -227,7 +220,7 @@ module ListView =
 
         let handleScroll (delta: float32) =
             if isEnabled elem then
-                scrollTo (currentOffset - delta)
+                scrollTo ((slot ()).Offset - delta)
 
         let enabled = isEnabled elem
 

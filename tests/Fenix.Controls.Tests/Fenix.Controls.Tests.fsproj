@@ -8,6 +8,7 @@
     <Compile Include="RadioButtonTests.fs" />
     <Compile Include="SliderTests.fs" />
     <Compile Include="TextInputTests.fs" />
+    <Compile Include="ControlStateTests.fs" />
     <Compile Include="EditingTests.fs" />
     <Compile Include="TreeViewTests.fs" />
     <Compile Include="ListViewTests.fs" />

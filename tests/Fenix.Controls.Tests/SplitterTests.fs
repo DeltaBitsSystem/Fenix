@@ -145,7 +145,7 @@ let tests =
 
           test "Splitter.create sets Key" {
               let elem = Splitter.create theme Horizontal 0.5f [] Element.Default Element.Default
-              Expect.equal elem.Key (Some "splitter") "Key should be splitter"
+              Expect.isNone elem.Key "Key should be assigned by tree identity"
           }
 
           test "Splitter.create sets Theme" {

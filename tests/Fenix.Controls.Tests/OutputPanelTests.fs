@@ -108,6 +108,9 @@ let private rounded (canvas: RecordingCanvas) =
         | RoundedRect rect -> Some rect
         | _ -> None)
 
+let private panelIn (store: ControlStateStore) messages keyName =
+    ControlState.resolve store (OutputPanel.create theme messages [ key keyName ] ignore)
+
 let tests =
     testList
         "OutputPanel"
@@ -136,7 +139,7 @@ let tests =
 
           test "OutputPanel.create sets Key" {
               let elem = OutputPanel.create theme [] [] (fun () -> ())
-              Expect.equal elem.Key (Some "outputPanel") "Key should be outputPanel"
+              Expect.isNone elem.Key "Key should be assigned by tree identity"
           }
 
           test "OutputPanel.create sets Theme" {
@@ -237,6 +240,7 @@ let tests =
 
           test "new output follows the tail while the panel is at the bottom" {
               let keyName = "output-tail"
+              let store = ControlStateStore()
 
               let rect =
                   { X = 0f
@@ -244,13 +248,12 @@ let tests =
                     Width = 400f
                     Height = 132f }
 
-              OutputPanel.create theme (messages 6) [ key keyName ] ignore
+              panelIn store (messages 6) keyName
               |> fun element -> render element rect
               |> ignore
 
               let canvas =
-                  OutputPanel.create theme (messages 7) [ key keyName ] ignore
-                  |> fun element -> render element rect
+                  panelIn store (messages 7) keyName |> fun element -> render element rect
 
               let expected = OutputPanel.contentHeight 7 - 100f
               Expect.equal (offsetAt rect 6 canvas) expected "The newest line sits at the bottom"
@@ -258,6 +261,7 @@ let tests =
 
           test "scrolling up preserves the position when new output arrives" {
               let keyName = "output-preserve"
+              let store = ControlStateStore()
 
               let rect =
                   { X = 0f
@@ -265,16 +269,16 @@ let tests =
                     Width = 400f
                     Height = 132f }
 
-              let first = OutputPanel.create theme (messages 8) [ key keyName ] ignore
+              let first = panelIn store (messages 8) keyName
               render first rect |> ignore
               first.OnScroll.Value 30f
 
-              let second = OutputPanel.create theme (messages 9) [ key keyName ] ignore
+              let second = panelIn store (messages 9) keyName
               let canvas = render second rect
 
               Expect.equal (offsetAt rect 3 canvas) 46f "The offset from before the new message is preserved"
 
-              let third = OutputPanel.create theme (messages 10) [ key keyName ] ignore
+              let third = panelIn store (messages 10) keyName
               let canvas = render third rect
 
               Expect.equal (offsetAt rect 3 canvas) 46f "Further output keeps the detached position"
@@ -282,6 +286,7 @@ let tests =
 
           test "scrolling back to the bottom re-enables tail follow" {
               let keyName = "output-refollow"
+              let store = ControlStateStore()
 
               let rect =
                   { X = 0f
@@ -289,14 +294,13 @@ let tests =
                     Width = 400f
                     Height = 132f }
 
-              let first = OutputPanel.create theme (messages 8) [ key keyName ] ignore
+              let first = panelIn store (messages 8) keyName
               render first rect |> ignore
               first.OnScroll.Value 30f
               first.OnScroll.Value -1000f
 
               let canvas =
-                  OutputPanel.create theme (messages 9) [ key keyName ] ignore
-                  |> fun element -> render element rect
+                  panelIn store (messages 9) keyName |> fun element -> render element rect
 
               Expect.equal (offsetAt rect 8 canvas) 98f "Following resumes at the new bottom"
           }
