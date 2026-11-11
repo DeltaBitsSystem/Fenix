@@ -103,6 +103,42 @@ fn srgbToLinear(c: vec3<f32>) -> vec3<f32> {
     return select(low, high, c > vec3<f32>(0.04045));
 }
 
+fn erfApprox(x: vec2<f32>) -> vec2<f32> {
+    let s = sign(x);
+    let a = abs(x);
+    var t = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    t = t * t;
+    return s - s / (t * t);
+}
+
+fn gaussian(x: f32, sigma: f32) -> f32 {
+    return exp(-(x * x) / (2.0 * sigma * sigma)) / (2.5066282746 * sigma);
+}
+
+fn shadowRow(x: f32, y: f32, sigma: f32, corner: f32, halfSize: vec2<f32>) -> f32 {
+    let delta = min(halfSize.y - corner - abs(y), 0.0);
+    let curved = halfSize.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
+    let integral = 0.5 + 0.5 * erfApprox((vec2<f32>(x) + vec2<f32>(-curved, curved)) * (0.70710678 / sigma));
+    return integral.y - integral.x;
+}
+
+fn roundedBoxShadow(halfSize: vec2<f32>, point: vec2<f32>, sigma: f32, corner: f32) -> f32 {
+    let low = point.y - halfSize.y;
+    let high = point.y + halfSize.y;
+    let start = clamp(-3.0 * sigma, low, high);
+    let finish = clamp(3.0 * sigma, low, high);
+    let step = (finish - start) / 6.0;
+    var y = start + step * 0.5;
+    var value = 0.0;
+
+    for (var i = 0; i < 6; i = i + 1) {
+        value = value + shadowRow(point.x, point.y - y, sigma, corner, halfSize) * gaussian(y, sigma) * step;
+        y = y + step;
+    }
+
+    return value;
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let kind = i32(round(input.params.x));
@@ -126,8 +162,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             coverage = 1.0 - smoothstep(-aa, aa, distance);
         }
     } else if (kind == 3) {
-        let soft = max(input.params.w, aa);
-        coverage = 1.0 - smoothstep(-soft, soft, distance);
+        let shadowHalf = input.rawUv.xy;
+        let sigma = input.params.w;
+
+        if (sigma < 0.3) {
+            coverage = 1.0 - smoothstep(-aa, aa, sdRoundBox(input.local, shadowHalf, input.params.y));
+        } else {
+            coverage = roundedBoxShadow(shadowHalf, input.local, sigma, input.params.y);
+        }
     } else if (kind == 5) {
         let strokeDistance = abs(distance) - input.params.z * 0.5;
         coverage = 1.0 - smoothstep(-aa, aa, strokeDistance);
@@ -1167,25 +1209,35 @@ type WebGpuUiRenderer
                   Width = rect.Width + shadow.Spread * 2f
                   Height = rect.Height + shadow.Spread * 2f }
 
-            let padding = max 0.5f (shadow.Blur * 1.5f)
+            if shadowRect.Width > 0f && shadowRect.Height > 0f then
+                let blur = max 0f shadow.Blur
+                let padding = max 0.5f (blur * 1.5f)
 
-            let paddedRect =
-                { X = shadowRect.X - padding
-                  Y = shadowRect.Y - padding
-                  Width = shadowRect.Width + padding * 2f
-                  Height = shadowRect.Height + padding * 2f }
+                let paddedRect =
+                    { X = shadowRect.X - padding
+                      Y = shadowRect.Y - padding
+                      Width = shadowRect.Width + padding * 2f
+                      Height = shadowRect.Height + padding * 2f }
 
-            addQuad
-                paddedRect
-                0f
-                0f
-                0f
-                0f
-                (colorToVector shadow.Color)
-                3f
-                (clampRadius shadowRect radius)
-                0f
-                (max 0f shadow.Blur)
+                let m = state.Transform
+                let determinant = abs (m.M11 * m.M22 - m.M12 * m.M21)
+                let transformScale = if determinant <= 1e-6f then 1f else sqrt determinant
+                let corner = clampRadius shadowRect (radius + max shadow.Spread 0f)
+
+                addInstanceExtra
+                    state.Transform
+                    paddedRect
+                    (shadowRect.Width * 0.5f * transformScale)
+                    (shadowRect.Height * 0.5f * transformScale)
+                    0f
+                    0f
+                    (colorToVector shadow.Color)
+                    3f
+                    corner
+                    0f
+                    (blur * 0.5f * transformScale)
+                    Vector4.Zero
+                    defaultQuadGroup
 
     let trimTransientPool () =
         let mutable total = transientPool.Values |> Seq.sumBy (fun pool -> pool.Count)

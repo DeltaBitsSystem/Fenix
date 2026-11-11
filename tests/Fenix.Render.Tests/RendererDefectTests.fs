@@ -210,4 +210,87 @@ let tests =
                   expectPixel frame 0 0 (255, 255, 255, 255) 2
                   expectPixel frame 63 63 (255, 255, 255, 255) 2
                   let r, _, _, _ = pixel frame 32 2
-                  Expect.isGreaterThan r 230 "rounded body is filled") ]
+                  Expect.isGreaterThan r 230 "rounded body is filled")
+
+          testCase "Shadows are soft Gaussian falloffs honouring blur, offset and spread" (fun _ ->
+              let luma frame x y =
+                  let r, _, _, _ = pixel frame x y
+                  r
+
+              withFrame 120 100 (fun canvas ->
+                  canvas.Clear Color.White
+
+                  canvas.DrawRectShadow(
+                      rect 40f 30f 40f 30f,
+                      Shadow.Drop(0f, 0f, 16f, Color.rgb 0uy 0uy 0uy),
+                      None,
+                      None
+                  ))
+              <| fun frame ->
+                  Expect.isLessThan (luma frame 60 45) 30 "inside the box the shadow is nearly opaque"
+                  let edge = luma frame 40 45
+                  Expect.isTrue (edge > 100 && edge < 160) $"the edge is about half covered, was {edge}"
+                  Expect.isGreaterThan (luma frame 4 45) 250 "far outside the blur radius is untouched"
+
+                  let ramp = [ 10..40 ] |> List.map (fun x -> luma frame x 45)
+                  Expect.isTrue (List.pairwise ramp |> List.forall (fun (a, b) -> b <= a + 1)) "the ramp is monotonic"
+                  Expect.isGreaterThan (ramp |> List.distinct |> List.length) 18 "the ramp has many levels, not bands"
+
+                  let steps = List.pairwise ramp |> List.map (fun (a, b) -> abs (a - b))
+                  Expect.isLessThan (List.max steps) 20 "no hard bands"
+
+              withFrame 120 100 (fun canvas ->
+                  canvas.Clear Color.White
+
+                  canvas.DrawRectShadow(
+                      rect 40f 30f 40f 30f,
+                      Shadow.Drop(20f, 0f, 8f, Color.rgb 0uy 0uy 0uy),
+                      None,
+                      None
+                  ))
+              <| fun frame ->
+                  Expect.isGreaterThan (luma frame 30 45) 235 "an offset shadow leaves the left side clean"
+                  Expect.isLessThan (luma frame 85 45) 30 "an offset shadow lands on the right"
+
+              withFrame 120 100 (fun canvas ->
+                  canvas.Clear Color.White
+
+                  canvas.DrawRectShadow(
+                      rect 40f 30f 40f 30f,
+                      { Shadow.Drop(0f, 0f, 4f, Color.rgb 0uy 0uy 0uy) with
+                          Spread = 10f },
+                      None,
+                      None
+                  ))
+              <| fun frame ->
+                  Expect.isLessThan (luma frame 33 45) 30 "spread grows the opaque area"
+                  Expect.isGreaterThan (luma frame 20 45) 235 "spread plus blur ends before the margin"
+
+              withFrame 120 100 (fun canvas ->
+                  canvas.Clear Color.White
+
+                  canvas.DrawRoundedRectShadow(
+                      rect 40f 30f 40f 30f,
+                      14f,
+                      Shadow.Drop(0f, 0f, 6f, Color.rgb 0uy 0uy 0uy),
+                      None,
+                      None
+                  ))
+              <| fun frame ->
+                  Expect.isGreaterThan
+                      (luma frame 41 31)
+                      (luma frame 41 45 + 40)
+                      "the rounded corner is lighter than the straight edge"
+
+              withFrame 120 100 (fun canvas ->
+                  canvas.Clear Color.White
+
+                  canvas.DrawRectShadow(
+                      rect 40f 30f 40f 30f,
+                      Shadow.Drop(0f, 0f, 0f, Color.rgb 0uy 0uy 0uy),
+                      None,
+                      None
+                  ))
+              <| fun frame ->
+                  expectPixel frame 60 45 (0, 0, 0, 255) 2
+                  expectPixel frame 36 45 (255, 255, 255, 255) 2) ]
