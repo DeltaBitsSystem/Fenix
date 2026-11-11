@@ -54,10 +54,164 @@ let private solid size r g b : ImageData =
       Height = size
       Pixels = Array.init (size * size * 4) (fun i -> [| r; g; b; 255uy |][i % 4]) }
 
+let private pt x y : Point = { X = x; Y = y }
+
+let private polygon fillRule (contours: (float32 * float32) list list) =
+    let builder = PathBuilder(fillRule)
+
+    for contour in contours do
+        match contour with
+        | (x, y) :: rest ->
+            builder.MoveTo(x, y)
+
+            for (px, py) in rest do
+                builder.LineTo(px, py)
+
+            builder.Close()
+        | [] -> ()
+
+    builder.Build()
+
+let private square x0 y0 x1 y1 = [ x0, y0; x1, y0; x1, y1; x0, y1 ]
+
+let private star = [ 50f, 4f; 82f, 96f; 4f, 38f; 96f, 38f; 18f, 96f ]
+
+let private coverage (mesh: PathMesh) (x: float32) (y: float32) =
+    let mutable count = 0
+
+    for index in 0..3 .. mesh.Indices.Length - 3 do
+        let a = mesh.Vertices[mesh.Indices[index]]
+        let b = mesh.Vertices[mesh.Indices[index + 1]]
+        let c = mesh.Vertices[mesh.Indices[index + 2]]
+        let d1 = (x - b.Px) * (a.Py - b.Py) - (a.Px - b.Px) * (y - b.Py)
+        let d2 = (x - c.Px) * (b.Py - c.Py) - (b.Px - c.Px) * (y - c.Py)
+        let d3 = (x - a.Px) * (c.Py - a.Py) - (c.Px - a.Px) * (y - a.Py)
+        let negative = d1 < 0f || d2 < 0f || d3 < 0f
+        let positive = d1 > 0f || d2 > 0f || d3 > 0f
+
+        if not (negative && positive) then
+            count <- count + 1
+
+    count
+
+let private windingAt (path: Path) (x: float) (y: float) =
+    let mutable winding = 0
+
+    for contour in PathTessellator.flatten path 0.05f do
+        let points = Array.ofList contour
+
+        for i in 0 .. points.Length - 1 do
+            let a = points[i]
+            let b = points[(i + 1) % points.Length]
+            let ay, by = float a.Y, float b.Y
+
+            if (ay <= y && by > y) || (by <= y && ay > y) then
+                let cross = (float b.X - float a.X) * (y - ay) - (x - float a.X) * (by - ay)
+
+                if ay <= y && by > y && cross > 0.0 then
+                    winding <- winding + 1
+                elif by <= y && ay > y && cross < 0.0 then
+                    winding <- winding - 1
+
+    winding
+
+let private expectFilled mesh (x: float32) (y: float32) filled =
+    let x = x + 0.0137f
+    let y = y + 0.0093f
+    let covered = coverage mesh x y
+    Expect.equal (covered > 0) filled $"({x},{y}) filled={filled} but covered by {covered} triangles"
+    Expect.isLessThanOrEqual covered 1 $"({x},{y}) must not be covered twice"
+
+let pathFillTests =
+    testList
+        "PathFill"
+        [ testCase "A pentagram centre is filled for NonZero and empty for EvenOdd" (fun _ ->
+              let nonZero = PathTessellator.fill (polygon NonZero [ star ]) 0.25f
+              let evenOdd = PathTessellator.fill (polygon EvenOdd [ star ]) 0.25f
+              expectFilled nonZero 50f 50f true
+              expectFilled evenOdd 50f 50f false
+              expectFilled nonZero 50f 20f true
+              expectFilled evenOdd 50f 20f true
+              expectFilled nonZero 50f 90f false
+              expectFilled nonZero 5f 90f false
+              expectFilled evenOdd 5f 90f false
+              expectFilled nonZero 95f 5f false)
+
+          testCase "Nested squares: same winding leaves a hole only for EvenOdd" (fun _ ->
+              let outer = square 10f 10f 90f 90f
+              let inner = square 30f 30f 70f 70f
+              let nonZero = PathTessellator.fill (polygon NonZero [ outer; inner ]) 0.25f
+              let evenOdd = PathTessellator.fill (polygon EvenOdd [ outer; inner ]) 0.25f
+              expectFilled nonZero 50f 50f true
+              expectFilled evenOdd 50f 50f false
+              expectFilled nonZero 20f 50f true
+              expectFilled evenOdd 20f 50f true
+              expectFilled nonZero 5f 50f false)
+
+          testCase "Nested squares with opposite winding leave a hole for both rules" (fun _ ->
+              let outer = square 10f 10f 90f 90f
+              let inner = List.rev (square 30f 30f 70f 70f)
+              let nonZero = PathTessellator.fill (polygon NonZero [ outer; inner ]) 0.25f
+              let evenOdd = PathTessellator.fill (polygon EvenOdd [ outer; inner ]) 0.25f
+              expectFilled nonZero 50f 50f false
+              expectFilled evenOdd 50f 50f false
+              expectFilled nonZero 20f 50f true
+              expectFilled evenOdd 80f 50f true)
+
+          testCase "Holes carved by several contours and disjoint shapes fill correctly" (fun _ ->
+              let contours =
+                  [ square 0f 0f 100f 100f
+                    List.rev (square 10f 10f 40f 40f)
+                    List.rev (square 60f 60f 90f 90f)
+                    square 200f 0f 220f 20f ]
+
+              let mesh = PathTessellator.fill (polygon NonZero contours) 0.25f
+              expectFilled mesh 25f 25f false
+              expectFilled mesh 75f 75f false
+              expectFilled mesh 50f 50f true
+              expectFilled mesh 25f 75f true
+              expectFilled mesh 210f 10f true
+              expectFilled mesh 150f 50f false)
+
+          testCase "Fill agrees with a reference winding number on complex paths" (fun _ ->
+              let rng = Random(7)
+
+              let randomLoop count =
+                  [ for _ in 1..count -> float32 (rng.Next(0, 200)) + 0.37f, float32 (rng.Next(0, 200)) + 0.11f ]
+
+              for rule in [ NonZero; EvenOdd ] do
+                  for trial in 1..20 do
+                      let path = polygon rule [ randomLoop 7; randomLoop 5 ]
+                      let mesh = PathTessellator.fill path 0.25f
+
+                      for gx in 0..19 do
+                          for gy in 0..19 do
+                              let x = float32 gx * 10f + 3.31f
+                              let y = float32 gy * 10f + 4.17f
+                              let winding = windingAt path (float x) (float y)
+
+                              let expected =
+                                  match rule with
+                                  | NonZero -> winding <> 0
+                                  | EvenOdd -> winding % 2 <> 0
+
+                              let covered = coverage mesh x y
+                              Expect.isLessThanOrEqual covered 1 $"trial {trial} ({x},{y}) double covered"
+                              Expect.equal (covered = 1) expected $"{rule} trial {trial} ({x},{y}) winding {winding}")
+
+          testCase "Circles and curves still fill as a single coverage" (fun _ ->
+              let mesh = PathTessellator.fill (Path.Circle(pt 50f 50f, 40f)) 0.1f
+              expectFilled mesh 50f 50f true
+              expectFilled mesh 85f 50f true
+              expectFilled mesh 95f 50f false
+              expectFilled mesh 12f 12f false) ]
+
 let tests =
     testList
         "Fenix.Render.Defects"
-        [ testCase "ImageFit.ScaleDown never upscales and Contain does" (fun _ ->
+        [ pathFillTests
+
+          testCase "ImageFit.ScaleDown never upscales and Contain does" (fun _ ->
               let image = ImageHandle(solid 8 255uy 0uy 0uy)
 
               withFrame 64 64 (fun canvas ->

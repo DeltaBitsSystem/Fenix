@@ -48,40 +48,20 @@ type PathStrokeOptions =
 
 type private Contour = { Points: Point list; Closed: bool }
 
+[<Struct>]
+type private FillEdge =
+    { X0: float
+      Y0: float
+      X1: float
+      Y1: float
+      Direction: int }
+
+    member this.XAt(y: float) =
+        this.X0 + (y - this.Y0) * (this.X1 - this.X0) / (this.Y1 - this.Y0)
+
 module PathTessellator =
     let private closeEnough (a: Point) (b: Point) =
         abs (a.X - b.X) <= 1e-5f && abs (a.Y - b.Y) <= 1e-5f
-
-    let private pointOnSegment (point: Point) (start: Point) (finish: Point) =
-        let cross =
-            (point.X - start.X) * (finish.Y - start.Y)
-            - (point.Y - start.Y) * (finish.X - start.X)
-
-        if abs cross > 1e-4f then
-            false
-        else
-            point.X >= min start.X finish.X - 1e-4f
-            && point.X <= max start.X finish.X + 1e-4f
-            && point.Y >= min start.Y finish.Y - 1e-4f
-            && point.Y <= max start.Y finish.Y + 1e-4f
-
-    let private signedArea (points: Point[]) =
-        let mutable area = 0f
-
-        for index in 0 .. points.Length - 1 do
-            let current = points[index]
-            let next = points[(index + 1) % points.Length]
-            area <- area + current.X * next.Y - next.X * current.Y
-
-        area * 0.5f
-
-    let private pointInTriangle (point: Point) (a: Point) (b: Point) (c: Point) =
-        let d1 = (point.X - b.X) * (a.Y - b.Y) - (a.X - b.X) * (point.Y - b.Y)
-        let d2 = (point.X - c.X) * (b.Y - c.Y) - (b.X - c.X) * (point.Y - c.Y)
-        let d3 = (point.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (point.Y - a.Y)
-        let hasNegative = d1 < -1e-5f || d2 < -1e-5f || d3 < -1e-5f
-        let hasPositive = d1 > 1e-5f || d2 > 1e-5f || d3 > 1e-5f
-        not (hasNegative && hasPositive)
 
     let private flattenPath (path: Path) (tolerance: float32) : Contour list =
         let tolerance = max 0.01f tolerance
@@ -267,80 +247,154 @@ module PathTessellator =
     let flatten (path: Path) (tolerance: float32) : Point list list =
         flattenPath path tolerance |> List.map (fun contour -> contour.Points)
 
-    let private triangulateFill (contours: Contour list) : PathMesh =
+    let private fillEdges (contours: Contour list) : FillEdge[] =
+        let edges = ResizeArray<FillEdge>()
+
+        for contour in contours do
+            let points = contour.Points |> Array.ofList
+
+            if points.Length >= 3 then
+                for index in 0 .. points.Length - 1 do
+                    let a = points[index]
+                    let b = points[(index + 1) % points.Length]
+                    let ax, ay, bx, by = float a.X, float a.Y, float b.X, float b.Y
+
+                    if ay < by then
+                        edges.Add
+                            { X0 = ax
+                              Y0 = ay
+                              X1 = bx
+                              Y1 = by
+                              Direction = 1 }
+                    elif by < ay then
+                        edges.Add
+                            { X0 = bx
+                              Y0 = by
+                              X1 = ax
+                              Y1 = ay
+                              Direction = -1 }
+
+        edges.ToArray() |> Array.sortBy (fun edge -> edge.Y0)
+
+    let private crossingHeights (edges: FillEdge[]) (heights: ResizeArray<float>) =
+        for i in 0 .. edges.Length - 1 do
+            let a = edges[i]
+            let mutable j = i + 1
+
+            while j < edges.Length && edges[j].Y0 < a.Y1 do
+                let b = edges[j]
+
+                if max (min a.X0 a.X1) (min b.X0 b.X1) <= min (max a.X0 a.X1) (max b.X0 b.X1) then
+                    let dax = a.X1 - a.X0
+                    let day = a.Y1 - a.Y0
+                    let dbx = b.X1 - b.X0
+                    let dby = b.Y1 - b.Y0
+                    let denominator = dax * dby - day * dbx
+
+                    if abs denominator > 1e-12 then
+                        let ox = b.X0 - a.X0
+                        let oy = b.Y0 - a.Y0
+                        let t = (ox * dby - oy * dbx) / denominator
+                        let u = (ox * day - oy * dax) / denominator
+
+                        if t > 1e-9 && t < 1.0 - 1e-9 && u > 1e-9 && u < 1.0 - 1e-9 then
+                            heights.Add(a.Y0 + t * day)
+
+                j <- j + 1
+
+    let private slabEpsilon = 1e-7
+
+    let private triangulateFill (rule: FillRule) (contours: Contour list) : PathMesh =
+        let edges = fillEdges contours
         let vertices = ResizeArray<PathVertex>()
         let indices = ResizeArray<int>()
 
-        for contour in contours do
-            let mutable points = contour.Points |> Array.ofList
+        if edges.Length > 0 then
+            let candidates = ResizeArray<float>()
 
-            if points.Length > 2 && closeEnough points[0] points[points.Length - 1] then
-                points <- Array.sub points 0 (points.Length - 1)
+            for edge in edges do
+                candidates.Add edge.Y0
+                candidates.Add edge.Y1
 
-            if points.Length >= 3 then
-                if signedArea points < 0f then
-                    Array.Reverse points
+            crossingHeights edges candidates
+            candidates.Sort()
+            let heights = ResizeArray<float>()
 
-                let remaining = ResizeArray<int>(Seq.init points.Length id)
-                let baseIndex = vertices.Count
+            for height in candidates do
+                if heights.Count = 0 || height - heights[heights.Count - 1] > slabEpsilon then
+                    heights.Add height
 
-                for point in points do
-                    vertices.Add { Px = point.X; Py = point.Y }
+            let inside winding =
+                match rule with
+                | NonZero -> winding <> 0
+                | EvenOdd -> winding &&& 1 <> 0
 
-                let mutable guard = 0
+            let active = ResizeArray<FillEdge>()
+            let spanning = ResizeArray<struct (float * FillEdge)>()
+            let mutable next = 0
 
-                while remaining.Count > 3 && guard < points.Length * points.Length + 16 do
-                    guard <- guard + 1
-                    let mutable found = false
-                    let mutable index = 0
+            let emit (left: FillEdge) (right: FillEdge) (top: float) (bottom: float) =
+                let lt = float32 (left.XAt top)
+                let rt = float32 (right.XAt top)
+                let lb = float32 (left.XAt bottom)
+                let rb = float32 (right.XAt bottom)
+                let t = float32 top
+                let b = float32 bottom
+                let first = vertices.Count
+                vertices.Add { Px = lt; Py = t }
+                vertices.Add { Px = rt; Py = t }
+                vertices.Add { Px = rb; Py = b }
+                vertices.Add { Px = lb; Py = b }
 
-                    while not found && index < remaining.Count do
-                        let previous = remaining[(index + remaining.Count - 1) % remaining.Count]
-                        let current = remaining[index]
-                        let next = remaining[(index + 1) % remaining.Count]
-                        let a = points[previous]
-                        let b = points[current]
-                        let c = points[next]
-                        let cross = (b.X - a.X) * (c.Y - b.Y) - (b.Y - a.Y) * (c.X - b.X)
+                if abs (rt - lt) > 1e-6f || abs (rb - lb) > 1e-6f then
+                    if abs (rt - lt) > 1e-6f then
+                        indices.Add first
+                        indices.Add(first + 1)
+                        indices.Add(first + 2)
 
-                        if cross > 1e-5f then
-                            let mutable contains = false
-                            let mutable other = 0
+                    if abs (rb - lb) > 1e-6f then
+                        indices.Add first
+                        indices.Add(first + 2)
+                        indices.Add(first + 3)
 
-                            while not contains && other < remaining.Count do
-                                let candidate = remaining[other]
+            for slab in 0 .. heights.Count - 2 do
+                let top = heights[slab]
+                let bottom = heights[slab + 1]
+                active.RemoveAll(fun edge -> edge.Y1 <= top + slabEpsilon) |> ignore
 
-                                if candidate <> previous && candidate <> current && candidate <> next then
-                                    let point = points[candidate]
+                while next < edges.Length && edges[next].Y0 < bottom - slabEpsilon do
+                    active.Add edges[next]
+                    next <- next + 1
 
-                                    if not (closeEnough point a || closeEnough point b || closeEnough point c) then
-                                        contains <- pointInTriangle point a b c
+                let middle = (top + bottom) * 0.5
+                spanning.Clear()
 
-                                other <- other + 1
+                for edge in active do
+                    if edge.Y0 <= top + slabEpsilon && edge.Y1 >= bottom - slabEpsilon then
+                        spanning.Add(struct (edge.XAt middle, edge))
 
-                            if not contains then
-                                indices.Add(baseIndex + previous)
-                                indices.Add(baseIndex + current)
-                                indices.Add(baseIndex + next)
-                                remaining.RemoveAt index
-                                found <- true
-                        else
-                            index <- index + 1
+                let ordered = spanning.ToArray() |> Array.sortBy (fun (struct (x, _)) -> x)
+                let mutable winding = 0
+                let mutable start = -1
 
-                    if not found then
-                        remaining.Clear()
+                for index in 0 .. ordered.Length - 1 do
+                    let struct (_, edge) = ordered[index]
+                    winding <- winding + edge.Direction
 
-                if remaining.Count = 3 then
-                    indices.Add(baseIndex + remaining[0])
-                    indices.Add(baseIndex + remaining[1])
-                    indices.Add(baseIndex + remaining[2])
+                    match inside winding, start with
+                    | true, -1 -> start <- index
+                    | false, first when first >= 0 ->
+                        let struct (_, left) = ordered[first]
+                        emit left edge top bottom
+                        start <- -1
+                    | _ -> ()
 
         { Vertices = vertices.ToArray()
           Indices = indices.ToArray()
           TriangleCount = indices.Count / 3 }
 
     let fill (path: Path) (tolerance: float32) : PathMesh =
-        flattenPath path tolerance |> triangulateFill
+        flattenPath path tolerance |> triangulateFill path.FillRule
 
     let private addTriangle
         (vertices: ResizeArray<PathVertex>)
