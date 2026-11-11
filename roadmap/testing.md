@@ -47,6 +47,16 @@ Filter with Expecto arguments:
 dotnet run --project tests/Fenix.Layout.Tests -- --filter "Align.Stretch"
 ```
 
+## GPU golden tests
+
+`tests/Fenix.Render.Tests` renders fixed scenes offscreen (Rgba8Unorm, fixed size, scale 1 or 2) and compares them with `tests/Fenix.Render.Tests/goldens/<name>.png`. Scenes: `shapes`, `gradients-shadows`, `text` (Inter and JetBrains Mono), `images`, `paths` (fill rules, joins, caps), `layers` (opacity, clip, blend modes, blur) and `dpi-2x`.
+
+- Comparison: a pixel differs when any channel differs by more than the scene's `Channel` tolerance; the test fails when differing pixels exceed `MaxRatio` of the frame. Default is 8 levels and 0.5%; text, paths and layers use 16 levels and 2% to absorb driver anti-aliasing and blur differences.
+- On failure the actual frame and a diff (red marks differing pixels) are written to `$FENIX_GOLDEN_OUT`, default `golden-failures/` next to the test binary. The message names the golden path, the differing pixel count and the maximum delta.
+- Update goldens after an intentional renderer change: `FENIX_GOLDEN_UPDATE=1 dotnet run --project tests/Fenix.Render.Tests -- --filter-test-list "Fenix.Render.Golden"`, then review every changed PNG by eye before committing. A failing golden is a renderer bug until proven otherwise; never regenerate to make a test pass.
+- Without a GPU the tests skip; `FENIX_GPU_REQUIRED=1` makes the suite fail instead. Linux CI installs Mesa lavapipe and runs with `FENIX_GPU_REQUIRED=1 FENIX_GPU_ADAPTER=vulkan FENIX_GPU_FALLBACK=1`, uploading `golden-failures` on failure. `scripts/gates.sh` runs the suite when `FENIX_GPU_SMOKE=1`.
+- Known renderer defects visible in the goldens are listed in the P10.V1 note in `roadmap/plan/10-renderer-and-gui.md`; goldens record current behavior and must be refreshed when those are fixed.
+
 ## Test ownership by phase
 
 The roadmap assigns coverage growth explicitly; a feature without an acceptance

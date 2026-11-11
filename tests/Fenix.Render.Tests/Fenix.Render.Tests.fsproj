@@ -2,7 +2,9 @@
   <ItemGroup>
     <Compile Include="UnitTests.fs" />
     <Compile Include="RenderTests.fs" />
+    <Compile Include="Golden.fs" />
     <Compile Include="GpuRendererTests.fs" />
+    <Compile Include="GoldenTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
