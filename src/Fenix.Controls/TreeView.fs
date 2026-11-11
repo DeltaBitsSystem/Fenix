@@ -322,3 +322,13 @@ module TreeView =
                     | None -> Some(fun () -> ())
             OnPointerDown = Some handlePointerDown
             OnKeyDown = Some handleKey }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.Tree
+                Items =
+                    flattenVisible nodes expanded
+                    |> List.map (fun row ->
+                        { Semantics.item row.Label with
+                            Selected = (initialSelected = Some row.Label)
+                            Expanded = if row.HasChildren then Some row.IsExpanded else None
+                            Level = row.Depth }) }

@@ -116,3 +116,9 @@ module RadioButton =
                     Some(fun () -> onChanged (not isSelected))
                 else
                     None }
+        |> Accessibility.focusable enabled
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.RadioButton
+                Name = Some label
+                Checked = Some isSelected }

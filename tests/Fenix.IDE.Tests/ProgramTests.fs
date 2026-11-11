@@ -740,4 +740,22 @@ let tests =
                   Expect.equal next.Process.RunId 8 "Stale process completions cannot reach the new project"
                   Expect.isTrue (not commands.IsEmpty) "The switch still loads the new project"
               finally
-                  Directory.Delete(root, true) ]
+                  Directory.Delete(root, true)
+          testCase "studio semantic tree is deterministic JSON naming the menu actions"
+          <| fun () ->
+              let first = StudioCapture.semanticsJson (state ())
+              let second = StudioCapture.semanticsJson (state ())
+              Expect.equal first second "Same state, same bytes"
+
+              use document = System.Text.Json.JsonDocument.Parse first
+              let root = document.RootElement
+              Expect.equal (root.GetProperty("role").GetString()) "window" "Root role"
+
+              let rec names (node: System.Text.Json.JsonElement) =
+                  [ match node.TryGetProperty "name" with
+                    | true, value -> yield value.GetString()
+                    | _ -> ()
+                    for child in node.GetProperty("children").EnumerateArray() do
+                        yield! names child ]
+
+              Expect.contains (names root) "Archivo" "The File menu is readable by an agent" ]

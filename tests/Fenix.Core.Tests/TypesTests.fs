@@ -89,7 +89,7 @@ let tests =
           } ]
 
 let allTests =
-    testList "Fenix.Core" [ tests; LoggingTests.tests; UndoRedoTests.tests ]
+    testList "Fenix.Core" [ tests; LoggingTests.tests; UndoRedoTests.tests; ContrastTests.tests ]
 
 [<EntryPoint>]
 let main argv =

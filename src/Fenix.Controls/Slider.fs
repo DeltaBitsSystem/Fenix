@@ -200,3 +200,12 @@ module Slider =
             OnPointerMove = Some handlePointer
             OnPointerUp = Some handlePointer
             OnKeyDown = Some handleKey }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.Slider
+                Value = Some(string initialValue)
+                Range =
+                    Some
+                        { Minimum = minVal
+                          Maximum = maxVal
+                          Current = initialValue } }

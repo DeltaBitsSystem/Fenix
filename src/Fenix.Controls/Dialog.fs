@@ -147,3 +147,8 @@ module Dialog =
                 Some(fun key _ ->
                     if isOpen && key = Escape then
                         onClose ()) }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.Dialog
+                Name = Some title
+                Hidden = not isOpen }

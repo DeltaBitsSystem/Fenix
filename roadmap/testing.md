@@ -1,23 +1,23 @@
 # Testing Strategy
 
-> Last updated: 2026-11-06. Counts verified by running every suite.
+> Last updated: 2026-11-11. Counts verified by running every suite.
 > Roadmap context: [ROADMAP.md](../ROADMAP.md). Baseline: [audit-2026-10-17.md](audit-2026-10-17.md).
 
 All test projects are Expecto console applications. Run them with
 `dotnet run`; `dotnet test` does not discover these tests and silently passes
 with zero tests.
 
-## Current coverage (2026-11-06)
+## Current coverage (2026-11-11)
 
 | Project | Tests | Status |
 |---|---:|---|
-| `Fenix.Core.Tests` | 27 | Passing |
+| `Fenix.Core.Tests` | 33 | Passing; includes WCAG contrast |
 | `Fenix.Layout.Tests` | 145 | Passing; incremental layout and text layout |
-| `Fenix.Dsl.Tests` | 33 | Passing; paint states, wrapping and truncation |
-| `Fenix.Elmish.Tests` | 87 | Passing; fresh handlers between frames, explicit focus, disabled buttons, runtime and interaction suite |
-| `Fenix.Controls.Tests` | 374 | Passing; typed property inputs, editing, splitter proportions, vector icons, diff, tabs, trees, grids and dialogs |
+| `Fenix.Dsl.Tests` | 41 | Passing; paint states, wrapping and truncation, semantic tree and contrast audit |
+| `Fenix.Elmish.Tests` | 89 | Passing; fresh handlers between frames, explicit focus, disabled buttons, keyboard audit, runtime and interaction suite |
+| `Fenix.Controls.Tests` | 379 | Passing; typed property inputs, editing, splitter proportions, vector icons, diff, tabs, trees, grids, dialogs, accessibility snapshots and keyboard reachability |
 | `Fenix.Designer.Tests` | 52 | Passing; clipboard IDs, resize snap/minimum, selection and atomic gesture undo |
-| `Fenix.IDE.Tests` | 108 | Passing; real controller edit/save/design/build/run, protected batch save/close, stale gesture rejection, local runners, NuGet argv and persistence; sequenced because runtime process ownership is shared |
+| `Fenix.IDE.Tests` | 109 | Passing; real controller edit/save/design/build/run, protected batch save/close, stale gesture rejection, local runners, NuGet argv and persistence; sequenced because runtime process ownership is shared |
 | `Fenix.Platform.Tests` | 29 | Passing; SDL input mapping and services |
 | `Fenix.Ai.Tests` | 119 | Passing against fake providers; no paid API calls |
 | `Fenix.Engine.Core.Tests` | 7 | Passing |

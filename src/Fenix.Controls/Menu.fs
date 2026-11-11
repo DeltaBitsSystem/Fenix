@@ -20,6 +20,7 @@ module Menu =
         { elem with
             Theme = Some theme
             OnClick = Some onClick }
+        |> Accessibility.focusable true
 
     let menuBar (theme: ExtendedTheme) (items: Element list) (props: Prop list) : Element =
         let elem =
@@ -99,3 +100,6 @@ module Menu =
         { elem with
             Theme = Some theme
             RenderCallback = Some renderCallback }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.Menu }

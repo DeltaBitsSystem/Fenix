@@ -9,7 +9,8 @@ let main argv =
         argv
         (Tests.testList
             "Fenix.Controls"
-            [ CheckboxTests.tests
+            [ AccessibilityTests.tests
+              CheckboxTests.tests
               ComboBoxTests.tests
               RadioButtonTests.tests
               SliderTests.tests

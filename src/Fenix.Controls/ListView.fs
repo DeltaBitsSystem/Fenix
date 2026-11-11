@@ -252,3 +252,11 @@ module ListView =
             OnPointerDown = Some handlePointerDown
             OnKeyDown = Some handleKey
             OnScroll = Some handleScroll }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.List
+                Items =
+                    items
+                    |> List.mapi (fun index label ->
+                        { Semantics.item label with
+                            Selected = (index = selectedIndex) }) }

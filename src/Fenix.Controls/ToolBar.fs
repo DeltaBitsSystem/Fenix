@@ -34,7 +34,10 @@ module ToolBar =
             Style =
                 { LayoutProps.Default with
                     Padding = Edges.Uniform 4f
-                    Align = Align.Center } }
+                    Align = Align.Center }
+            Semantics =
+                { Semantics.Default with
+                    Role = Some Role.Presentation } }
 
     let private itemElement (theme: ExtendedTheme) (item: ToolBarItem) (onAction: string -> unit) : Element =
         let label = item.Label |> Option.defaultValue ""
@@ -81,6 +84,12 @@ module ToolBar =
                         Some(fun () -> onAction item.Id)
                     else
                         None }
+            |> Accessibility.focusable item.IsEnabled
+            |> Semantics.withDefaults
+                { Semantics.Default with
+                    Role = Some Role.Button
+                    Name = Some label
+                    Checked = item.IsChecked }
 
         elem
 
@@ -155,3 +164,6 @@ module ToolBar =
         { elem with
             Theme = Some theme
             RenderCallback = Some renderCallback }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.Toolbar }

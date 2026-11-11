@@ -348,3 +348,8 @@ module TextInput =
             RenderCallback = Some renderCallback
             OnFocus = if enabled then Some(fun () -> ()) else None
             OnBlur = if enabled then Some(fun () -> ()) else None }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.TextBox
+                Name = if placeholder = "" then None else Some placeholder
+                Value = if masked then None else Some text }

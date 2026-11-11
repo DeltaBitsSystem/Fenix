@@ -5,6 +5,7 @@
   <ItemGroup>
     <Compile Include="Types.fs" />
     <Compile Include="ControlState.fs" />
+    <Compile Include="Semantics.fs" />
     <Compile Include="Builders.fs" />
     <Compile Include="Leaves.fs" />
     <Compile Include="Props.fs" />
@@ -12,6 +13,8 @@
     <Compile Include="ToLayout.fs" />
     <Compile Include="HitTest.fs" />
     <Compile Include="Paint.fs" />
+    <Compile Include="SemanticTree.fs" />
+    <Compile Include="ContrastAudit.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fenix.Core\Fenix.Core.fsproj" />
