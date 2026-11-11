@@ -8,7 +8,7 @@ open Fenix.Elmish
 open Fenix.Designer
 
 module Program =
-    let private capture path project mode panel =
+    let private prepareStudioState project mode panel =
         let initial, commands = Ide.init ()
         let mutable state = initial
 
@@ -54,8 +54,30 @@ module Program =
                     ReviewLines = result.Output |> List.map (fun line -> line.Text)
                     StatusMessage = sprintf "Git diff: codigo %d" result.ExitCode }
 
-        StudioCapture.write path state
+        state
+
+    let private capture path project mode panel =
+        StudioCapture.write path (prepareStudioState project mode panel)
         0
+
+    let private semantics (output: System.IO.TextWriter) project mode panel =
+        output.WriteLine(StudioCapture.semanticsJson (prepareStudioState project mode panel))
+        0
+
+    let private studioView modeName =
+        let mode =
+            match modeName with
+            | "design" -> DesignerView
+            | "review" -> ReviewView
+            | _ -> CodeView
+
+        let panel =
+            match modeName with
+            | "assistant" -> Some AssistantPanel
+            | "tasks" -> Some TasksPanel
+            | _ -> None
+
+        mode, panel
 
     let private runStudio projectPath =
         Logger.setSink (StdErrSink(LogLevel.Debug, []) :> ILogSink)
@@ -278,19 +300,12 @@ module Program =
         | [||] -> runStudio None
         | [| "--capture-studio"; path |] -> capture path None CodeView None
         | [| "--capture-studio"; path; project; modeName |] ->
-            let mode =
-                match modeName with
-                | "design" -> DesignerView
-                | "review" -> ReviewView
-                | _ -> CodeView
-
-            let panel =
-                match modeName with
-                | "assistant" -> Some AssistantPanel
-                | "tasks" -> Some TasksPanel
-                | _ -> None
-
+            let mode, panel = studioView modeName
             capture path (Some project) mode panel
+        | [| "--semantics-studio" |] -> semantics System.Console.Out None CodeView None
+        | [| "--semantics-studio"; project; modeName |] ->
+            let mode, panel = studioView modeName
+            semantics System.Console.Out (Some project) mode panel
         | [| "--studio"; path |] -> runStudio (Some path)
         | [| "--help" |]
         | [| "-h" |] ->

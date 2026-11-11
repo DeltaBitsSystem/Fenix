@@ -65,8 +65,8 @@ type ExtendedTheme =
           Surface = Color.rgb 30uy 41uy 59uy
           SurfaceRaised = Color.rgb 51uy 65uy 85uy
           Accent =
-            { Primary = Color.rgb 59uy 130uy 246uy
-              Hover = Color.rgb 37uy 99uy 235uy
+            { Primary = Color.rgb 37uy 99uy 235uy
+              Hover = Color.rgb 29uy 78uy 216uy
               Subtle = Color.rgb 30uy 58uy 138uy }
           Text =
             { Primary =
@@ -78,7 +78,7 @@ type ExtendedTheme =
               Secondary =
                 { FontFamily = "Arial"
                   Size = 14f
-                  Color = Color.rgb 148uy 163uy 184uy
+                  Color = Color.rgb 160uy 174uy 194uy
                   Bold = false
                   Italic = false }
               OnAccent =
@@ -100,11 +100,11 @@ type ExtendedTheme =
             { Background = Color.rgb 30uy 41uy 59uy
               Border = Color.rgb 71uy 85uy 105uy
               Text = Color.rgb 230uy 230uy 230uy
-              Placeholder = Color.rgb 148uy 163uy 184uy
+              Placeholder = Color.rgb 160uy 174uy 194uy
               Caret = Color.rgb 230uy 230uy 230uy }
           Slider =
             { Track = Color.rgb 51uy 65uy 85uy
-              Fill = Color.rgb 59uy 130uy 246uy
+              Fill = Color.rgb 37uy 99uy 235uy
               Thumb = Color.rgb 255uy 255uy 255uy }
           Interactive =
             { HoverBackground = Color.rgb 51uy 65uy 85uy
@@ -113,6 +113,84 @@ type ExtendedTheme =
               PressedBorder = Color.rgb 37uy 99uy 235uy
               DisabledBackground = Color.rgb 24uy 33uy 48uy
               DisabledForeground = Color.rgb 100uy 116uy 139uy } }
+
+[<RequireQualifiedAccess>]
+type Role =
+    | Window
+    | Group
+    | Label
+    | Button
+    | TextBox
+    | CheckBox
+    | RadioButton
+    | Slider
+    | ComboBox
+    | Image
+    | TabList
+    | Tab
+    | TabPanel
+    | List
+    | ListItem
+    | Tree
+    | TreeItem
+    | Grid
+    | Row
+    | Cell
+    | ColumnHeader
+    | Menu
+    | MenuBar
+    | MenuItem
+    | Toolbar
+    | Separator
+    | Dialog
+    | ScrollArea
+    | Log
+    | Presentation
+    | Custom of string
+
+type SemanticRange =
+    { Minimum: float32
+      Maximum: float32
+      Current: float32 }
+
+type SemanticItem =
+    { Label: string
+      Selected: bool
+      Expanded: bool option
+      Level: int
+      Cells: string list }
+
+type Semantics =
+    { Role: Role option
+      Name: string option
+      Description: string option
+      Value: string option
+      Checked: bool option
+      Selected: bool option
+      Expanded: bool option
+      Disabled: bool
+      Required: bool
+      Invalid: bool
+      Hidden: bool
+      Range: SemanticRange option
+      Headers: string list
+      Items: SemanticItem list }
+
+    static member Default =
+        { Role = None
+          Name = None
+          Description = None
+          Value = None
+          Checked = None
+          Selected = None
+          Expanded = None
+          Disabled = false
+          Required = false
+          Invalid = false
+          Hidden = false
+          Range = None
+          Headers = []
+          Items = [] }
 
 type ElementKind =
     | Box
@@ -171,7 +249,8 @@ type Element =
       Theme: ExtendedTheme option
       Gradient: LinearGradient option
       Shadow: Shadow option
-      Image: ImageHandle option }
+      Image: ImageHandle option
+      Semantics: Semantics }
 
     static member Default =
         { Kind = Box
@@ -208,7 +287,8 @@ type Element =
           Theme = None
           Gradient = None
           Shadow = None
-          Image = None }
+          Image = None
+          Semantics = Semantics.Default }
 
 type Prop = Element -> Element
 

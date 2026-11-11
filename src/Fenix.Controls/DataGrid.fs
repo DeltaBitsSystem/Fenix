@@ -22,6 +22,7 @@ module DataGrid =
     let resizeHandleWidth = 4f
     let virtualizationThreshold = 50
     let scrollbarWidth = 8f
+    let semanticRowLimit = 200
 
     type private GridSession() =
         member val ScrollY = 0f with get, set
@@ -583,3 +584,21 @@ module DataGrid =
             OnPointerUp = Some handlePointerUp
             OnKeyDown = Some handleKey
             OnScroll = Some handleScroll }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.Grid
+                Headers = columns |> List.map (fun column -> column.Header)
+                Description =
+                    if rowArray.Length > semanticRowLimit then
+                        Some(sprintf "%d of %d rows" semanticRowLimit rowArray.Length)
+                    else
+                        None
+                Items =
+                    rows
+                    |> List.truncate semanticRowLimit
+                    |> List.mapi (fun index row ->
+                        let cells = columns |> List.map (fun column -> column.accessor row)
+
+                        { Semantics.item (List.tryHead cells |> Option.defaultValue "") with
+                            Selected = (index = initial.SelectedRow)
+                            Cells = cells }) }

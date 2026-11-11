@@ -137,3 +137,9 @@ module Checkbox =
                     Some(fun () -> onChanged (not isChecked))
                 else
                     None }
+        |> Accessibility.focusable enabled
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.CheckBox
+                Name = Some label
+                Checked = Some isChecked }

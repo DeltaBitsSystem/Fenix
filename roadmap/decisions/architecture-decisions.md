@@ -439,3 +439,22 @@
   physics, editor) build above `Fenix.Engine.Core` without touching the
   renderer. The engine solution and `Fenix.slnx` both build the samples, so
   regressions surface in the normal build.
+
+## ADR-0018 — The semantic tree is the platform-neutral accessibility source
+
+- Status: accepted; semantic tree implemented, platform bridges deferred (2026-11-11).
+- Context: P10.G3 adds typed `Semantics` on `Element`. Screen readers on each
+  OS expect their own protocol, and AI agents need the same information as a
+  deterministic machine interface.
+- Decision: `SemanticTree.build` (Element tree plus layout to role, name,
+  value, state, bounds and children, with ids reusing control keys or tree
+  paths) is the single platform-neutral source. Its JSON form is the agent
+  interface. Native bridges are future platform-layer adapters that only
+  consume the tree: AT-SPI over D-Bus on Linux, UI Automation on Windows and
+  NSAccessibility on macOS. They live beside `Fenix.Platform.*`, never in
+  `Fenix.Dsl` or `Fenix.Controls`, and no control may depend on a bridge.
+  No bridge is implemented in P10.
+- Consequences: controls declare meaning once; adding a platform means writing
+  one adapter plus focus and action routing, not touching controls. Tree
+  snapshots, the keyboard audit and the contrast audit are tested without any
+  OS accessibility stack.

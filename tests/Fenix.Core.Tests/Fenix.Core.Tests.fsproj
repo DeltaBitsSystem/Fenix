@@ -2,6 +2,7 @@
   <ItemGroup>
     <Compile Include="LoggingTests.fs" />
     <Compile Include="UndoRedoTests.fs" />
+    <Compile Include="ContrastTests.fs" />
     <Compile Include="TypesTests.fs" />
   </ItemGroup>
   <ItemGroup>

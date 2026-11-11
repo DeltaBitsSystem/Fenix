@@ -4,6 +4,7 @@ open Fenix.Core
 open Fenix.Render
 open Fenix.Layout
 open Fenix.Dsl
+open Fenix.Platform
 
 type TabItem =
     { Id: string
@@ -291,4 +292,21 @@ module DocumentTabs =
             Theme = Some theme
             RenderCallback = Some renderCallback
             OnClick = Some handleClick
-            OnPointerDown = Some handlePointerDown }
+            OnPointerDown = Some handlePointerDown
+            OnKeyDown =
+                Some(fun key _ ->
+                    let activeIndex = tabs |> List.tryFindIndex (fun tab -> tab.Id = activeTabId)
+
+                    match key, activeIndex with
+                    | ArrowLeft, Some index when index > 0 -> onTabClick tabs.[index - 1].Id
+                    | ArrowRight, Some index when index < tabs.Length - 1 -> onTabClick tabs.[index + 1].Id
+                    | _ -> ()) }
+        |> Accessibility.focusable true
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.TabList
+                Items =
+                    tabs
+                    |> List.map (fun tab ->
+                        { Semantics.item (if tab.IsDirty then tab.Title + " (modified)" else tab.Title) with
+                            Selected = (tab.Id = activeTabId) }) }

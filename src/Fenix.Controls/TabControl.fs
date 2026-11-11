@@ -4,6 +4,7 @@ open Fenix.Core
 open Fenix.Render
 open Fenix.Layout
 open Fenix.Dsl
+open Fenix.Platform
 
 module TabControl =
     let tabHeight = 36f
@@ -146,4 +147,19 @@ module TabControl =
             Theme = Some theme
             RenderCallback = Some renderCallback
             OnClick = Some handleClick
-            OnPointerDown = Some handlePointerDown }
+            OnPointerDown = Some handlePointerDown
+            OnKeyDown =
+                Some(fun key _ ->
+                    match key with
+                    | ArrowLeft when activeIndex > 0 -> onTabChanged (activeIndex - 1)
+                    | ArrowRight when activeIndex < tabs.Length - 1 -> onTabChanged (activeIndex + 1)
+                    | _ -> ()) }
+        |> Accessibility.focusable true
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.TabList
+                Items =
+                    tabs
+                    |> List.mapi (fun index (label, _) ->
+                        { Semantics.item label with
+                            Selected = (index = activeIndex) }) }

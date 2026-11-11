@@ -24,6 +24,32 @@ module Props =
             { element with
                 Extra = element.Extra.Add("controls.isEnabled", box value) }
 
+    let private withSemantics change : Prop =
+        fun element ->
+            { element with
+                Semantics = change element.Semantics }
+
+    let role value : Prop =
+        withSemantics (fun s -> { s with Role = Some value })
+
+    let accessibleName value : Prop =
+        withSemantics (fun s -> { s with Name = Some value })
+
+    let accessibleDescription value : Prop =
+        withSemantics (fun s -> { s with Description = Some value })
+
+    let accessibleValue value : Prop =
+        withSemantics (fun s -> { s with Value = Some value })
+
+    let required value : Prop =
+        withSemantics (fun s -> { s with Required = value })
+
+    let invalid value : Prop =
+        withSemantics (fun s -> { s with Invalid = value })
+
+    let decorative: Prop =
+        withSemantics (fun s -> { s with Role = Some Role.Presentation })
+
     let masked value : Prop =
         fun element ->
             { element with

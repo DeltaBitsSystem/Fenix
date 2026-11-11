@@ -735,6 +735,8 @@ module Commands =
               "  Fenix.IDE commands"
               "  Fenix.IDE command <id> ['<json>']"
               "  Fenix.IDE --design validate|inspect|apply|export ..."
+              "  Fenix.IDE --capture-studio SALIDA.ppm [PROYECTO MODO]"
+              "  Fenix.IDE --semantics-studio [PROYECTO MODO]"
               "  Fenix.IDE --help"
               "  Fenix.IDE" ]
             |> String.concat Environment.NewLine

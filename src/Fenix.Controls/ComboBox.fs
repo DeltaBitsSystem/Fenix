@@ -305,3 +305,13 @@ module ComboBox =
             OnPointerMove = Some handlePointerMove
             OnPointerUp = Some handlePointerUp
             OnKeyDown = Some handleKey }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.ComboBox
+                Value = items |> List.tryItem selectedIndex
+                Expanded = Some false
+                Items =
+                    items
+                    |> List.mapi (fun index label ->
+                        { Semantics.item label with
+                            Selected = (index = selectedIndex) }) }

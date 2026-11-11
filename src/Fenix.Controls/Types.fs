@@ -46,6 +46,17 @@ type SliderState =
 
     static member Default = { Value = 0.5f }
 
+module internal Accessibility =
+    let focusable (enabled: bool) (element: Element) : Element =
+        if enabled then
+            { element with
+                OnFocus = element.OnFocus |> Option.orElse (Some ignore)
+                OnBlur = element.OnBlur |> Option.orElse (Some ignore) }
+        else
+            { element with
+                OnFocus = None
+                OnBlur = None }
+
 module internal TextLayout =
     let centeredBaseline (rect: Rect) (metrics: TextMetrics) =
         rect.Y + (rect.Height - metrics.Height) / 2f + metrics.Baseline

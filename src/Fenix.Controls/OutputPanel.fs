@@ -285,3 +285,7 @@ module OutputPanel =
             RenderCallback = Some renderCallback
             OnPointerDown = Some handlePointerDown
             OnScroll = Some handleScroll }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.Log
+                Items = messages |> List.map (fun message -> Semantics.item message.Text) }

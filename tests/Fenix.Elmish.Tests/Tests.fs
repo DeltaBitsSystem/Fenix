@@ -11,6 +11,7 @@ let main argv =
             "Fenix.Elmish"
             [ CmdTests.tests
               KeyboardNavigationTests.tests
+              KeyboardAuditTests.tests
               FocusTests.tests
               ProgramTests.tests
               RuntimeTests.tests
