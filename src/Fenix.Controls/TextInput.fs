@@ -10,7 +10,6 @@ open Fenix.Controls.Editor
 
 module TextInput =
 
-    let private padding = 8f
 
     let private isEnabled (element: Element) =
         match element.Extra.TryFind "controls.isEnabled" with
@@ -78,6 +77,7 @@ module TextInput =
         (onChanged: string -> unit)
         : Element =
         let cell = StateCell("textInput")
+        let padding = theme.Input.Padding.Left
 
         let runtime () =
             cell.GetOrCreate(fun () -> TextInputRuntime text)
@@ -154,10 +154,10 @@ module TextInput =
             let textColor =
                 if not enabled then
                     { ts with
-                        Color = theme.Interactive.DisabledForeground }
+                        Color = theme.Input.DisabledText }
                 elif isEmpty then
                     { ts with
-                        Color = theme.Text.Secondary.Color }
+                        Color = theme.Input.Placeholder }
                 else
                     ts
 
@@ -189,20 +189,21 @@ module TextInput =
             (runtime ()).LastStyle <- Some ts
 
             let borderColor =
-                if not enabled then theme.Interactive.DisabledForeground
-                elif pressed then theme.Interactive.PressedBorder
-                elif hovered then theme.Interactive.HoverBorder
-                else theme.Border.Default
+                if not enabled then theme.Input.DisabledText
+                elif focused then theme.Input.FocusBorder
+                elif pressed then theme.Input.FocusBorder
+                elif hovered then theme.Input.HoverBorder
+                else theme.Input.Border
 
             let backgroundColor =
                 if enabled then
                     theme.Input.Background
                 else
-                    theme.Interactive.DisabledBackground
+                    theme.Input.DisabledBackground
 
             canvas.DrawRoundedRect(
                 result.Rect,
-                theme.CornerRadius,
+                theme.Input.Radius,
                 Some { Color = backgroundColor },
                 Some
                     { Width = theme.BorderWidth
@@ -231,7 +232,7 @@ module TextInput =
                       Y = textTop
                       Width = max 0f (endX - startX)
                       Height = textSize.Height },
-                    Some { Color = theme.Accent.Subtle },
+                    Some { Color = theme.Input.Selection },
                     None
                 ))
 

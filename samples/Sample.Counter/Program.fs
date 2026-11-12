@@ -13,42 +13,15 @@ open Fenix.Dsl.Props
 
 
 
-type Model = { Theme: ExtendedTheme; Count: int }
+type Model = { Theme: Theme; Count: int }
 
 type Msg =
     | Increment
     | Decrement
     | ToggleTheme
 
-let darkTheme = ExtendedTheme.Default
-
-let lightTheme =
-    { darkTheme with
-        Background = Color.rgb 241uy 245uy 249uy
-        Surface = Color.rgb 255uy 255uy 255uy
-        SurfaceRaised = Color.rgb 248uy 250uy 252uy
-        Text =
-            { Primary =
-                { FontFamily = "Arial"
-                  Size = 16f
-                  Color = Color.rgb 15uy 23uy 42uy
-                  Bold = false
-                  Italic = false }
-              Secondary =
-                { FontFamily = "Arial"
-                  Size = 14f
-                  Color = Color.rgb 71uy 85uy 105uy
-                  Bold = false
-                  Italic = false }
-              OnAccent =
-                { FontFamily = "Arial"
-                  Size = 14f
-                  Color = Color.White
-                  Bold = false
-                  Italic = false } }
-        Border =
-            { Default = Color.rgb 203uy 213uy 225uy
-              Width = 1f } }
+let darkTheme = Themes.dark
+let lightTheme = Themes.light
 
 let init () =
     { Theme = darkTheme; Count = 0 }, Cmd.none
@@ -145,5 +118,5 @@ let main _ =
             .CreateWindow("Fenix Counter", { Width = 420f; Height = 380f })
 
     use presenter = new WebGpuSdlPresenter(host, None)
-    Render.run host presenter (Color.rgb 15uy 23uy 42uy) darkTheme mapInputToMsg view program
+    Render.runWithTheme host presenter Themes.dark.Background (fun model -> model.Theme) mapInputToMsg view program
     0

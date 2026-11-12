@@ -321,23 +321,23 @@ let tests =
 
               Expect.equal (List.item 1 fills) theme.Accent.Hover "Hover uses the accent hover fill"
 
-              Expect.equal (List.item 2 fills) theme.Interactive.HoverBorder "Hover uses the interactive hover thumb"
+              Expect.equal (List.item 2 fills) theme.Slider.ThumbHover "Hover uses the hover thumb token"
           }
 
           test "Slider pressed uses the interactive pressed colors" {
               let elem = Slider.create theme 0.5f 0f 1f [ width 200f; pressed ] ignore
               let fills = render elem
               Expect.equal (List.item 0 fills) theme.Interactive.PressedBackground "Press uses the pressed track"
-              Expect.equal (List.item 1 fills) theme.Interactive.PressedBorder "Press uses the pressed fill"
-              Expect.equal (List.item 2 fills) theme.Interactive.PressedBorder "Press uses the pressed thumb"
+              Expect.equal (List.item 1 fills) theme.Accent.Hover "Press uses the accent hover fill"
+              Expect.equal (List.item 2 fills) theme.Slider.ThumbPressed "Press uses the pressed thumb"
           }
 
           test "disabled Slider paints muted track, fill and thumb" {
               let elem = Slider.create theme 0.5f 0f 1f [ width 200f; disabled ] ignore
               let fills = render elem
-              Expect.equal (List.item 0 fills) theme.Interactive.DisabledBackground "Disabled track is muted"
-              Expect.equal (List.item 1 fills) theme.Interactive.DisabledForeground "Disabled fill is muted"
-              Expect.equal (List.item 2 fills) theme.Interactive.DisabledForeground "Disabled thumb is muted"
+              Expect.equal (List.item 0 fills) theme.Slider.DisabledTrack "Disabled track is muted"
+              Expect.equal (List.item 1 fills) theme.Slider.DisabledFill "Disabled fill is muted"
+              Expect.equal (List.item 2 fills) theme.Slider.DisabledThumb "Disabled thumb is muted"
 
               let cursor =
                   elem.Extra.TryFind ElementKeys.Cursor

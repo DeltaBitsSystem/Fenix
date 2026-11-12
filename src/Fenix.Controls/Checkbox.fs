@@ -53,11 +53,13 @@ module Checkbox =
             let hovered = enabled && flag ElementKeys.IsHovered element
             let pressed = enabled && flag ElementKeys.IsPressed element
             let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
-            let boxSize = 16f
+            let boxSize = theme.Metrics.CheckboxSize
+            let gap = theme.Metrics.SpacingMd
+            let inset = theme.Metrics.SpacingSm
             let boxY = result.Rect.Y + (result.Rect.Height - boxSize) / 2f
 
             let boxRect =
-                { X = result.Rect.X + 4f
+                { X = result.Rect.X + inset
                   Y = boxY
                   Width = boxSize
                   Height = boxSize }
@@ -123,7 +125,7 @@ module Checkbox =
 
             canvas.DrawText(
                 label,
-                { X = boxRect.X + boxSize + 8f
+                { X = boxRect.X + boxSize + gap
                   Y = TextLayout.centeredBaseline result.Rect textSize },
                 labelStyle
             )

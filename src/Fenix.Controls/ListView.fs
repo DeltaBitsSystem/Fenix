@@ -98,6 +98,7 @@ module ListView =
         (props: Prop list)
         (onSelected: int -> unit)
         : Element =
+        let scrollbarWidth = theme.Scrollbar.Width
         let elem = { Element.Default with Kind = ListView }
 
         let elem = List.fold (fun e p -> p e) elem props
@@ -188,9 +189,9 @@ module ListView =
 
             match scrollbarThumb track itemArray.Length currentOffset result.Rect.Height with
             | Some thumb ->
-                canvas.DrawRoundedRect(track, 4f, Some { Color = Color.rgba 255uy 255uy 255uy 10uy }, None)
+                canvas.DrawRoundedRect(track, theme.Scrollbar.Radius, Some { Color = theme.Scrollbar.Track }, None)
 
-                canvas.DrawRoundedRect(thumb, 4f, Some { Color = Color.rgba 180uy 190uy 205uy 110uy }, None)
+                canvas.DrawRoundedRect(thumb, theme.Scrollbar.Radius, Some { Color = theme.Scrollbar.Thumb }, None)
             | None -> ()
 
             element.Children

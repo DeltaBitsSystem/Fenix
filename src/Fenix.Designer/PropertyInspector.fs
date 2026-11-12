@@ -190,14 +190,13 @@ module PropertyInspector =
                     grow 1f ]
                   (renderPropertyRow theme node.Id "Name" node.Name onPropertyChanged :: propRows) ]
 
-    let create
+    let createWithTheme
+        (theme: ExtendedTheme)
         (state: DesignerState)
         (onPropertyChanged: string -> string -> string -> unit)
         (onDeleteNode: string -> unit)
         (props: Prop list)
         : Element =
-        let theme = ExtendedTheme.Default
-
         let selectedNodeOpt =
             state.Selection.SelectedId
             |> Option.bind (fun id -> DesignerNode.findById id state.RootNode)
@@ -205,3 +204,11 @@ module PropertyInspector =
         match selectedNodeOpt with
         | None -> emptyState theme props
         | Some node -> nodeInspector theme node onPropertyChanged onDeleteNode props
+
+    let create
+        (state: DesignerState)
+        (onPropertyChanged: string -> string -> string -> unit)
+        (onDeleteNode: string -> unit)
+        (props: Prop list)
+        : Element =
+        createWithTheme ExtendedTheme.Default state onPropertyChanged onDeleteNode props

@@ -91,25 +91,7 @@ module Ide =
         [ fun dispatch ->
               let result =
                   ProjectSystem.Workspace.save state.Project.RootPath (IdeModel.workspaceState state)
-                  |> Result.bind (fun () ->
-                      StudioLayout.save
-                          state.Project.RootPath
-                          { Sidebar = state.SidebarRatio
-                            Inspector = state.InspectorRatio
-                            Bottom = state.BottomRatio
-                            Editor = state.EditorRatio
-                            BottomVisible = state.BottomVisible
-                            FontSize = state.EditorFontSize
-                            TestProject = state.TestProject
-                            Configuration = state.BuildConfiguration
-                            DesignerZoom = state.DesignerZoom
-                            ShowGrid = state.Designer.ShowGrid
-                            WorkspaceMode = state.Mode.ToString()
-                            SidePanel = state.StudioPanel.ToString()
-                            TaskRounds = state.TaskLimits.MaxRounds
-                            TaskOutputTokens = state.TaskLimits.MaxOutputTokens
-                            TaskMinutes = state.TaskLimits.MaxMinutes
-                            TaskPatches = state.TaskLimits.MaxPatches })
+                  |> Result.bind (fun () -> StudioLayout.save state.Project.RootPath (IdeModel.studioLayout state))
 
               match result with
               | Ok() -> ()
@@ -1723,6 +1705,14 @@ module Ide =
         | RequestQuit -> { state with PendingQuit = true }, Cmd.none
         | CancelQuit -> IdeModel.focusWorkspace { state with PendingQuit = false }, Cmd.none
         | ConfirmQuit -> state, [ fun _ -> IdeRuntime.close () ]
+        | SetThemeSettings settings ->
+            let next =
+                { state with
+                    ThemeSettings = settings
+                    Theme = Fenix.Dsl.Themes.resolve settings }
+
+            next, [ fun _ -> StudioLayout.save next.Project.RootPath (IdeModel.studioLayout next) |> ignore ]
+
         | SetEditorFontSize size ->
             let next =
                 { state with
@@ -1910,6 +1900,8 @@ module Ide =
                 | "TasksPanel" -> TasksPanel
                 | _ -> ExplorerPanel
 
+            let themeSettings = IdeModel.themeSettingsFromLayout layout
+
             let next =
                 { state with
                     SidebarRatio = layout.Sidebar
@@ -1942,6 +1934,8 @@ module Ide =
                             layout.FontSize
                         else
                             14f
+                    ThemeSettings = themeSettings
+                    Theme = Fenix.Dsl.Themes.resolve themeSettings
                     TaskLimits =
                         TaskLimits.normalize
                             { MaxRounds = layout.TaskRounds

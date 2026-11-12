@@ -29,7 +29,7 @@ module ToolBar =
                     toTextStyle
                         { theme.Text.Secondary with
                             Size = 12f
-                            Color = theme.Border.Default }
+                            Color = theme.Chrome.Border }
                 )
             Style =
                 { LayoutProps.Default with
@@ -53,11 +53,11 @@ module ToolBar =
 
         let bgColor, textColor =
             if not item.IsEnabled then
-                theme.Surface, theme.Text.Secondary.Color
+                theme.Chrome.Toolbar, theme.Text.Secondary.Color
             elif isChecked then
                 theme.Accent.Subtle, theme.Text.OnAccent.Color
             else
-                theme.Surface, theme.Text.Secondary.Color
+                theme.Chrome.Toolbar, theme.Text.Secondary.Color
 
         let elem =
             { elem with
@@ -127,7 +127,7 @@ module ToolBar =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
-            canvas.DrawRect(result.Rect, Some { Color = theme.Surface }, None)
+            canvas.DrawRect(result.Rect, Some { Color = theme.Chrome.Toolbar }, None)
 
             canvas.DrawLine(
                 { X = result.Rect.X
@@ -135,7 +135,7 @@ module ToolBar =
                 { X = result.Rect.X + result.Rect.Width
                   Y = result.Rect.Y + result.Rect.Height },
                 { Width = theme.BorderWidth
-                  Color = theme.Border.Default }
+                  Color = theme.Chrome.Border }
             )
 
             let mutable currentX = result.Rect.X

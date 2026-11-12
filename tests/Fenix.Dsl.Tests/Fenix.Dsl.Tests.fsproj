@@ -7,6 +7,7 @@
     <Compile Include="HitTestTests.fs" />
     <Compile Include="PaintTests.fs" />
     <Compile Include="SemanticsTests.fs" />
+    <Compile Include="ThemeTests.fs" />
     <Compile Include="Tests.fs" />
   </ItemGroup>
   <ItemGroup>

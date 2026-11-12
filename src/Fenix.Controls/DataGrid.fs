@@ -195,6 +195,7 @@ module DataGrid =
         | None -> None
 
     let create (theme: ExtendedTheme) (columns: DataColumn list) (rows: obj list) (props: Prop list) : Element =
+        let scrollbarWidth = theme.Scrollbar.Width
         let elem = { Element.Default with Kind = DataGrid }
 
         let elem = List.fold (fun e p -> p e) elem props
@@ -311,7 +312,10 @@ module DataGrid =
                     { (toTextStyle theme.Text.Primary) with
                         Size = 13f }
 
-            let headerTs = { ts with Bold = true }
+            let headerTs =
+                { ts with
+                    Bold = true
+                    Color = theme.Table.HeaderText }
 
             let headerRect =
                 { X = rect.X
@@ -319,9 +323,9 @@ module DataGrid =
                   Width = rect.Width
                   Height = headerHeight }
 
-            canvas.DrawRect(rect, Some { Color = theme.Surface }, element.Border)
+            canvas.DrawRect(rect, Some { Color = theme.Table.RowBackground }, element.Border)
             canvas.PushClip(rect)
-            canvas.DrawRect(headerRect, Some { Color = theme.Surface }, None)
+            canvas.DrawRect(headerRect, Some { Color = theme.Table.HeaderBackground }, None)
 
             let mutable x = rect.X
 
@@ -341,7 +345,7 @@ module DataGrid =
                       Height = headerHeight }
 
                 if index = (session ()).SelectedColumn then
-                    canvas.DrawRect(headerCell, Some { Color = theme.Accent.Subtle }, None)
+                    canvas.DrawRect(headerCell, Some { Color = theme.Table.SelectedBackground }, None)
 
                 let headerMetrics = mt column.Header headerTs
 
@@ -371,7 +375,7 @@ module DataGrid =
                 { X = rect.X + rect.Width
                   Y = rect.Y + headerHeight },
                 { Width = theme.BorderWidth
-                  Color = theme.Border.Default }
+                  Color = theme.Table.Grid }
             )
 
             let bodyTop = rect.Y + headerHeight
@@ -395,9 +399,11 @@ module DataGrid =
 
                 let rowBackground =
                     if rowIndex = (session ()).SelectedRow then
-                        { Color = theme.Accent.Subtle }
+                        { Color = theme.Table.SelectedBackground }
+                    elif rowIndex % 2 = 0 then
+                        { Color = theme.Table.RowBackground }
                     else
-                        { Color = theme.SurfaceRaised }
+                        { Color = theme.Table.AlternateRowBackground }
 
                 canvas.DrawRect(rowRect, Some rowBackground, None)
                 let mutable cellX = rect.X
@@ -469,9 +475,9 @@ module DataGrid =
                       Width = track.Width
                       Height = thumbHeight }
 
-                canvas.DrawRoundedRect(track, 4f, Some { Color = Color.rgba 255uy 255uy 255uy 10uy }, None)
+                canvas.DrawRoundedRect(track, theme.Scrollbar.Radius, Some { Color = theme.Scrollbar.Track }, None)
 
-                canvas.DrawRoundedRect(thumb, 4f, Some { Color = Color.rgba 180uy 190uy 205uy 110uy }, None)
+                canvas.DrawRoundedRect(thumb, theme.Scrollbar.Radius, Some { Color = theme.Scrollbar.Thumb }, None)
 
             element.Children
             |> List.iteri (fun index child ->

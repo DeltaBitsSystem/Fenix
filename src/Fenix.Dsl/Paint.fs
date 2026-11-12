@@ -194,6 +194,14 @@ module Paint =
             let hovered = enabled && flag ElementKeys.IsHovered element
             let pressed = enabled && flag ElementKeys.IsPressed element
 
+            let visualState =
+                if not enabled then ThemeControlState.Disabled
+                elif pressed then ThemeControlState.Pressed
+                elif hovered then ThemeControlState.Hover
+                else ThemeControlState.Normal
+
+            let buttonStyle = theme.Button.For visualState
+
             let tint color =
                 if pressed then
                     mix theme.Interactive.PressedBackground 0.45f color
@@ -216,14 +224,12 @@ module Paint =
             let background =
                 if isButton then
                     if not enabled then
-                        Some { Color = theme.Interactive.DisabledBackground }
+                        Some { Color = buttonStyle.Background }
                     elif element.Gradient.IsNone && element.Background.IsNone then
-                        if pressed then
-                            Some { Color = theme.Interactive.PressedBackground }
-                        elif hovered then
-                            Some { Color = theme.Interactive.HoverBackground }
-                        else
+                        if buttonStyle.Background.A = 0uy then
                             None
+                        else
+                            Some { Color = buttonStyle.Background }
                     else
                         element.Background
                         |> Option.map (fun value -> { value with Color = tint value.Color })
@@ -236,21 +242,14 @@ module Paint =
                         element.Border
                         |> Option.map (fun value ->
                             { value with
-                                Color = theme.Interactive.DisabledForeground })
-                    elif pressed then
+                                Color = buttonStyle.Border })
+                    elif pressed || hovered then
                         Some
                             { Width =
                                 element.Border
                                 |> Option.map (fun value -> value.Width)
                                 |> Option.defaultValue theme.BorderWidth
-                              Color = theme.Interactive.PressedBorder }
-                    elif hovered then
-                        Some
-                            { Width =
-                                element.Border
-                                |> Option.map (fun value -> value.Width)
-                                |> Option.defaultValue theme.BorderWidth
-                              Color = theme.Interactive.HoverBorder }
+                              Color = buttonStyle.Border }
                     else
                         element.Border
                 else
@@ -294,7 +293,7 @@ module Paint =
 
                     if isButton && not enabled then
                         { baseStyle with
-                            Color = theme.Interactive.DisabledForeground }
+                            Color = buttonStyle.Foreground }
                     else
                         baseStyle
 
@@ -369,17 +368,19 @@ module Paint =
 
         if focused then
             let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+            let offset = theme.Focus.Offset
 
             let ring =
-                { X = result.Rect.X + 1f
-                  Y = result.Rect.Y + 1f
-                  Width = max 0f (result.Rect.Width - 2f)
-                  Height = max 0f (result.Rect.Height - 2f) }
+                { X = result.Rect.X + offset
+                  Y = result.Rect.Y + offset
+                  Width = max 0f (result.Rect.Width - offset * 2f)
+                  Height = max 0f (result.Rect.Height - offset * 2f) }
 
-            canvas.DrawRect(
+            canvas.DrawRoundedRect(
                 ring,
+                theme.Focus.Radius,
                 None,
                 Some
-                    { Width = 2f
-                      Color = theme.Accent.Primary }
+                    { Width = theme.Focus.Width
+                      Color = theme.Focus.Color }
             )

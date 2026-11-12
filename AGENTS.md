@@ -138,6 +138,15 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 - Prefer `test "description" { ... }` with descriptive names.
 - Use `Expect.equal`, `Expect.isTrue`, `Expect.hasLength` for assertions.
 
+### Theme system
+
+- `Fenix.Dsl/Types.fs` defines the single `Theme` record (`ExtendedTheme` is a compatibility alias). `ThemeCatalog.fs` exposes `Themes.dark`, `Themes.light`, `Themes.withAccent`, `Themes.withDensity` and `Themes.resolve`.
+- A theme is a value, not CSS or a package. Color tokens, typography, metrics, chrome and component styles live in one record; component states are explicit fields, not a cascade.
+- `Paint` and controls read `theme.*`; do not add visual colors, radii or control sizes outside the theme. `ToLayout` reads `ThemeMetrics` for default control sizes.
+- `Render.runWithTheme` takes the theme from the model; `Render.injectTheme` applies `explicit > inherited > default`.
+- The IDE stores `ThemeSettings` (variant, accent, density) in `IdeState`, persists them in `.fenix/studio.json` and resolves the `Theme` value when settings change. The Designer and `StudioCapture` receive the active theme.
+- `ThemeSettings` is the persisted shape; never persist a resolved `Theme` record.
+
 ### Layout architecture
 - **LayoutNode** has a `Parent: LayoutNode option` field — always set by `ToLayout.toLayoutNode` or `Combinators`.
 - **LayoutManager** owns incremental layout: `InvalidateMeasure(node)` propagates up to the root; `ExecutePass` re-measures. Note: the invalidation queues are currently drained without processing — P1.T7 fixes this before relying on incremental behavior.

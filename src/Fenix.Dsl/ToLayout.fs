@@ -44,6 +44,8 @@ module ToLayout =
         | _ -> 0
 
     let rec toLayoutNode (measureText: string -> TextStyle -> TextMetrics) (element: Element) : LayoutNode =
+        let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+
         let textStyle =
             match element.Kind with
             | Text ->
@@ -95,7 +97,7 @@ module ToLayout =
                     if hasCustomPad then
                         element.Style.Padding
                     else
-                        Edges.Uniform 12f
+                        theme.Button.Padding
 
                 let padStyle = { element.Style with Padding = pad }
 
@@ -109,40 +111,95 @@ module ToLayout =
                             |> Option.orElse (Some(Dim.Px(size.Width + pad.Left + pad.Right)))
                         Height =
                             element.Style.Height
-                            |> Option.orElse (Some(Dim.Px(size.Height + pad.Top + pad.Bottom)))
+                            |> Option.orElse (
+                                Some(Dim.Px(max theme.Button.MinHeight (size.Height + pad.Top + pad.Bottom)))
+                            )
                         Justify = Justify.Center
                         Align = Align.Center }
                 | _ ->
                     { padStyle with
+                        Height = element.Style.Height |> Option.orElse (Some(Dim.Px theme.Button.MinHeight))
                         Justify = Justify.Center
                         Align = Align.Center }
             | TextInput ->
                 { element.Style with
-                    Height = element.Style.Height |> Option.orElse (Some(Dim.Px 32f))
+                    Height = element.Style.Height |> Option.orElse (Some(Dim.Px theme.Input.Height))
                     Padding =
-                        { Left = 8f
-                          Top = 4f
-                          Right = 8f
-                          Bottom = 4f } }
+                        if
+                            element.Style.Padding.Left <> 0f
+                            || element.Style.Padding.Top <> 0f
+                            || element.Style.Padding.Right <> 0f
+                            || element.Style.Padding.Bottom <> 0f
+                        then
+                            element.Style.Padding
+                        else
+                            theme.Input.Padding }
             | Checkbox ->
+                let labelStyle =
+                    element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
+
+                let labelWidth =
+                    match element.Text with
+                    | Some label -> (measureText label labelStyle).Width
+                    | None -> 0f
+
                 { element.Style with
-                    Width = element.Style.Width |> Option.orElse (Some(Dim.Px 20f))
-                    Height = element.Style.Height |> Option.orElse (Some(Dim.Px 20f)) }
+                    Width =
+                        element.Style.Width
+                        |> Option.orElse (
+                            Some(
+                                Dim.Px(
+                                    theme.Metrics.SpacingSm
+                                    + theme.Metrics.CheckboxSize
+                                    + theme.Metrics.SpacingMd
+                                    + labelWidth
+                                )
+                            )
+                        )
+                    Height =
+                        element.Style.Height
+                        |> Option.orElse (Some(Dim.Px(max theme.Metrics.CheckboxSize labelStyle.Size))) }
             | RadioButton ->
+                let labelStyle =
+                    element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
+
+                let labelWidth =
+                    match element.Text with
+                    | Some label -> (measureText label labelStyle).Width
+                    | None -> 0f
+
                 { element.Style with
-                    Width = element.Style.Width |> Option.orElse (Some(Dim.Px 20f))
-                    Height = element.Style.Height |> Option.orElse (Some(Dim.Px 20f)) }
+                    Width =
+                        element.Style.Width
+                        |> Option.orElse (
+                            Some(
+                                Dim.Px(
+                                    theme.Metrics.SpacingSm
+                                    + theme.Metrics.RadioSize
+                                    + theme.Metrics.SpacingMd
+                                    + labelWidth
+                                )
+                            )
+                        )
+                    Height =
+                        element.Style.Height
+                        |> Option.orElse (Some(Dim.Px(max theme.Metrics.RadioSize labelStyle.Size))) }
             | Slider ->
                 { element.Style with
-                    Height = element.Style.Height |> Option.orElse (Some(Dim.Px 6f)) }
+                    Height = element.Style.Height |> Option.orElse (Some(Dim.Px theme.Slider.Height)) }
             | ComboBox ->
                 { element.Style with
-                    Height = element.Style.Height |> Option.orElse (Some(Dim.Px 32f))
+                    Height = element.Style.Height |> Option.orElse (Some(Dim.Px theme.Metrics.InputHeight))
                     Padding =
-                        { Left = 8f
-                          Top = 4f
-                          Right = 8f
-                          Bottom = 4f } }
+                        if
+                            element.Style.Padding.Left <> 0f
+                            || element.Style.Padding.Top <> 0f
+                            || element.Style.Padding.Right <> 0f
+                            || element.Style.Padding.Bottom <> 0f
+                        then
+                            element.Style.Padding
+                        else
+                            theme.Input.Padding }
             | ScrollContainer ->
                 { element.Style with
                     Overflow = Overflow.Scroll }

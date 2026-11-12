@@ -10,6 +10,7 @@ open Fenix.Dsl.Props
 module ComponentTree =
 
     let rec renderTreeNode
+        (theme: ExtendedTheme)
         (state: DesignerState)
         (onSelectNode: string -> unit)
         (indent: int)
@@ -26,7 +27,7 @@ module ComponentTree =
                   background
                       { Color =
                           if isSelected then
-                              Color.rgb 37uy 99uy 235uy
+                              theme.Accent.Primary
                           else
                               Color.Transparent }
                   cornerRadius 3f
@@ -38,26 +39,32 @@ module ComponentTree =
                               Size = 12f
                               Color =
                                 if isSelected then
-                                    Color.White
+                                    theme.Text.OnAccent.Color
                                 else
-                                    Color.rgb 209uy 213uy 219uy
+                                    theme.Text.Primary.Color
                               Bold = isSelected
                               Italic = false } ] ]
 
         let childrenRows =
-            node.Children |> List.collect (renderTreeNode state onSelectNode (indent + 1))
+            node.Children
+            |> List.collect (renderTreeNode theme state onSelectNode (indent + 1))
 
         nodeRow :: childrenRows
 
-    let create (state: DesignerState) (onSelectNode: string -> unit) (props: Prop list) : Element =
-        let treeElements = renderTreeNode state onSelectNode 0 state.RootNode
+    let createWithTheme
+        (theme: ExtendedTheme)
+        (state: DesignerState)
+        (onSelectNode: string -> unit)
+        (props: Prop list)
+        : Element =
+        let treeElements = renderTreeNode theme state onSelectNode 0 state.RootNode
 
         vstack
             ([ width 240f
-               background { Color = Color.rgb 24uy 24uy 27uy }
+               background { Color = theme.Surface }
                border
-                   { Width = 1f
-                     Color = Color.rgb 45uy 45uy 50uy }
+                   { Width = theme.BorderWidth
+                     Color = theme.Border.Default }
                cornerRadius 6f
                padding 12f
                gap 8f
@@ -68,8 +75,11 @@ module ComponentTree =
                   [ textStyle
                         { FontFamily = "Arial"
                           Size = 14f
-                          Color = Color.White
+                          Color = theme.Text.Primary.Color
                           Bold = true
                           Italic = false } ]
 
               vstack [ gap 2f ] treeElements ]
+
+    let create (state: DesignerState) (onSelectNode: string -> unit) (props: Prop list) : Element =
+        createWithTheme ExtendedTheme.Default state onSelectNode props

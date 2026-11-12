@@ -156,14 +156,15 @@ let tests =
                   calls.Value
                   |> List.choose (function
                       | RecordedCall.DrawRect(rect, None, Some stroke) -> Some(rect, stroke)
+                      | RecordedCall.DrawRoundedRect(rect, _, None, Some stroke) -> Some(rect, stroke)
                       | _ -> None)
 
-              Expect.equal rings.Length 1 "Focused element gets exactly one stroked rect"
+              Expect.equal rings.Length 1 "Focused element gets exactly one stroked ring"
 
               let ring, stroke = rings.Head
 
-              Expect.equal stroke.Color ExtendedTheme.Default.Accent.Primary "Ring uses the accent color"
-              Expect.equal stroke.Width 2f "Ring is 2 logical pixels"
+              Expect.equal stroke.Color ExtendedTheme.Default.Focus.Color "Ring uses the focus token"
+              Expect.equal stroke.Width ExtendedTheme.Default.Focus.Width "Ring uses the focus width"
 
               Expect.equal
                   ring

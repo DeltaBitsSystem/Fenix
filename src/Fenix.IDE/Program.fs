@@ -6,6 +6,7 @@ open Fenix.Platform.Sdl
 open Fenix.Presentation.WebGPU.Sdl
 open Fenix.Elmish
 open Fenix.Designer
+open Fenix.Dsl
 
 module Program =
     let private prepareStudioState project mode panel =
@@ -160,7 +161,14 @@ module Program =
         let mapInput event = StudioShortcuts.map current event
 
         try
-            Render.run host presenter Theme.canvas Theme.dark mapInput view program
+            Render.runWithTheme
+                host
+                presenter
+                Themes.dark.Chrome.Canvas
+                (fun (state: IdeState) -> state.Theme)
+                mapInput
+                view
+                program
         finally
             StudioAiRuntime.cancel ()
             IdeRuntime.cancelRun () |> ignore

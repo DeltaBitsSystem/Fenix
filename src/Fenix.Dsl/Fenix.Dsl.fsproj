@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Types.fs" />
+    <Compile Include="ThemeCatalog.fs" />
     <Compile Include="ControlState.fs" />
     <Compile Include="Semantics.fs" />
     <Compile Include="Builders.fs" />

@@ -278,9 +278,7 @@ module DesignerSurface =
                 Paint.paint measure canvas preview layout
 
                 if state.ShowGrid && state.GridSize >= 4f then
-                    let stroke =
-                        { Width = 0.5f
-                          Color = Color.rgba 148uy 163uy 184uy 28uy }
+                    let stroke = { Width = 0.5f; Color = theme.Grid }
 
                     for index = 0 to int (800f / state.GridSize) do
                         let x = float32 index * state.GridSize
@@ -339,7 +337,7 @@ module DesignerSurface =
                     |> Option.iter (fun rect ->
                         canvas.DrawRect(
                             rect,
-                            Some { Color = Color.rgba 59uy 130uy 246uy 32uy },
+                            Some { Color = { theme.Accent.Primary with A = 32uy } },
                             Some
                                 { Width = 2f
                                   Color = theme.Accent.Hover }

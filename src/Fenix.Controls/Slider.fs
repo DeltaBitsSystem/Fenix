@@ -114,7 +114,8 @@ module Slider =
             let enabled = isEnabled element
             let hovered = enabled && flag ElementKeys.IsHovered element
             let pressed = enabled && flag ElementKeys.IsPressed element
-            let trackHeight = 4f
+            let trackHeight = theme.Slider.Height
+            let trackRadius = trackHeight / 2f
             let trackY = result.Rect.Y + (result.Rect.Height - trackHeight) / 2f
 
             let trackRect =
@@ -124,12 +125,12 @@ module Slider =
                   Height = trackHeight }
 
             let trackColor =
-                if not enabled then theme.Interactive.DisabledBackground
+                if not enabled then theme.Slider.DisabledTrack
                 elif pressed then theme.Interactive.PressedBackground
                 elif hovered then theme.Interactive.HoverBackground
                 else theme.Slider.Track
 
-            canvas.DrawRoundedRect(trackRect, 2f, Some { Color = trackColor }, None)
+            canvas.DrawRoundedRect(trackRect, trackRadius, Some { Color = trackColor }, None)
 
             let normalized = normalizeValue minVal maxVal currentValue
             let filledWidth = result.Rect.Width * normalized
@@ -141,20 +142,20 @@ module Slider =
                   Height = trackHeight }
 
             let fillColor =
-                if not enabled then theme.Interactive.DisabledForeground
-                elif pressed then theme.Interactive.PressedBorder
+                if not enabled then theme.Slider.DisabledFill
+                elif pressed then theme.Accent.Hover
                 elif hovered then theme.Accent.Hover
                 else theme.Slider.Fill
 
-            canvas.DrawRoundedRect(filledRect, 2f, Some { Color = fillColor }, None)
-            let thumbR = 8f
+            canvas.DrawRoundedRect(filledRect, trackRadius, Some { Color = fillColor }, None)
+            let thumbR = theme.Slider.ThumbSize / 2f
             let thumbX = result.Rect.X + filledWidth
             let thumbY = trackY + trackHeight / 2f
 
             let thumbColor =
-                if not enabled then theme.Interactive.DisabledForeground
-                elif pressed then theme.Interactive.PressedBorder
-                elif hovered then theme.Interactive.HoverBorder
+                if not enabled then theme.Slider.DisabledThumb
+                elif pressed then theme.Slider.ThumbPressed
+                elif hovered then theme.Slider.ThumbHover
                 else theme.Slider.Thumb
 
             canvas.DrawRoundedRect(

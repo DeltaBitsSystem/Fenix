@@ -4,6 +4,7 @@ open System.IO
 open System.Diagnostics
 open System.Xml.Linq
 open Expecto
+open Fenix.Core
 open Fenix.IDE
 open Fenix.Controls
 open Fenix.Platform
@@ -187,6 +188,64 @@ let tests =
                   messages
                   [ CloseMenu; OpenCommandPalette ]
                   "The Commands menu still exposes the real command palette"
+          testCase "theme settings switch the resolved theme and persist"
+          <| fun () ->
+              let initial = state ()
+
+              let settings =
+                  { Variant = Light
+                    Accent = Color.rgb 22uy 163uy 74uy
+                    Density = Compact }
+
+              let updated, commands = Ide.update (SetThemeSettings settings) initial
+              Expect.equal updated.Theme.Variant Light "Light variant is applied"
+              Expect.equal updated.Theme.Density Compact "Compact density is applied"
+              Expect.equal updated.Theme.Accent.Primary settings.Accent "Accent is applied"
+              Expect.isNonEmpty commands "Saving the studio layout is scheduled"
+
+              let loaded, _ =
+                  Ide.update
+                      (StudioLayoutLoaded
+                          { StudioLayout.defaults with
+                              ThemeVariant = "Light"
+                              ThemeAccent = "#16A34A"
+                              ThemeDensity = "Compact" })
+                      initial
+
+              Expect.equal loaded.ThemeSettings.Variant Light "Layout restores the variant"
+              Expect.equal loaded.ThemeSettings.Density Compact "Layout restores the density"
+              Expect.equal loaded.ThemeSettings.Accent (Color.rgb 22uy 163uy 74uy) "Layout restores the accent"
+          testCase "settings panel exposes theme controls"
+          <| fun () ->
+              let initial =
+                  { state () with
+                      StudioPanel = SettingsPanel }
+
+              let mutable dispatched = None
+
+              let root = IdeView.view initial (fun message -> dispatched <- Some message)
+
+              let rec buttons (element: Element) =
+                  (if element.Kind = ElementKind.Button then
+                       [ element ]
+                   else
+                       [])
+                  @ (element.Children |> List.collect buttons)
+
+              let labels = buttons root |> List.choose (fun element -> element.Text) |> Set.ofList
+
+              for expected in [ "Oscuro"; "Claro"; "Compacta"; "Cómoda" ] do
+                  Expect.contains labels expected (sprintf "Theme control '%s' is present" expected)
+
+              let lightButton =
+                  buttons root |> List.find (fun element -> element.Text = Some "Claro")
+
+              lightButton.OnClick.Value()
+
+              match dispatched with
+              | Some(SetThemeSettings settings) ->
+                  Expect.equal settings.Variant Light "The light control selects the light variant"
+              | _ -> failtest "The light control dispatches SetThemeSettings"
           testCase "editing a document marks its project file dirty"
           <| fun () ->
               let initial = state ()

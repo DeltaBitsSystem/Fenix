@@ -7,6 +7,7 @@ open System.Xml.Linq
 open System.Threading
 open System.Text.RegularExpressions
 open Fenix.Designer
+open Fenix.Dsl
 
 module LocalTools =
     let request executable arguments directory =
@@ -465,6 +466,9 @@ type StudioLayout =
       Editor: float32
       BottomVisible: bool
       FontSize: float32
+      ThemeVariant: string
+      ThemeAccent: string
+      ThemeDensity: string
       TestProject: string
       Configuration: string
       DesignerZoom: float32
@@ -484,6 +488,9 @@ module StudioLayout =
           Editor = 0.5f
           BottomVisible = true
           FontSize = 14f
+          ThemeVariant = "Dark"
+          ThemeAccent = "#2563EB"
+          ThemeDensity = "Comfortable"
           TestProject = ""
           Configuration = "Debug"
           DesignerZoom = 1f
@@ -511,6 +518,20 @@ module StudioLayout =
                 match document.RootElement.TryGetProperty "ShowGrid" with
                 | true, _ -> layout
                 | _ -> { layout with ShowGrid = true }
+
+            let layout =
+                { layout with
+                    ThemeVariant = if layout.ThemeVariant = "Light" then "Light" else "Dark"
+                    ThemeAccent =
+                        if Themes.tryAccent layout.ThemeAccent |> Option.isSome then
+                            layout.ThemeAccent
+                        else
+                            "#2563EB"
+                    ThemeDensity =
+                        if layout.ThemeDensity = "Compact" then
+                            "Compact"
+                        else
+                            "Comfortable" }
 
             let layout =
                 { layout with

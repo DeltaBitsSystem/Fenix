@@ -15,4 +15,5 @@ let main argv =
               ToLayoutTests.tests
               HitTestTests.tests
               PaintTests.tests
-              SemanticsTests.tests ])
+              SemanticsTests.tests
+              ThemeTests.tests ])

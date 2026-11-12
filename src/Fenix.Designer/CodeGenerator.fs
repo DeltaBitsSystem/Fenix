@@ -310,7 +310,7 @@ module CodeGenerator =
                           "    | SelectionChanged (id, value) -> { model with Selections = Map.add id value model.Selections }"
                           ""
                           "let view (model: Model) (dispatch: Msg -> unit) ="
-                          "    let theme = ExtendedTheme.Default"
+                          "    let theme = Themes.dark"
                           generateNode 1 root
                           "" ]
                 ))
@@ -337,6 +337,6 @@ module CodeGenerator =
               "    use application = new SdlApplicationHost()"
               "    let host = (application :> IApplicationHost).CreateWindow(\"Fenix App\", { Width = 800f; Height = 600f })"
               "    use presenter = new WebGpuSdlPresenter(host, None)"
-              "    Render.run host presenter (Color.rgb 30uy 30uy 30uy) ExtendedTheme.Default (fun _ -> None) view program"
+              "    Render.run host presenter Themes.dark.Background Themes.dark (fun _ -> None) view program"
               "    0"
               "" ]

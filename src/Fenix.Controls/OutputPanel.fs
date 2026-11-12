@@ -58,10 +58,10 @@ module OutputPanel =
 
     let private kindColor (theme: ExtendedTheme) (kind: OutputKind) =
         match kind with
-        | Info -> theme.Text.Secondary.Color
-        | Warning -> theme.Warning
-        | Error -> theme.Danger
-        | Build -> theme.Success
+        | Info -> theme.Output.Info
+        | Warning -> theme.Output.Warning
+        | Error -> theme.Output.Error
+        | Build -> theme.Output.Success
         | Debug -> theme.Accent.Primary
 
     let private kindIcon (kind: OutputKind) =
@@ -127,7 +127,7 @@ module OutputPanel =
                   Y = rect.Y
                   Width = rect.Width
                   Height = headerHeight },
-                Some { Color = theme.Surface },
+                Some { Color = theme.Output.Background },
                 None
             )
 
@@ -246,8 +246,8 @@ module OutputPanel =
 
             match ScrollContainer.scrollbarThumb track offset contentHeight viewportHeight with
             | Some thumb ->
-                canvas.DrawRoundedRect(track, thumbRadius, Some { Color = theme.SurfaceRaised }, None)
-                canvas.DrawRoundedRect(thumb, thumbRadius, Some { Color = theme.Text.Secondary.Color }, None)
+                canvas.DrawRoundedRect(track, theme.Scrollbar.Radius, Some { Color = theme.Scrollbar.Track }, None)
+                canvas.DrawRoundedRect(thumb, theme.Scrollbar.Radius, Some { Color = theme.Scrollbar.Thumb }, None)
             | None -> ()
 
         let handlePointerDown (point: Point) =

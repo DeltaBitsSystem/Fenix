@@ -412,19 +412,19 @@ module CodeEditor =
 
     let getTokenColor (theme: ExtendedTheme) (kind: FSharpTokenKind) =
         match kind with
-        | Keyword -> Color.rgb 86uy 156uy 214uy
-        | StringLiteral -> Color.rgb 214uy 157uy 133uy
-        | Comment -> Color.rgb 87uy 166uy 74uy
-        | NumberLiteral -> Color.rgb 181uy 206uy 168uy
-        | TypeName -> Color.rgb 78uy 201uy 176uy
-        | FunctionName -> Color.rgb 220uy 220uy 170uy
-        | Operator -> Color.rgb 212uy 212uy 212uy
-        | Punctuation -> Color.rgb 160uy 160uy 160uy
+        | Keyword -> theme.Syntax.Keyword
+        | StringLiteral -> theme.Syntax.StringLiteral
+        | Comment -> theme.Syntax.Comment
+        | NumberLiteral -> theme.Syntax.NumberLiteral
+        | TypeName -> theme.Syntax.TypeName
+        | FunctionName -> theme.Syntax.FunctionName
+        | Operator -> theme.Syntax.Operator
+        | Punctuation -> theme.Syntax.Punctuation
         | PlainText -> theme.Text.Primary.Color
-        | Attribute -> Color.rgb 216uy 160uy 223uy
-        | MultiLineComment -> Color.rgb 87uy 166uy 74uy
-        | MultiLineString -> Color.rgb 214uy 157uy 133uy
-        | QuotedIdentifier -> Color.rgb 220uy 220uy 170uy
+        | Attribute -> theme.Syntax.Attribute
+        | MultiLineComment -> theme.Syntax.MultiLineComment
+        | MultiLineString -> theme.Syntax.MultiLineString
+        | QuotedIdentifier -> theme.Syntax.QuotedIdentifier
 
     let handleKeyDown
         (key: Key)
@@ -680,19 +680,19 @@ module CodeEditor =
         let fontSize = max 10f (min 24f fontSize)
         let lineH = fontSize + 8f
         let lineNumberWidth = 48f
-        let scrollbarWidth = 8f
+        let scrollbarWidth = theme.Scrollbar.Width
 
         let monoStyle: TextStyle =
-            { FontFamily = "JetBrains Mono"
+            { FontFamily = theme.Typography.MonoFamily
               Size = fontSize
               Color = theme.Text.Primary.Color
               Bold = false
               Italic = false }
 
         let lineNumberStyle: TextStyle =
-            { FontFamily = "JetBrains Mono"
+            { FontFamily = theme.Typography.MonoFamily
               Size = 12f
-              Color = Color.rgb 110uy 110uy 110uy
+              Color = theme.Syntax.LineNumber
               Bold = false
               Italic = false }
 
@@ -728,10 +728,10 @@ module CodeEditor =
             { Runs = runs.ToArray()
               LineHeight = lineH
               ShowLineNumbers = true
-              LineNumberColor = Color.rgb 110uy 110uy 110uy
+              LineNumberColor = theme.Syntax.LineNumber
               LineNumberWidth = lineNumberWidth
               CurrentLine = state.Cursor.Line
-              CurrentLineHighlight = Color.rgba 255uy 255uy 255uy 15uy
+              CurrentLineHighlight = theme.Syntax.CurrentLine
               Wrap = false }
 
         let mutable renderedRect: Rect option = None
@@ -824,7 +824,7 @@ module CodeEditor =
                               Y = top
                               Width = float32 (endColumn - startColumn) * measuredCharWidth
                               Height = lineH },
-                            Some { Color = Color.rgba 59uy 130uy 246uy 90uy },
+                            Some { Color = theme.Syntax.Selection },
                             None
                         )
                 | _ -> ()
@@ -892,9 +892,9 @@ module CodeEditor =
 
             match scrollbarThumb track lines.Length (endLine - startLine) state.ScrollTopLine with
             | Some thumb ->
-                canvas.DrawRoundedRect(track, 4f, Some { Color = Color.rgba 255uy 255uy 255uy 10uy }, None)
+                canvas.DrawRoundedRect(track, 4f, Some { Color = theme.Scrollbar.Track }, None)
 
-                canvas.DrawRoundedRect(thumb, 4f, Some { Color = Color.rgba 180uy 190uy 205uy 110uy }, None)
+                canvas.DrawRoundedRect(thumb, 4f, Some { Color = theme.Scrollbar.Thumb }, None)
             | None -> ()
 
             canvas.PopClip()
@@ -904,17 +904,17 @@ module CodeEditor =
                 ([ key "codeEditor"
                    background { Color = theme.Background }
                    border
-                       { Width = 1f
-                         Color = Color.rgb 50uy 50uy 50uy }
-                   cornerRadius 4f
+                       { Width = theme.BorderWidth
+                         Color = theme.Border.Default }
+                   cornerRadius theme.CornerRadius
                    padding 4f
                    overflow Overflow.Scroll ]
                  @ props)
                 [ textBlock
                       (Array.toList data.Runs)
                       [ Props.lineHeight lineH
-                        withLineNumbers (Color.rgb 110uy 110uy 110uy) lineNumberWidth
-                        currentLine state.Cursor.Line (Color.rgba 255uy 255uy 255uy 15uy) ] ]
+                        withLineNumbers theme.Syntax.LineNumber lineNumberWidth
+                        currentLine state.Cursor.Line theme.Syntax.CurrentLine ] ]
 
         let padding = baseElement.Style.Padding
         let clickKey = baseElement.Key |> Option.defaultValue "codeEditor"

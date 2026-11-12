@@ -10,8 +10,11 @@ open Fenix.Layout
 open Fenix.Dsl
 
 module Render =
-    let rec injectTheme (theme: ExtendedTheme) (element: Element) : Element =
-        let elem = { element with Theme = Some theme }
+    let rec injectTheme (theme: Theme) (element: Element) : Element =
+        let elem =
+            match element.Theme with
+            | Some _ -> element
+            | None -> { element with Theme = Some theme }
 
         { elem with
             Children = elem.Children |> List.map (injectTheme theme) }
@@ -56,11 +59,11 @@ module Render =
                 element.Children
                 |> List.mapi (fun index child -> markInteraction hoveredPaths pressedPaths (path @ [ index ]) child) }
 
-    let run
+    let runWithTheme
         (window: IWindow)
         (presenter: IPresenter)
         (clearColor: Color)
-        (theme: ExtendedTheme)
+        (theme: 'model -> Theme)
         (mapInputToMsg: InputEvent -> 'msg option)
         (view: 'model -> ('msg -> unit) -> Element)
         (program: Program<'model, 'msg, Element>)
@@ -74,6 +77,8 @@ module Render =
         let mutable cachedLayoutNode: LayoutNode option = None
         let mutable cachedResult: LayoutResult option = None
         let mutable cachedMetrics: WindowMetrics option = None
+        let mutable cachedTheme: Theme option = None
+        let mutable initialized = false
         let mutable focusState = Focus.initial
         let controlState = ControlStateStore()
 
@@ -109,6 +114,7 @@ module Render =
         let initialize () =
             let initModel, initCmd = program.Init()
             stateModel <- initModel
+            initialized <- true
             stateView <- program.View initModel dispatch |> KeyboardNavigation.withKeysIn controlState
             viewDirty <- false
 
@@ -553,7 +559,18 @@ module Render =
                                 inputView <- None
                                 viewDirty <- false
 
-                            let themedView = injectTheme theme stateView
+                            let activeTheme =
+                                if initialized then
+                                    theme stateModel
+                                else
+                                    ExtendedTheme.Default
+
+                            let themeChanged =
+                                match cachedTheme with
+                                | Some previous -> previous <> activeTheme
+                                | None -> true
+
+                            let themedView = injectTheme activeTheme stateView
 
                             canvas.Clear clearColor
                             Logger.debug LogArea.Render (obj ()) (sprintf "Canvas cleared (frame %d)" frameCount)
@@ -568,22 +585,24 @@ module Render =
                                 | Some prev -> prev.LogicalSize <> size || prev.ScaleFactor <> metrics.ScaleFactor
                                 | None -> true
 
-                            if elementChanged then
+                            if elementChanged || themeChanged then
                                 Measure.resetStats ()
                                 let mt txt ts = canvas.MeasureText(txt, ts)
                                 cachedLayoutNode <- Some(ToLayout.toLayoutNode mt themedView)
                                 cachedElement <- Some stateView
+                                cachedTheme <- Some activeTheme
 
                             let layoutMs =
-                                if metricsChanged || elementChanged then
+                                if metricsChanged || elementChanged || themeChanged then
                                     Logger.debug
                                         LogArea.Layout
                                         (obj ())
                                         (sprintf
-                                            "Starting layout (frame %d, metricsChanged=%b, elementChanged=%b)"
+                                            "Starting layout (frame %d, metricsChanged=%b, elementChanged=%b, themeChanged=%b)"
                                             frameCount
                                             metricsChanged
-                                            elementChanged)
+                                            elementChanged
+                                            themeChanged)
 
                                     let sw = Stopwatch.StartNew()
                                     let r = LayoutCompute.compute size cachedLayoutNode.Value
@@ -654,3 +673,14 @@ module Render =
 
         window.RequestFrame()
         window.Scheduler.Run()
+
+    let run
+        (window: IWindow)
+        (presenter: IPresenter)
+        (clearColor: Color)
+        (theme: Theme)
+        (mapInputToMsg: InputEvent -> 'msg option)
+        (view: 'model -> ('msg -> unit) -> Element)
+        (program: Program<'model, 'msg, Element>)
+        =
+        runWithTheme window presenter clearColor (fun _ -> theme) mapInputToMsg view program

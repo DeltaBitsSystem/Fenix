@@ -697,11 +697,11 @@ module StudioVerification =
             )
 
         try
-            Render.run
+            Render.runWithTheme
                 window
                 presenter
-                Theme.canvas
-                Theme.dark
+                Themes.dark.Chrome.Canvas
+                (fun (state: IdeState) -> state.Theme)
                 (fun event -> StudioShortcuts.map current event)
                 view
                 program

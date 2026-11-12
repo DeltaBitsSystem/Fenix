@@ -1,6 +1,7 @@
 namespace Fenix.IDE
 
 open Fenix.Dsl
+open Fenix.Elmish
 open Fenix.Layout
 open Fenix.Render.WebGPU
 
@@ -12,7 +13,9 @@ module StudioCapture =
 
     let semanticTree state : SemanticNode =
         let element =
-            IdeView.view state ignore |> ControlState.resolve (ControlStateStore())
+            IdeView.view state ignore
+            |> Render.injectTheme state.Theme
+            |> ControlState.resolve (ControlStateStore())
 
         let layout =
             ToLayout.toLayoutNode approximateMeasure element
@@ -23,9 +26,9 @@ module StudioCapture =
     let semanticsJson state =
         SemanticTree.toJson (semanticTree state)
 
-    let write path state =
-        CanvasCapture.writePpm path 1440 900 Theme.canvas (fun canvas ->
-            let element = IdeView.view state ignore
+    let write path (state: IdeState) =
+        CanvasCapture.writePpm path 1440 900 state.Theme.Background (fun canvas ->
+            let element = IdeView.view state ignore |> Render.injectTheme state.Theme
             let measure text style = canvas.MeasureText(text, style)
 
             let layout =

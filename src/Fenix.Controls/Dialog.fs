@@ -42,6 +42,7 @@ module Dialog =
                 [ key (surfaceKey + ".title")
                   textStyle
                       { (toTextStyle theme.Text.Primary) with
+                          Color = theme.Dialog.TitleText
                           Bold = true }
                   grow 1f ]
 
@@ -54,7 +55,8 @@ module Dialog =
                   background { Color = theme.Danger }
                   textStyle
                       { (toTextStyle theme.Text.Primary) with
-                          Size = 14f }
+                          Size = 14f
+                          Color = theme.Text.OnAccent.Color }
                   onFocus (fun () -> ())
                   onClick onClose ]
 
@@ -72,7 +74,7 @@ module Dialog =
                               Top = 0f
                               Right = 8f
                               Bottom = 0f } }
-                Background = Some { Color = theme.Surface }
+                Background = Some { Color = theme.Dialog.TitleBackground }
                 Children = [ titleElement; closeButton ] }
 
         let contentBox =
@@ -100,12 +102,12 @@ module Dialog =
                         MaxHeight = Some 560f
                         Margin = Edges.Uniform 48f
                         Overflow = Overflow.Hidden }
-                Background = Some { Color = theme.SurfaceRaised }
+                Background = Some { Color = theme.Dialog.Surface }
                 Border =
                     Some
                         { Width = theme.BorderWidth
-                          Color = theme.Border.Default }
-                CornerRadius = Some theme.CornerRadius
+                          Color = theme.Dialog.Border }
+                CornerRadius = Some theme.Dialog.Radius
                 Children = [ header; contentBox ] }
 
         let renderCallback
@@ -115,7 +117,7 @@ module Dialog =
             (measureText: string -> TextStyle -> TextMetrics)
             =
             if isOpen then
-                canvas.DrawRect(result.Rect, Some { Color = Color.rgba 0uy 0uy 0uy 160uy }, None)
+                canvas.DrawRect(result.Rect, Some { Color = theme.Dialog.Scrim }, None)
 
                 if element.Children.Length > 0 && result.Children.Length > 0 then
                     Paint.paint measureText canvas element.Children.[0] result.Children.[0]

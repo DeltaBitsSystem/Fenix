@@ -345,7 +345,10 @@ let tests =
                   let layout =
                       { StudioLayout.defaults with
                           Sidebar = 0.3f
-                          BottomVisible = false }
+                          BottomVisible = false
+                          ThemeVariant = "Light"
+                          ThemeAccent = "#16A34A"
+                          ThemeDensity = "Compact" }
 
                   StudioLayout.save root layout |> ok
                   Expect.equal (StudioLayout.load root) layout "Restores layout"

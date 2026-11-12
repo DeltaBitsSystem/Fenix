@@ -187,7 +187,7 @@ module DesignerCanvas =
             | Result.Error message -> text message []
 
         vstack
-            ([ background { Color = ExtendedTheme.Default.Background }
+            ([ background { Color = theme.Background }
                padding 16f
                overflow Overflow.Scroll ]
              @ props)

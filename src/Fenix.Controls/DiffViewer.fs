@@ -8,15 +8,15 @@ open Fenix.Dsl.Props
 module DiffViewer =
     let lineColor (theme: ExtendedTheme) (line: string) =
         if line.StartsWith("+++") || line.StartsWith("---") then
-            theme.Text.Primary.Color
+            theme.Diff.Header
         elif line.StartsWith("+") then
-            theme.Success
+            theme.Diff.Addition
         elif line.StartsWith("-") then
-            theme.Danger
+            theme.Diff.Deletion
         elif line.StartsWith("@@") then
-            theme.Accent.Primary
+            theme.Diff.Hunk
         else
-            theme.Text.Secondary.Color
+            theme.Diff.Context
 
     let create theme lines props =
         ScrollContainer.create

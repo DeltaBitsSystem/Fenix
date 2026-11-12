@@ -53,8 +53,10 @@ module RadioButton =
             let hovered = enabled && flag ElementKeys.IsHovered element
             let pressed = enabled && flag ElementKeys.IsPressed element
             let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
-            let circleR = 8f
-            let circleX = result.Rect.X + 4f + circleR
+            let circleR = theme.Metrics.RadioSize / 2f
+            let inset = theme.Metrics.SpacingSm
+            let gap = theme.Metrics.SpacingMd
+            let circleX = result.Rect.X + inset + circleR
             let circleY = result.Rect.Y + result.Rect.Height / 2f
 
             let borderColor =
@@ -81,12 +83,14 @@ module RadioButton =
                     elif hovered then theme.Accent.Hover
                     else theme.Accent.Primary
 
+                let dotSize = circleR
+
                 canvas.DrawRoundedRect(
-                    { X = circleX - 4f
-                      Y = circleY - 4f
-                      Width = 8f
-                      Height = 8f },
-                    4f,
+                    { X = circleX - dotSize / 2f
+                      Y = circleY - dotSize / 2f
+                      Width = dotSize
+                      Height = dotSize },
+                    dotSize / 2f,
                     Some { Color = dotColor },
                     None
                 )
@@ -102,7 +106,7 @@ module RadioButton =
 
             canvas.DrawText(
                 label,
-                { X = circleX + circleR + 8f
+                { X = circleX + circleR + gap
                   Y = TextLayout.centeredBaseline result.Rect textSize },
                 labelStyle
             )

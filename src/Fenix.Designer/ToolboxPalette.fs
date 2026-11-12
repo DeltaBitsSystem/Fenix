@@ -17,6 +17,7 @@ type ToolboxDragHandlers =
 module ToolboxPalette =
 
     let private renderToolItem
+        (theme: ExtendedTheme)
         (kind: ControlKind)
         (label: string)
         (iconText: string)
@@ -31,11 +32,11 @@ module ToolboxPalette =
         let props =
             [ height 32f
               cornerRadius 4f
-              background { Color = ExtendedTheme.Default.SurfaceRaised }
+              background { Color = theme.SurfaceRaised }
               textStyle
-                  { FontFamily = "Inter"
+                  { FontFamily = theme.Typography.UiFamily
                     Size = 12f
-                    Color = Color.rgb 224uy 224uy 224uy
+                    Color = theme.Text.Primary.Color
                     Bold = false
                     Italic = false }
               paddingHorizontal 10f ]
@@ -53,26 +54,30 @@ module ToolboxPalette =
         let label = if exportable then label else label + " (no exportable)"
         button label props
 
-    let private sectionHeader (label: string) : Element =
+    let private sectionHeader (theme: ExtendedTheme) (label: string) : Element =
         text
             label
             [ textStyle
-                  { FontFamily = "Inter"
+                  { FontFamily = theme.Typography.UiFamily
                     Size = 12f
-                    Color = Color.rgb 59uy 130uy 246uy
+                    Color = theme.Accent.Primary
                     Bold = true
                     Italic = false } ]
 
-    let private createLayout (renderItem: ControlKind -> string -> string -> Element) (props: Prop list) : Element =
+    let private createLayout
+        (theme: ExtendedTheme)
+        (renderItem: ControlKind -> string -> string -> Element)
+        (props: Prop list)
+        : Element =
         ScrollContainer.create
-            ExtendedTheme.Default
+            theme
             ([ key "toolbox.palette"
                direction Direction.Column
                width 220f
-               background { Color = ExtendedTheme.Default.Surface }
+               background { Color = theme.Surface }
                border
-                   { Width = 1f
-                     Color = ExtendedTheme.Default.Border.Default }
+                   { Width = theme.BorderWidth
+                     Color = theme.Border.Default }
                cornerRadius 6f
                padding 12f
                gap 12f
@@ -81,19 +86,19 @@ module ToolboxPalette =
             [ text
                   "Cuadro de Herramientas"
                   [ textStyle
-                        { FontFamily = "Inter"
+                        { FontFamily = theme.Typography.UiFamily
                           Size = 14f
-                          Color = Color.White
+                          Color = theme.Text.Primary.Color
                           Bold = true
                           Italic = false } ]
 
-              sectionHeader "Contenedores & Layout:"
+              sectionHeader theme "Contenedores & Layout:"
               vstack
                   [ gap 4f ]
                   [ renderItem Box "Contenedor Stack" "V"
                     renderItem ScrollContainer "Scroll Container" "S" ]
 
-              sectionHeader "Controles Estándar:"
+              sectionHeader theme "Controles Estándar:"
               vstack
                   [ gap 4f ]
                   [ renderItem ElementKind.Text "Etiqueta Text" "T"
@@ -104,20 +109,31 @@ module ToolboxPalette =
                     renderItem Slider "Deslizador Slider" "~"
                     renderItem ComboBox "Desplegable Combo" "v" ]
 
-              sectionHeader "Vistas de Datos:"
+              sectionHeader theme "Vistas de Datos:"
               vstack
                   [ gap 4f ]
                   [ renderItem TreeView "Vista Árbol" "Y"
                     renderItem ListView "Lista ListView" "="
                     renderItem DataGrid "Tabla DataGrid" "#" ] ]
 
-    let create (onAddControl: ControlKind -> unit) (props: Prop list) : Element =
+    let createWithTheme (theme: ExtendedTheme) (onAddControl: ControlKind -> unit) (props: Prop list) : Element =
         createLayout
-            (fun kind label iconText -> renderToolItem kind label iconText (Some(fun () -> onAddControl kind)) None)
+            theme
+            (fun kind label iconText ->
+                renderToolItem theme kind label iconText (Some(fun () -> onAddControl kind)) None)
+            props
+
+    let create (onAddControl: ControlKind -> unit) (props: Prop list) : Element =
+        createWithTheme ExtendedTheme.Default onAddControl props
+
+    let createWithDragWithTheme (theme: ExtendedTheme) (handlers: ToolboxDragHandlers) (props: Prop list) : Element =
+        createLayout
+            theme
+            (fun kind label iconText -> renderToolItem theme kind label iconText None (Some handlers))
             props
 
     let createWithDrag (handlers: ToolboxDragHandlers) (props: Prop list) : Element =
-        createLayout (fun kind label iconText -> renderToolItem kind label iconText None (Some handlers)) props
+        createWithDragWithTheme ExtendedTheme.Default handlers props
 
     let private filterQuery (query: string) element =
         let rec filter (element: Element) =
@@ -139,10 +155,13 @@ module ToolboxPalette =
 
         filter element
 
-    let createFiltered query onAddControl props =
-        create onAddControl props |> filterQuery query
+    let createFilteredWithTheme theme query onAddControl props =
+        createWithTheme theme onAddControl props |> filterQuery query
 
-    let createInteractive query handlers onAddControl onCancel props =
+    let createFiltered query onAddControl props =
+        createFilteredWithTheme ExtendedTheme.Default query onAddControl props
+
+    let createInteractiveWithTheme theme query handlers onAddControl onCancel props =
         let rec focusable (element: Element) =
             let element =
                 { element with
@@ -161,4 +180,7 @@ module ToolboxPalette =
                                 ControlKind.parseName (key.Substring(8)) |> Result.iter onAddControl
                             | _ -> ()) }
 
-        createWithDrag handlers props |> filterQuery query |> focusable
+        createWithDragWithTheme theme handlers props |> filterQuery query |> focusable
+
+    let createInteractive query handlers onAddControl onCancel props =
+        createInteractiveWithTheme ExtendedTheme.Default query handlers onAddControl onCancel props

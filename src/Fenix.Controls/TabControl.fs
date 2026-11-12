@@ -109,21 +109,32 @@ module TabControl =
             for i = 0 to tabCount - 1 do
                 match tabHeaderRect result.Rect tabCount i with
                 | Some headerRect ->
+                    let active = i = activeIndex
+
                     let bg =
-                        if i = activeIndex then
-                            { Color = theme.Accent.Primary }
+                        if active then
+                            { Color = theme.Tab.Selected.Background }
                         else
                             { Color = theme.Surface }
 
                     canvas.DrawRect(headerRect, Some bg, None)
                     let label = fst tabs.[i]
-                    let headerTextSize = mt label ts
+
+                    let headerStyle =
+                        if active then
+                            { ts with
+                                Color = theme.Tab.Selected.Foreground }
+                        else
+                            { ts with
+                                Color = theme.Tab.Normal.Foreground }
+
+                    let headerTextSize = mt label headerStyle
 
                     canvas.DrawText(
                         label,
                         { X = headerRect.X + (headerRect.Width - headerTextSize.Width) / 2f
                           Y = TextLayout.centeredBaseline headerRect headerTextSize },
-                        ts
+                        headerStyle
                     )
                 | None -> ()
 

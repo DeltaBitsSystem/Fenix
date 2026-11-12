@@ -16,4 +16,5 @@ let main argv =
               ProgramTests.tests
               RuntimeTests.tests
               ClipboardTests.tests
-              InteractionTests.tests ])
+              InteractionTests.tests
+              ThemeTests.tests ])

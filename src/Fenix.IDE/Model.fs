@@ -195,6 +195,8 @@ type IdeState =
       BottomRatio: float32
       EditorRatio: float32
       EditorFontSize: float32
+      ThemeSettings: ThemeSettings
+      Theme: Theme
       TestProject: string
       ToolboxQuery: string
       UiFocusRequest: FocusRequest option
@@ -312,6 +314,7 @@ type IdeMsg =
     | DuplicateDesignerSelection
     | ReorderDesignerSelection of delta: int
     | SetEditorFontSize of float32
+    | SetThemeSettings of ThemeSettings
     | SetTestProject of string
     | SetToolboxQuery of string
     | SetBuildConfiguration of string
@@ -389,40 +392,48 @@ type IdeMsg =
     | PendingCloseDiscard
     | PendingCloseCancel
 
-module internal Theme =
-    let dark =
-        let theme = ExtendedTheme.Default
-        let style (value: ThemeTextStyle) = { value with FontFamily = "Inter" }
-
-        { theme with
-            Surface = Color.rgb 23uy 34uy 53uy
-            Border =
-                { theme.Border with
-                    Default = Color.rgb 48uy 65uy 88uy }
-            Text =
-                { Primary = style theme.Text.Primary
-                  Secondary = style theme.Text.Secondary
-                  OnAccent = style theme.Text.OnAccent } }
-
-    let menuBar = dark.Background
-    let menuBarBorder = dark.Border.Default
-    let toolbar = Color.rgb 30uy 41uy 59uy
-    let surface = Color.rgb 23uy 34uy 53uy
-    let surfaceBorder = Color.rgb 48uy 65uy 88uy
-    let canvas = Color.rgb 15uy 23uy 42uy
-    let sidebar = surface
-    let sidebarBorder = surfaceBorder
-    let statusBar = dark.Background
-    let statusBarBorder = dark.Border.Default
-
-    let textSecondary = Color.rgb 156uy 163uy 175uy
-    let textMuted = Color.rgb 107uy 114uy 128uy
-    let textDim = Color.rgb 200uy 200uy 200uy
-    let accentBlue = dark.Accent.Primary
-    let accentGreen = dark.Success
-    let dangerRed = dark.Danger
-
 module internal IdeModel =
+    let accentHex (color: Color) =
+        sprintf "#%02X%02X%02X" (int color.R) (int color.G) (int color.B)
+
+    let themeSettingsFromLayout (layout: StudioLayout) =
+        { Variant = if layout.ThemeVariant = "Light" then Light else Dark
+          Accent =
+            Themes.tryAccent layout.ThemeAccent
+            |> Option.defaultValue Themes.defaultSettings.Accent
+          Density =
+            if layout.ThemeDensity = "Compact" then
+                Compact
+            else
+                Comfortable }
+
+    let studioLayout (state: IdeState) =
+        { Sidebar = state.SidebarRatio
+          Inspector = state.InspectorRatio
+          Bottom = state.BottomRatio
+          Editor = state.EditorRatio
+          BottomVisible = state.BottomVisible
+          FontSize = state.EditorFontSize
+          ThemeVariant =
+            match state.ThemeSettings.Variant with
+            | Light -> "Light"
+            | Dark -> "Dark"
+          ThemeAccent = accentHex state.ThemeSettings.Accent
+          ThemeDensity =
+            match state.ThemeSettings.Density with
+            | Compact -> "Compact"
+            | Comfortable -> "Comfortable"
+          TestProject = state.TestProject
+          Configuration = state.BuildConfiguration
+          DesignerZoom = state.DesignerZoom
+          ShowGrid = state.Designer.ShowGrid
+          WorkspaceMode = state.Mode.ToString()
+          SidePanel = state.StudioPanel.ToString()
+          TaskRounds = state.TaskLimits.MaxRounds
+          TaskOutputTokens = state.TaskLimits.MaxOutputTokens
+          TaskMinutes = state.TaskLimits.MaxMinutes
+          TaskPatches = state.TaskLimits.MaxPatches }
+
     let designExportError state =
         match state.DesignerLoadError with
         | Some message -> Some message
@@ -659,6 +670,8 @@ module internal IdeModel =
           BottomRatio = 0.72f
           EditorRatio = 0.5f
           EditorFontSize = 14f
+          ThemeSettings = Themes.defaultSettings
+          Theme = Themes.dark
           TestProject = ""
           ToolboxQuery = ""
           UiFocusRequest = None
