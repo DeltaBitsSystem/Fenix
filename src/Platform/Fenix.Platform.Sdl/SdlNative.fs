@@ -16,6 +16,9 @@ module internal SdlNative =
     let InitEvents = 0x00004000u
 
     [<Literal>]
+    let WindowResizable = 0x0000000000000020UL
+
+    [<Literal>]
     let EventQuit = 0x100u
 
     [<Literal>]

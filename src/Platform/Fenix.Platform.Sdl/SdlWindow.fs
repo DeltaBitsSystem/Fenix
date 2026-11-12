@@ -160,7 +160,7 @@ type internal SdlEventLoop() =
 
 type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
     let nativeWindow =
-        SdlNative.SDL_CreateWindow(title, int size.Width, int size.Height, 0UL)
+        SdlNative.SDL_CreateWindow(title, int size.Width, int size.Height, SdlNative.WindowResizable)
 
     let windowId =
         if nativeWindow = nativeint 0 then
