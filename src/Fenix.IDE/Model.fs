@@ -152,6 +152,17 @@ module TaskDraft =
           IncludeDiff = true
           IncludeActiveFile = true }
 
+type StudioMenu =
+    | FileMenu
+    | EditMenu
+    | ViewMenu
+    | NavigateMenu
+    | ProjectMenu
+    | BuildMenu
+    | ToolsMenu
+    | CommandsMenu
+    | HelpMenu
+
 type IdeState =
     { Project: FenixProject
       Designer: DesignerState
@@ -172,7 +183,7 @@ type IdeState =
       CursorCol: int
       Process: ProcessState
       DesignDocumentPath: string
-      FileMenuOpen: bool
+      OpenMenu: StudioMenu option
       RecentProjects: string list
       ProjectDialog: ProjectDialog option
       FilePrompt: FilePrompt option
@@ -214,6 +225,8 @@ type IdeState =
       TaskPending: TaskPendingAction option
       TaskContext: TaskContextOptions
       TaskLimits: TaskLimits }
+
+    member this.FileMenuOpen = this.OpenMenu = Some FileMenu
 
 type IdeMsg =
     | AssistantPromptChanged of string
@@ -357,6 +370,8 @@ type IdeMsg =
     | ReplaceAllSearchMatches
     | CloseSearch
     | ToggleFileMenu
+    | ToggleMenu of StudioMenu
+    | CloseMenu
     | ShowProjectDialog of mode: ProjectDialogMode
     | ProjectDialogPathChanged of path: string
     | ProjectDialogNameChanged of name: string
@@ -632,7 +647,7 @@ module internal IdeModel =
           CursorCol = 1
           Process = ProcessState.initial
           DesignDocumentPath = designerDocumentPath
-          FileMenuOpen = false
+          OpenMenu = None
           RecentProjects = []
           ProjectDialog = None
           FilePrompt = None

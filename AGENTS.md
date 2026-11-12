@@ -143,6 +143,7 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 - **LayoutManager** owns incremental layout: `InvalidateMeasure(node)` propagates up to the root; `ExecutePass` re-measures. Note: the invalidation queues are currently drained without processing — P1.T7 fixes this before relying on incremental behavior.
 - **Measure.measure** checks `IsMeasureValid` + constraint equality before recursing — skip clean subtrees.
 - **Engine.compute** uses a shared `LayoutManager` instance — calls `Reset()`, `InvalidateMeasure(root)`, then `ExecutePass()`.
+- **Direction.Overlay** stacks children in the same content rect. Measure uses the largest child; arrange places each child at the content origin, honoring `Fill` and explicit sizes. The IDE menu layer uses it to paint menus above the workspace without shifting content.
 - **Render.fs** caches `LayoutNode` separately from layout computation — only rebuilds LayoutNode when the Element tree changes, not on resize.
 
 ---
@@ -204,6 +205,7 @@ src/
 - `src/Fenix.Controls/TabControl.fs` — tab headers + active tab painting
 - `src/Fenix.Controls/DataGrid.fs` — headers, rows, columns, cell rendering
 - `src/Fenix.Controls/CodeEditor.fs` — F# tokenizer, syntax highlighting, line numbers
+- `src/Fenix.Controls/StudioIcon.fs` — rail icons; embeds 48px PNGs from `assets/icons` and tints them per theme through `DrawImage`
 
 ### Designer
 - `src/Fenix.Designer/DesignerTypes.fs` — DesignerNode, SelectionState, ControlKind

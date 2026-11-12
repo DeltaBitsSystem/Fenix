@@ -37,7 +37,12 @@ let col (gap: float32) (children: LayoutNode[]) : LayoutNode =
                 Gap = gap }
         Children = children }
 
-let overlay (layers: LayoutNode[]) : LayoutNode = { defaultNode with Children = layers }
+let overlay (layers: LayoutNode[]) : LayoutNode =
+    { defaultNode with
+        Layout =
+            { LayoutProps.Default with
+                Direction = Direction.Overlay }
+        Children = layers }
 
 // ════════════════════════════════════════════════════════════
 // PROPS - Size

@@ -37,4 +37,7 @@
     <ProjectReference Include="..\Fenix.Dsl\Fenix.Dsl.fsproj" />
     <ProjectReference Include="..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\icons\*.png" LogicalName="Fenix.Controls.Icons.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

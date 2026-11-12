@@ -45,6 +45,7 @@ type Dim =
 type Direction =
     | Row
     | Column
+    | Overlay
 
 type Justify =
     | Start

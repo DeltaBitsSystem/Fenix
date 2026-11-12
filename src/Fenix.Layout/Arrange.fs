@@ -278,6 +278,37 @@ and arrange (rect: Rect) (node: LayoutNode) (measureResult: MeasureResult) : Arr
 
     if node.Children.Length = 0 then
         { Rect = rect; Children = [||] }
+    elif p.Direction = Direction.Overlay then
+        let children =
+            Array.map2
+                (fun (child: LayoutNode) (result: MeasureResult) ->
+                    let margin = child.Layout.Margin
+                    let availableWidth = max 0f (contentRect.Width - margin.Left - margin.Right)
+                    let availableHeight = max 0f (contentRect.Height - margin.Top - margin.Bottom)
+
+                    let width =
+                        match child.Layout.Width with
+                        | Some Dim.Fill -> availableWidth
+                        | Some(Dim.Px value) -> max 0f value
+                        | _ -> max 0f (min (result.DesiredSize.Width - margin.Left - margin.Right) availableWidth)
+
+                    let height =
+                        match child.Layout.Height with
+                        | Some Dim.Fill -> availableHeight
+                        | Some(Dim.Px value) -> max 0f value
+                        | _ -> max 0f (min (result.DesiredSize.Height - margin.Top - margin.Bottom) availableHeight)
+
+                    let childRect =
+                        { X = contentRect.X + margin.Left
+                          Y = contentRect.Y + margin.Top
+                          Width = width
+                          Height = height }
+
+                    arrange childRect child result)
+                node.Children
+                measureResult.Children
+
+        { Rect = rect; Children = children }
     else
         let pairs = Array.zip node.Children measureResult.Children
 

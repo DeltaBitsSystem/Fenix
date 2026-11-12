@@ -2245,8 +2245,19 @@ module Ide =
 
         | ToggleFileMenu ->
             { state with
-                FileMenuOpen = not state.FileMenuOpen },
+                OpenMenu =
+                    if state.OpenMenu = Some FileMenu then
+                        None
+                    else
+                        Some FileMenu },
             Cmd.none
+
+        | ToggleMenu menu ->
+            { state with
+                OpenMenu = if state.OpenMenu = Some menu then None else Some menu },
+            Cmd.none
+
+        | CloseMenu -> { state with OpenMenu = None }, Cmd.none
 
         | ShowProjectDialog _ when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
             { state with
@@ -2268,7 +2279,7 @@ module Ide =
             let focused = IdeModel.requestFocus "project.path" state
 
             { focused with
-                FileMenuOpen = false
+                OpenMenu = None
                 ProjectDialog =
                     Some
                         { Mode = mode
@@ -2423,7 +2434,7 @@ module Ide =
                         DesignDocumentPath = designDocumentPath
                         DesignerLoadError = None
                         SavedDesignerRoot = None
-                        FileMenuOpen = false
+                        OpenMenu = None
                         ProjectDialog = None
                         PendingClose = None
                         FilePrompt = None
@@ -2452,7 +2463,7 @@ module Ide =
 
         | OpenProjectPath path ->
             { state with
-                FileMenuOpen = false
+                OpenMenu = None
                 StatusMessage = sprintf "Abriendo %s..." path },
             [ fun dispatch ->
                   Commands.ProjectActions.openProject path
@@ -2484,7 +2495,7 @@ module Ide =
                     IdeModel.requestFocus "file.path" state
 
             { state with
-                FileMenuOpen = false
+                OpenMenu = None
                 FilePrompt =
                     Some
                         { Mode = mode

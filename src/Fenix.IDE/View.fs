@@ -16,118 +16,378 @@ module IdeView =
           Alt = false
           Meta = false }
 
+    type private Command =
+        { Menu: StudioMenu
+          Title: string
+          Shortcut: string option
+          Message: IdeMsg }
+
+    let private menuLabel menu =
+        match menu with
+        | FileMenu -> "Archivo"
+        | EditMenu -> "Editar"
+        | ViewMenu -> "Ver"
+        | NavigateMenu -> "Navegar"
+        | ProjectMenu -> "Proyecto"
+        | BuildMenu -> "Compilar"
+        | ToolsMenu -> "Herramientas"
+        | CommandsMenu -> "Comandos"
+        | HelpMenu -> "Ayuda"
+
+    let private commands =
+        [ { Menu = FileMenu
+            Title = "Nuevo archivo"
+            Shortcut = Some "Ctrl+N"
+            Message = ShowFilePrompt NewFile }
+          { Menu = FileMenu
+            Title = "Nuevo proyecto"
+            Shortcut = None
+            Message = ShowProjectDialog CreateProject }
+          { Menu = FileMenu
+            Title = "Abrir proyecto"
+            Shortcut = Some "Ctrl+O"
+            Message = ShowProjectDialog OpenProject }
+          { Menu = FileMenu
+            Title = "Guardar documento"
+            Shortcut = Some "Ctrl+S"
+            Message = SaveDocument }
+          { Menu = FileMenu
+            Title = "Guardar todo"
+            Shortcut = Some "Ctrl+Shift+S"
+            Message = SaveProject }
+          { Menu = EditMenu
+            Title = "Deshacer"
+            Shortcut = Some "Ctrl+Z"
+            Message = EditorKeyDown(Fenix.Platform.KeyZ, editModifiers false) }
+          { Menu = EditMenu
+            Title = "Rehacer"
+            Shortcut = Some "Ctrl+Shift+Z"
+            Message = EditorKeyDown(Fenix.Platform.KeyZ, editModifiers true) }
+          { Menu = EditMenu
+            Title = "Buscar y reemplazar"
+            Shortcut = Some "Ctrl+F"
+            Message = SwitchBottomPanel SearchTab }
+          { Menu = ViewMenu
+            Title = "Código"
+            Shortcut = Some "Alt+1"
+            Message = SwitchMode CodeView }
+          { Menu = ViewMenu
+            Title = "Diseño"
+            Shortcut = Some "Alt+2"
+            Message = SwitchMode DesignerView }
+          { Menu = ViewMenu
+            Title = "Código + diseño"
+            Shortcut = None
+            Message = SwitchMode SplitView }
+          { Menu = ViewMenu
+            Title = "Panel inferior"
+            Shortcut = Some "Ctrl+J"
+            Message = ToggleBottomPanel }
+          { Menu = NavigateMenu
+            Title = "Documentos y archivos"
+            Shortcut = Some "Ctrl+P"
+            Message = OpenCommandPalette }
+          { Menu = NavigateMenu
+            Title = "Ir a línea"
+            Shortcut = Some "Ctrl+G"
+            Message = PaletteQueryChanged ":" }
+          { Menu = NavigateMenu
+            Title = "Símbolos locales"
+            Shortcut = Some "Ctrl+Shift+O"
+            Message = PaletteQueryChanged "@" }
+          { Menu = NavigateMenu
+            Title = "Volver"
+            Shortcut = Some "Alt+Left"
+            Message = NavigateBack }
+          { Menu = NavigateMenu
+            Title = "Buscar en el proyecto"
+            Shortcut = Some "Ctrl+Shift+F"
+            Message = SearchWorkspace }
+          { Menu = ProjectMenu
+            Title = "Explorador"
+            Shortcut = None
+            Message = SelectStudioPanel ExplorerPanel }
+          { Menu = ProjectMenu
+            Title = "Agregar documento de diseño"
+            Shortcut = None
+            Message = AddDesignerDocument }
+          { Menu = ProjectMenu
+            Title = "Cambios Git"
+            Shortcut = None
+            Message = SelectStudioPanel ChangesPanel }
+          { Menu = ProjectMenu
+            Title = "Paquetes NuGet"
+            Shortcut = None
+            Message = SelectStudioPanel PackagesPanel }
+          { Menu = BuildMenu
+            Title = "Build"
+            Shortcut = Some "Ctrl+Shift+B"
+            Message = BuildProject }
+          { Menu = BuildMenu
+            Title = "Run"
+            Shortcut = Some "F5"
+            Message = RunProject }
+          { Menu = BuildMenu
+            Title = "Stop"
+            Shortcut = Some "Shift+F5"
+            Message = StopProject }
+          { Menu = ToolsMenu
+            Title = "Tests"
+            Shortcut = Some "Ctrl+Alt+T"
+            Message = ExecuteLocalAction LocalTests }
+          { Menu = ToolsMenu
+            Title = "Formato F#"
+            Shortcut = Some "Ctrl+Alt+F"
+            Message = FormatDocument }
+          { Menu = ToolsMenu
+            Title = "Ajustes"
+            Shortcut = None
+            Message = SelectStudioPanel SettingsPanel }
+          { Menu = ToolsMenu
+            Title = "Abrir asistente DeepSeek"
+            Shortcut = None
+            Message = SelectStudioPanel AssistantPanel }
+          { Menu = ToolsMenu
+            Title = "Centro de tareas y worktrees"
+            Shortcut = None
+            Message = SelectStudioPanel TasksPanel }
+          { Menu = CommandsMenu
+            Title = "Abrir paleta de comandos"
+            Shortcut = Some "Ctrl+Shift+P"
+            Message = OpenCommandPalette }
+          { Menu = CommandsMenu
+            Title = "Buscar en el proyecto"
+            Shortcut = Some "Ctrl+Shift+F"
+            Message = SearchWorkspace }
+          { Menu = CommandsMenu
+            Title = "Ir a línea"
+            Shortcut = Some "Ctrl+G"
+            Message = PaletteQueryChanged ":" }
+          { Menu = CommandsMenu
+            Title = "Símbolos locales"
+            Shortcut = Some "Ctrl+Shift+O"
+            Message = PaletteQueryChanged "@" }
+          { Menu = CommandsMenu
+            Title = "Ajustes"
+            Shortcut = None
+            Message = SelectStudioPanel SettingsPanel }
+          { Menu = HelpMenu
+            Title = "Capacidades y limitaciones locales"
+            Shortcut = None
+            Message = SelectStudioPanel SettingsPanel } ]
+
+    let private shortcutSuffix shortcut =
+        match shortcut with
+        | Some value -> " · " + value
+        | None -> ""
+
+    let private actions =
+        commands
+        |> List.map (fun command ->
+            menuLabel command.Menu + ": " + command.Title + shortcutSuffix command.Shortcut, command.Message)
+
+    let private menuTitleWidth = 112f
+    let private menuBarPadding = 12f
+    let private menuGap = 2f
+
+    let private menuEntries =
+        [ FileMenu, "Archivo", 66f
+          EditMenu, "Editar", 58f
+          ViewMenu, "Ver", 46f
+          NavigateMenu, "Navegar", 76f
+          ProjectMenu, "Proyecto", 74f
+          BuildMenu, "Compilar", 72f
+          ToolsMenu, "Herramientas", 102f
+          HelpMenu, "Ayuda", 58f
+          CommandsMenu, "Comandos", 84f ]
+
+    let private menuAnchorX menu =
+        let start = menuBarPadding + menuTitleWidth + menuGap
+
+        menuEntries
+        |> List.takeWhile (fun (id, _, _) -> id <> menu)
+        |> List.sumBy (fun (_, _, width) -> width + menuGap)
+        |> fun offset -> start + offset
+
     let private menuBar (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
+        let menuButton (menu, label, itemWidth) =
+            let active = state.OpenMenu = Some menu
+
+            let message = if menu = FileMenu then ToggleFileMenu else ToggleMenu menu
+
+            button
+                label
+                [ width itemWidth
+                  height 26f
+                  paddingVertical 2f
+                  paddingHorizontal 6f
+                  background { Color = if active then Theme.accentBlue else Theme.menuBar }
+                  textStyle (
+                      toTextStyle
+                          { Theme.dark.Text.Secondary with
+                              Size = 13f
+                              Color = if active then Color.White else Theme.textSecondary }
+                  )
+                  onClick (fun () -> dispatch message) ]
+
+        let title =
+            text
+                "FENIX STUDIO"
+                [ width menuTitleWidth
+                  textAlign TextAlign.Left
+                  textStyle (
+                      toTextStyle
+                          { Theme.dark.Text.Primary with
+                              Size = 14f
+                              Color = Theme.accentBlue
+                              Bold = true }
+                  ) ]
+
+        { hstack
+              [ background { Color = Theme.menuBar }
+                border
+                    { Width = Theme.dark.BorderWidth
+                      Color = Theme.menuBarBorder }
+                align Align.Center
+                paddingHorizontal menuBarPadding
+                paddingVertical 5f
+                gap menuGap
+                height 36f
+                shrink 0f
+                widthFill
+                onClick (fun () -> dispatch CloseMenu) ]
+              ([ title ] @ (menuEntries |> List.map menuButton)) with
+            Kind = ElementKind.MenuBar
+            Semantics =
+                { Semantics.Default with
+                    Role = Some Role.MenuBar
+                    Name = Some "Menu principal" } }
+
+    let private menuSeparator: Element =
+        vstack
+            [ height 9f; shrink 0f; widthFill; justify Justify.Center ]
+            [ vstack [ height 1f; widthFill; background { Color = Theme.surfaceBorder } ] [] ]
+
+    let private menuGroupLabel (label: string) : Element =
         hstack
-            [ background { Color = Theme.menuBar }
-              border
-                  { Width = Theme.dark.BorderWidth
-                    Color = Theme.menuBarBorder }
-              align Align.Center
-              paddingHorizontal 12f
-              paddingVertical 6f
-              gap 16f
-              height 36f
-              shrink 0f ]
+            [ height 22f; shrink 0f; widthFill; paddingHorizontal 10f; align Align.Center ]
             [ text
-                  "FENIX STUDIO"
-                  [ textStyle (
+                  label
+                  [ textAlign TextAlign.Left
+                    textStyle (
                         toTextStyle
-                            { Theme.dark.Text.Primary with
-                                Size = 14f
-                                Color = Theme.accentBlue
+                            { Theme.dark.Text.Secondary with
+                                Size = 10f
                                 Bold = true }
-                    ) ]
-              button
-                  "Archivo"
-                  [ height 24f
-                    paddingVertical 2f
-                    paddingHorizontal 8f
-                    background
-                        { Color =
-                            if state.FileMenuOpen then
-                                Theme.accentBlue
-                            else
-                                Theme.menuBar }
-                    textStyle (toTextStyle Theme.dark.Text.Secondary)
-                    onClick (fun () -> dispatch ToggleFileMenu) ]
-              button
-                  "Comandos  Ctrl+Shift+P"
-                  [ height 24f
-                    paddingVertical 2f
-                    paddingHorizontal 8f
-                    textStyle (toTextStyle Theme.dark.Text.Secondary)
-                    onClick (fun () -> dispatch OpenCommandPalette) ]
-              for category in [ "Editar"; "Ver"; "Navegar"; "Proyecto"; "Compilar"; "Herramientas"; "Ayuda" ] do
-                  button
-                      category
-                      [ height 24f
-                        paddingHorizontal 4f
-                        textStyle (toTextStyle Theme.dark.Text.Secondary)
-                        onClick (fun () -> dispatch (PaletteQueryChanged(category + ":"))) ] ]
+                    ) ] ]
 
-    let private fileMenu (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
-        if not state.FileMenuOpen then
-            vstack [] []
-        else
-            let recent =
-                if state.RecentProjects.IsEmpty then
+    let private menuRow (command: Command) (dispatch: IdeMsg -> unit) : Element =
+        let shortcut =
+            match command.Shortcut with
+            | Some value ->
+                hstack
+                    [ widthFill; justify Justify.End; align Align.Center ]
                     [ text
-                          "Sin proyectos recientes"
+                          value
                           [ textStyle
-                                { FontFamily = "Arial"
-                                  Size = 11f
-                                  Color = Theme.textMuted
-                                  Bold = false
-                                  Italic = true } ] ]
-                else
-                    state.RecentProjects
-                    |> List.truncate 5
-                    |> List.map (fun path ->
-                        button
-                            (System.IO.Path.GetFileName path)
-                            [ height 24f
-                              paddingHorizontal 8f
-                              background { Color = Theme.surfaceBorder }
-                              textStyle (
-                                  toTextStyle
-                                      { Theme.dark.Text.Secondary with
-                                          Size = 11f }
-                              )
-                              onClick (fun () -> dispatch (OpenProjectPath path)) ])
+                                { toTextStyle Theme.dark.Text.Secondary with
+                                    Size = 10f
+                                    Color = Theme.textMuted } ] ]
+            | None -> vstack [] []
 
-            hstack
-                [ background { Color = Theme.surface }
-                  border
-                      { Width = 1f
-                        Color = Theme.surfaceBorder }
-                  align Align.Center
-                  paddingHorizontal 8f
-                  paddingVertical 4f
-                  gap 6f
-                  shrink 0f ]
-                ([ button
-                       "Nuevo proyecto"
-                       [ height 24f
-                         paddingHorizontal 8f
-                         background { Color = Theme.surfaceBorder }
-                         textStyle (toTextStyle Theme.dark.Text.Secondary)
-                         onClick (fun () -> dispatch (ShowProjectDialog CreateProject)) ]
-                   button
-                       "Abrir proyecto"
-                       [ height 24f
-                         paddingHorizontal 8f
-                         background { Color = Theme.surfaceBorder }
-                         textStyle (toTextStyle Theme.dark.Text.Secondary)
-                         onClick (fun () -> dispatch (ShowProjectDialog OpenProject)) ]
-                   text
-                       "Recientes:"
-                       [ textStyle
-                             { FontFamily = "Arial"
-                               Size = 11f
-                               Color = Theme.textMuted
-                               Bold = false
-                               Italic = false } ] ]
-                 @ recent)
+        { button
+              command.Title
+              [ widthFill
+                height 28f
+                paddingHorizontal 10f
+                paddingVertical 0f
+                textAlign TextAlign.Left
+                textStyle (
+                    toTextStyle
+                        { Theme.dark.Text.Secondary with
+                            Size = 12.5f
+                            Color = Theme.textDim }
+                )
+                onClick (fun () ->
+                    dispatch CloseMenu
+                    dispatch command.Message) ] with
+            Children = [ shortcut ]
+            Semantics =
+                { Semantics.Default with
+                    Role = Some Role.MenuItem
+                    Name = Some command.Title } }
+
+    let private recentRows (state: IdeState) (dispatch: IdeMsg -> unit) : Element list =
+        if state.RecentProjects.IsEmpty then
+            [ menuGroupLabel "Sin proyectos recientes" ]
+        else
+            menuSeparator
+            :: menuGroupLabel "Recientes"
+            :: (state.RecentProjects
+                |> List.truncate 5
+                |> List.map (fun path ->
+                    { button
+                          (System.IO.Path.GetFileName path)
+                          [ widthFill
+                            height 28f
+                            paddingHorizontal 10f
+                            paddingVertical 0f
+                            textAlign TextAlign.Left
+                            textStyle (
+                                toTextStyle
+                                    { Theme.dark.Text.Secondary with
+                                        Size = 12.5f
+                                        Color = Theme.textDim }
+                            )
+                            onClick (fun () ->
+                                dispatch CloseMenu
+                                dispatch (OpenProjectPath path)) ] with
+                        Semantics =
+                            { Semantics.Default with
+                                Role = Some Role.MenuItem
+                                Name = Some(System.IO.Path.GetFileName path) } }))
+
+    let private menuPopup (menu: StudioMenu) (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
+        let rows =
+            commands
+            |> List.filter (fun command -> command.Menu = menu)
+            |> List.map (fun command -> menuRow command dispatch)
+
+        let rows =
+            if menu = FileMenu then
+                rows @ recentRows state dispatch
+            else
+                rows
+
+        vstack
+            [ width 264f
+              shrink 0f
+              padding 4f
+              gap 0f
+              background { Color = Theme.dark.SurfaceRaised }
+              border
+                  { Width = 1f
+                    Color = Theme.dark.Border.Default }
+              cornerRadius 6f
+              shadow (Shadow.Drop(0f, 6f, 16f, Color.rgba 0uy 0uy 0uy 120uy))
+              key ("studio.menu." + menuLabel menu) ]
+            rows
+
+    let private menuLayer (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
+        vstack
+            [ widthFill; shrink 0f; gap 0f ]
+            ([ menuBar state dispatch ]
+             @ (match state.OpenMenu with
+                | Some menu ->
+                    [ hstack
+                          [ widthFill
+                            shrink 0f
+                            align Align.Start
+                            paddingVertical 4f
+                            onClick (fun () -> dispatch CloseMenu) ]
+                          [ vstack [ width (menuAnchorX menu); height 0f; shrink 0f ] []
+                            menuPopup menu state dispatch ] ]
+                | None -> []))
 
     let private toolBar (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         let historyButton label message available =
@@ -988,39 +1248,6 @@ module IdeView =
                       [ modalButton submitLabel (fun () -> dispatch FilePromptSubmit)
                         modalButton "Cancelar" (fun () -> dispatch FilePromptCancel) ] ])
 
-    let private actions =
-        [ "Archivo: nuevo archivo · Ctrl+N", ShowFilePrompt NewFile
-          "Editar: deshacer · Ctrl+Z", EditorKeyDown(Fenix.Platform.KeyZ, editModifiers false)
-          "Editar: rehacer · Ctrl+Shift+Z", EditorKeyDown(Fenix.Platform.KeyZ, editModifiers true)
-          "Editar: buscar y reemplazar · Ctrl+F", SwitchBottomPanel SearchTab
-          "Navegar: documentos y archivos · Ctrl+P", OpenCommandPalette
-          "Navegar: ir a linea · Ctrl+G", PaletteQueryChanged ":"
-          "Navegar: simbolos locales · Ctrl+Shift+O", PaletteQueryChanged "@"
-          "Navegar: volver · Alt+Left", NavigateBack
-          "Ayuda: capacidades y limitaciones locales", SelectStudioPanel SettingsPanel
-          "Archivo: nuevo proyecto Fenix", ShowProjectDialog CreateProject
-          "Archivo: abrir proyecto · Ctrl+O", ShowProjectDialog OpenProject
-          "Archivo: guardar todo · Ctrl+Shift+S", SaveProject
-          "Archivo: guardar documento · Ctrl+S", SaveDocument
-          "Ver: código · Alt+1", SwitchMode CodeView
-          "Ver: diseño · Alt+2", SwitchMode DesignerView
-          "Ver: código + diseño", SwitchMode SplitView
-          "Ver: panel inferior · Ctrl+J", ToggleBottomPanel
-          "Buscar: documento · Ctrl+F", SwitchBottomPanel SearchTab
-          "Buscar: proyecto · Ctrl+Shift+F", SearchWorkspace
-          "Proyecto: explorador", SelectStudioPanel ExplorerPanel
-          "Proyecto: agregar documento de diseño (sin modificar logica)", AddDesignerDocument
-          "Proyecto: cambios Git", SelectStudioPanel ChangesPanel
-          "Proyecto: paquetes NuGet", SelectStudioPanel PackagesPanel
-          "Compilar: build · Ctrl+Shift+B", BuildProject
-          "Compilar: run · F5", RunProject
-          "Compilar: stop · Shift+F5", StopProject
-          "Herramientas: tests · Ctrl+Alt+T", ExecuteLocalAction LocalTests
-          "Herramientas: formato F# · Ctrl+Alt+F", FormatDocument
-          "IA: abrir asistente DeepSeek", SelectStudioPanel AssistantPanel
-          "IA: centro de tareas y worktrees", SelectStudioPanel TasksPanel
-          "Herramientas: ajustes", SelectStudioPanel SettingsPanel ]
-
     let private palette state query dispatch =
         Dialog.create
             Theme.dark
@@ -1317,6 +1544,38 @@ module IdeView =
                     action "Ajustes" (SelectStudioPanel SettingsPanel) ]
               content ]
 
+    let private shell (state: IdeState) (dispatch: IdeMsg -> unit) (body: Element) : Element =
+        let main =
+            vstack
+                [ widthFill
+                  heightFill
+                  background { Color = Theme.canvas }
+                  padding 0f
+                  gap 0f ]
+                [ vstack [ widthFill; height 36f; shrink 0f ] []; body ]
+
+        let layers = [ main ]
+
+        let layers =
+            if state.OpenMenu.IsSome then
+                layers
+                @ [ vstack
+                        [ widthFill
+                          heightFill
+                          key "studio.menu.backdrop"
+                          onClick (fun () -> dispatch CloseMenu) ]
+                        [] ]
+            else
+                layers
+
+        overlay
+            [ widthFill
+              heightFill
+              background { Color = Theme.canvas }
+              padding 0f
+              gap 0f ]
+            (layers @ [ menuLayer state dispatch ])
+
     let private render (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         let rail =
             let item icon label message =
@@ -1473,26 +1732,20 @@ module IdeView =
             | _, Some dialog, _ -> projectDialogView dialog dispatch
             | _, _, Some prompt -> filePromptView prompt dispatch
             | None, None, None ->
-                if state.StudioPanel = TasksPanel then
+                let body =
                     vstack
-                        [ background { Color = Theme.canvas }; padding 0f; gap 0f ]
-                        [ menuBar state dispatch
-                          toolBar state dispatch
-                          hstack
-                              [ grow 1f; heightFill; overflow Overflow.Hidden ]
-                              [ rail; TaskPanel.view state dispatch ]
-                          statusBar state ]
-                else
-                    vstack
-                        [ background { Color = Theme.canvas }; padding 0f; gap 0f ]
-                        [ menuBar state dispatch
-                          fileMenu state dispatch
-                          toolBar state dispatch
+                        [ grow 1f; heightFill; widthFill; gap 0f; padding 0f ]
+                        [ toolBar state dispatch
                           hstack
                               [ grow 1f; heightFill; overflow Overflow.Hidden ]
                               [ rail
-                                split "sidebar" Horizontal state.SidebarRatio (toolsPanel state dispatch) workspace ]
+                                if state.StudioPanel = TasksPanel then
+                                    TaskPanel.view state dispatch
+                                else
+                                    split "sidebar" Horizontal state.SidebarRatio (toolsPanel state dispatch) workspace ]
                           statusBar state ]
+
+                shell state dispatch body
 
     let view state dispatch =
         let element = render state dispatch

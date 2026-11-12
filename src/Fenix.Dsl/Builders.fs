@@ -26,3 +26,14 @@ module Build =
 
         let elem = List.fold (fun e p -> p e) elem props
         { elem with Children = children }
+
+    let overlay (props: Prop list) (children: Element list) : Element =
+        let elem =
+            { Element.Default with
+                Kind = Box
+                Style =
+                    { LayoutProps.Default with
+                        Direction = Direction.Overlay } }
+
+        let elem = List.fold (fun e p -> p e) elem props
+        { elem with Children = children }

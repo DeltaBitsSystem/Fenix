@@ -447,6 +447,35 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
             node.IsMeasureValid <- true
             measureDepth <- measureDepth - 1
             result
+        elif node.Layout.Direction = Direction.Overlay then
+            let childResults =
+                node.Children |> Array.map (fun child -> child, measure contentConstraint child)
+
+            let maxWidth =
+                childResults
+                |> Array.map (fun (_, result) -> result.DesiredSize.Width)
+                |> fun values -> if values.Length = 0 then 0f else Array.max values
+
+            let maxHeight =
+                childResults
+                |> Array.map (fun (_, result) -> result.DesiredSize.Height)
+                |> fun values -> if values.Length = 0 then 0f else Array.max values
+
+            let desired =
+                { Width = maxWidth + node.Layout.Padding.Left + node.Layout.Padding.Right
+                  Height = maxHeight + node.Layout.Padding.Top + node.Layout.Padding.Bottom }
+
+            let withMargin = Size.inflate node.Layout.Margin desired
+
+            let result =
+                { DesiredSize = applyDeclaredDimensions node nodeConstraint withMargin
+                  Children = childResults |> Array.map snd }
+
+            node.CachedConstraint <- Some constraint'
+            node.CachedMeasure <- Some result
+            node.IsMeasureValid <- true
+            measureDepth <- measureDepth - 1
+            result
         else
             let availableMain =
                 if isRow then

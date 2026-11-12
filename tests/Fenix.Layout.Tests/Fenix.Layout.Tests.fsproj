@@ -17,6 +17,7 @@
     <Compile Include="MinMaxConstraintTests.fs" />
     <Compile Include="AutoSizeTests.fs" />
     <Compile Include="MarginLayoutTests.fs" />
+    <Compile Include="OverlayTests.fs" />
     <Compile Include="FrUnitTests.fs" />
     <Compile Include="MeasureArrangeTests.fs" />
     <Compile Include="IdeShellRegressionTests.fs" />

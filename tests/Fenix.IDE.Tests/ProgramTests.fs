@@ -55,7 +55,17 @@ let tests =
           testCase "menu bar exposes only implemented actions"
           <| fun () ->
               let initial = state ()
-              let menu = (IdeView.view initial ignore).Children |> List.head
+
+              let rec findMenuBar (element: Element) =
+                  if element.Kind = ElementKind.MenuBar then
+                      Some element
+                  else
+                      element.Children |> List.tryPick findMenuBar
+
+              let menu =
+                  IdeView.view initial ignore
+                  |> findMenuBar
+                  |> Option.defaultWith (fun () -> failtest "The menu bar is missing")
 
               let items =
                   menu.Children |> List.filter (fun element -> element.Kind = ElementKind.Button)
@@ -73,7 +83,15 @@ let tests =
               Expect.isSome fileMenu "The File menu must be present"
               Expect.isSome fileMenu.Value.OnClick "The File menu must open the File actions"
 
-              for implemented in [ "Editar"; "Ver"; "Navegar"; "Proyecto"; "Compilar"; "Herramientas"; "Ayuda" ] do
+              for implemented in
+                  [ "Editar"
+                    "Ver"
+                    "Navegar"
+                    "Proyecto"
+                    "Compilar"
+                    "Herramientas"
+                    "Ayuda"
+                    "Comandos" ] do
                   Expect.isTrue
                       (menu.Children |> List.exists (fun element -> element.Text = Some implemented))
                       (sprintf "Menu item '%s' opens real actions" implemented)
@@ -81,8 +99,9 @@ let tests =
               let mutable dispatched = None
 
               let menu =
-                  (IdeView.view initial (fun message -> dispatched <- Some message)).Children
-                  |> List.head
+                  IdeView.view initial (fun message -> dispatched <- Some message)
+                  |> findMenuBar
+                  |> Option.defaultWith (fun () -> failtest "The menu bar is missing")
 
               let dispatchableFileMenu =
                   menu.Children |> List.find (fun element -> element.Text = Some "Archivo")
@@ -91,17 +110,83 @@ let tests =
               Expect.equal dispatched (Some ToggleFileMenu) "The File menu must toggle the File actions"
 
               let executeButton =
-                  menu.Children
-                  |> List.find (fun element -> element.Text = Some "Comandos  Ctrl+Shift+P")
+                  menu.Children |> List.find (fun element -> element.Text = Some "Comandos")
 
               executeButton.OnClick.Value()
 
-              match dispatched with
-              | Some OpenCommandPalette -> ()
-              | _ -> failtest "The command button opens the real command palette"
+              Expect.equal
+                  dispatched
+                  (Some(ToggleMenu CommandsMenu))
+                  "The command button opens its own menu instead of the full palette"
 
               let updated, _ = Ide.update BuildProject initial
               Expect.isFalse (ProcessState.isActive updated.Process) "Dirty buffers block build until explicitly saved"
+          testCase "menus toggle, switch and close without opening the palette"
+          <| fun () ->
+              let initial = state ()
+              let fileOpen, _ = Ide.update ToggleFileMenu initial
+              Expect.equal fileOpen.OpenMenu (Some FileMenu) "The File menu opens"
+
+              let editOpen, _ = Ide.update (ToggleMenu EditMenu) fileOpen
+              Expect.equal editOpen.OpenMenu (Some EditMenu) "Opening another menu switches the popup"
+
+              let closed, _ = Ide.update CloseMenu editOpen
+              Expect.isNone closed.OpenMenu "CloseMenu dismisses the popup"
+
+              let reopened, _ = Ide.update ToggleFileMenu fileOpen
+              Expect.isNone reopened.OpenMenu "Toggling the active menu closes it"
+          testCase "an open menu renders an anchored popup with real actions"
+          <| fun () ->
+              let initial = state ()
+              let opened, _ = Ide.update ToggleFileMenu initial
+              let mutable messages = []
+
+              let root = IdeView.view opened (fun message -> messages <- messages @ [ message ])
+
+              let rec findByKey key (element: Element) =
+                  if element.Key = Some key then
+                      Some element
+                  else
+                      element.Children |> List.tryPick (findByKey key)
+
+              let popup =
+                  findByKey "studio.menu.Archivo" root
+                  |> Option.defaultWith (fun () -> failtest "The File popup is missing")
+
+              let action =
+                  popup.Children
+                  |> List.find (fun element -> element.Text = Some "Nuevo proyecto")
+
+              Expect.equal popup.Kind ElementKind.Box "The popup is a compact box"
+
+              action.OnClick.Value()
+
+              Expect.equal
+                  messages
+                  [ CloseMenu; ShowProjectDialog CreateProject ]
+                  "A menu action closes the popup before it runs"
+
+              messages <- []
+
+              let commandsOpen, _ = Ide.update (ToggleMenu CommandsMenu) initial
+
+              let commandsRoot =
+                  IdeView.view commandsOpen (fun message -> messages <- messages @ [ message ])
+
+              let commandsPopup =
+                  findByKey "studio.menu.Comandos" commandsRoot
+                  |> Option.defaultWith (fun () -> failtest "The Commands popup is missing")
+
+              let paletteAction =
+                  commandsPopup.Children
+                  |> List.find (fun element -> element.Text = Some "Abrir paleta de comandos")
+
+              paletteAction.OnClick.Value()
+
+              Expect.equal
+                  messages
+                  [ CloseMenu; OpenCommandPalette ]
+                  "The Commands menu still exposes the real command palette"
           testCase "editing a document marks its project file dirty"
           <| fun () ->
               let initial = state ()

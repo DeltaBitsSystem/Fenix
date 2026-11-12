@@ -1,8 +1,13 @@
 namespace Fenix.Controls
 
+open System
+open System.Collections.Generic
+open System.IO
+open System.Reflection
 open Fenix.Core
 open Fenix.Dsl
 open Fenix.Dsl.Props
+open Fenix.Render
 
 type StudioIcon =
     | FilesIcon
@@ -78,6 +83,61 @@ module StudioIcon =
               (16f, 9f, 16f, 15f)
               (10f, 15f, 10f, 21f) ]
 
+    let private resourceName icon =
+        let name =
+            match icon with
+            | FilesIcon -> "files"
+            | SearchIcon -> "search"
+            | ChangesIcon -> "changes"
+            | PackagesIcon -> "packages"
+            | SettingsIcon -> "settings"
+            | AssistantIcon -> "assistant"
+            | TaskIcon -> "tasks"
+
+        "Fenix.Controls.Icons." + name + ".png"
+
+    let private load icon =
+        use stream =
+            Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName icon)
+
+        if isNull stream then
+            None
+        else
+            use buffer = new MemoryStream()
+            stream.CopyTo buffer
+
+            match Png.decode (buffer.ToArray()) with
+            | Ok image -> Some(ImageHandle image)
+            | Error _ -> None
+
+    let private handles =
+        lazy
+            (let table = Dictionary<StudioIcon, ImageHandle>()
+
+             for icon in
+                 [ FilesIcon
+                   SearchIcon
+                   ChangesIcon
+                   PackagesIcon
+                   SettingsIcon
+                   AssistantIcon
+                   TaskIcon ] do
+                 match load icon with
+                 | Some handle -> table[icon] <- handle
+                 | None -> ()
+
+             table)
+
+    let private paintFallback (icon: StudioIcon) (color: Color) (canvas: ICanvas) (rect: Rect) =
+        let scale = min rect.Width rect.Height / 24f
+
+        let point x y =
+            { X = rect.X + x * scale
+              Y = rect.Y + y * scale }
+
+        for x1, y1, x2, y2 in segments icon do
+            canvas.DrawLine(point x1 y1, point x2 y2, { Width = 1.5f; Color = color })
+
     let create icon color props =
         let element =
             List.fold (fun element prop -> prop element) Element.Default ([ width 24f; height 24f; shrink 0f ] @ props)
@@ -85,11 +145,21 @@ module StudioIcon =
         { element with
             RenderCallback =
                 Some(fun canvas _ layout _ ->
-                    let scale = min layout.Rect.Width layout.Rect.Height / 24f
+                    let size = min layout.Rect.Width layout.Rect.Height
 
-                    let point x y =
-                        { X = layout.Rect.X + x * scale
-                          Y = layout.Rect.Y + y * scale }
+                    match handles.Value.TryGetValue icon with
+                    | true, handle ->
+                        let rect =
+                            { X = layout.Rect.X + (layout.Rect.Width - size) / 2f
+                              Y = layout.Rect.Y + (layout.Rect.Height - size) / 2f
+                              Width = size
+                              Height = size }
 
-                    for x1, y1, x2, y2 in segments icon do
-                        canvas.DrawLine(point x1 y1, point x2 y2, { Width = 1.5f; Color = color })) }
+                        canvas.DrawImage(
+                            handle,
+                            rect,
+                            { ImageOptions.Default with
+                                Fit = ImageFit.Contain
+                                Tint = color }
+                        )
+                    | false, _ -> paintFallback icon color canvas layout.Rect) }

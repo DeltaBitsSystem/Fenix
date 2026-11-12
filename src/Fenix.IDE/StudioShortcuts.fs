@@ -24,6 +24,7 @@ module StudioShortcuts =
                     Ctrl = event.Modifiers.Ctrl || event.Modifiers.Meta }
 
             match event.Key with
+            | Escape when state |> Option.exists (fun state -> state.OpenMenu.IsSome) -> Some CloseMenu
             | Escape when
                 state
                 |> Option.exists (fun state -> state.Mode = DesignerView || state.Mode = SplitView)

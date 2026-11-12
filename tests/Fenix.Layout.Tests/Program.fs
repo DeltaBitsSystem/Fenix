@@ -26,6 +26,7 @@ let main argv =
               MinMaxConstraintTests.tests
               AutoSizeTests.tests
               MarginLayoutTests.tests
+              OverlayTests.tests
               FrUnitTests.tests
               MeasureArrangeTests.tests
               IdeShellRegressionTests.tests
