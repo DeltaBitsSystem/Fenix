@@ -184,7 +184,13 @@ type ThemeMetrics =
       SliderThumb: float32
       ScrollbarWidth: float32
       FocusWidth: float32
-      BorderWidth: float32 }
+      BorderWidth: float32
+      MenuBarHeight: float32
+      ToolbarHeight: float32
+      PanelHeaderHeight: float32
+      TabBarHeight: float32
+      StatusBarHeight: float32
+      RailWidth: float32 }
 
     static member Comfortable =
         { SpacingXs = 2f
@@ -203,7 +209,13 @@ type ThemeMetrics =
           SliderThumb = 14f
           ScrollbarWidth = 8f
           FocusWidth = 2f
-          BorderWidth = 1f }
+          BorderWidth = 1f
+          MenuBarHeight = 34f
+          ToolbarHeight = 42f
+          PanelHeaderHeight = 36f
+          TabBarHeight = 36f
+          StatusBarHeight = 26f
+          RailWidth = 56f }
 
     static member Compact =
         { ThemeMetrics.Comfortable with
@@ -220,6 +232,17 @@ type ThemeMetrics =
             SliderHeight = 4f
             SliderThumb = 12f
             ScrollbarWidth = 8f }
+
+type ThemeEditor =
+    { Background: Color
+      Gutter: Color
+      GutterBorder: Color
+      CurrentLine: Color
+      Selection: Color
+      LineNumber: Color
+      ActiveLineNumber: Color
+      Cursor: Color
+      IndentGuide: Color }
 
 type ThemeDialog =
     { Surface: Color
@@ -325,6 +348,7 @@ type Theme =
       TableRow: ThemeControl
       TreeItem: ThemeControl
       Tooltip: ThemeControl
+      Editor: ThemeEditor
       Dialog: ThemeDialog
       Scrollbar: ThemeScrollbar
       Table: ThemeTable
@@ -349,23 +373,23 @@ type Theme =
               Foreground = foreground
               Border = border }
 
-        let textPrimary = ts "Inter" 16f (Color.rgb 230uy 230uy 230uy) false false
-        let textSecondary = ts "Inter" 14f (Color.rgb 160uy 174uy 194uy) false false
-        let textMuted = ts "Inter" 12f (Color.rgb 107uy 114uy 128uy) false false
-        let textDim = ts "Inter" 14f (Color.rgb 200uy 200uy 200uy) false false
+        let textPrimary = ts "Inter" 16f (Color.rgb 230uy 237uy 243uy) false false
+        let textSecondary = ts "Inter" 14f (Color.rgb 166uy 180uy 197uy) false false
+        let textMuted = ts "Inter" 12f (Color.rgb 113uy 128uy 150uy) false false
+        let textDim = ts "Inter" 14f (Color.rgb 208uy 217uy 228uy) false false
         let textOnAccent = ts "Inter" 14f Color.White false false
         let accent = Color.rgb 37uy 99uy 235uy
         let accentHover = Color.rgb 29uy 78uy 216uy
         let accentSubtle = Color.rgb 30uy 58uy 138uy
-        let surface = Color.rgb 23uy 34uy 53uy
-        let surfaceRaised = Color.rgb 51uy 65uy 85uy
-        let border = Color.rgb 48uy 65uy 88uy
-        let background = Color.rgb 15uy 23uy 42uy
-        let hoverBackground = Color.rgb 51uy 65uy 85uy
-        let pressedBackground = Color.rgb 30uy 41uy 59uy
-        let disabledBackground = Color.rgb 24uy 33uy 48uy
-        let disabledForeground = Color.rgb 100uy 116uy 139uy
-        let hoverBorder = Color.rgb 96uy 165uy 250uy
+        let surface = Color.rgb 17uy 22uy 29uy
+        let surfaceRaised = Color.rgb 26uy 33uy 43uy
+        let border = Color.rgb 42uy 52uy 65uy
+        let background = Color.rgb 11uy 15uy 20uy
+        let hoverBackground = Color.rgb 32uy 40uy 51uy
+        let pressedBackground = Color.rgb 22uy 28uy 36uy
+        let disabledBackground = Color.rgb 18uy 23uy 30uy
+        let disabledForeground = Color.rgb 100uy 115uy 134uy
+        let hoverBorder = Color.rgb 107uy 161uy 255uy
         let pressedBorder = accent
         let transparent = Color.Transparent
         let metrics = ThemeMetrics.Comfortable
@@ -565,8 +589,8 @@ type Theme =
               DisabledForeground = disabledForeground }
           Chrome =
             { MenuBar = background
-              Toolbar = pressedBackground
-              Sidebar = surface
+              Toolbar = surface
+              Sidebar = Color.rgb 13uy 17uy 23uy
               StatusBar = background
               Canvas = background
               Border = border }
@@ -583,6 +607,16 @@ type Theme =
           TableRow = tableRow
           TreeItem = treeItem
           Tooltip = tooltip
+          Editor =
+            { Background = background
+              Gutter = Color.rgb 9uy 12uy 17uy
+              GutterBorder = border
+              CurrentLine = Color.rgba 255uy 255uy 255uy 8uy
+              Selection = Color.rgba 76uy 141uy 255uy 60uy
+              LineNumber = Color.rgb 74uy 90uy 109uy
+              ActiveLineNumber = textSecondary.Color
+              Cursor = accent
+              IndentGuide = Color.rgba 255uy 255uy 255uy 10uy }
           Dialog =
             { Surface = surfaceRaised
               TitleBackground = pressedBackground

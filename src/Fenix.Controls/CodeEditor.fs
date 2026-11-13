@@ -692,7 +692,7 @@ module CodeEditor =
         let lineNumberStyle: TextStyle =
             { FontFamily = theme.Typography.MonoFamily
               Size = 12f
-              Color = theme.Syntax.LineNumber
+              Color = theme.Editor.LineNumber
               Bold = false
               Italic = false }
 
@@ -728,10 +728,10 @@ module CodeEditor =
             { Runs = runs.ToArray()
               LineHeight = lineH
               ShowLineNumbers = true
-              LineNumberColor = theme.Syntax.LineNumber
+              LineNumberColor = theme.Editor.LineNumber
               LineNumberWidth = lineNumberWidth
               CurrentLine = state.Cursor.Line
-              CurrentLineHighlight = theme.Syntax.CurrentLine
+              CurrentLineHighlight = theme.Editor.CurrentLine
               Wrap = false }
 
         let mutable renderedRect: Rect option = None
@@ -764,7 +764,7 @@ module CodeEditor =
             renderedRect <- Some rect
 
             let background =
-                element.Background |> Option.defaultValue { Color = theme.Background }
+                element.Background |> Option.defaultValue { Color = theme.Editor.Background }
 
             canvas.DrawRoundedRect(
                 rect,
@@ -778,6 +778,24 @@ module CodeEditor =
             let textX = contentX + lineNumberWidth
             let trackX = contentX + contentWidth - scrollbarWidth
             let textWidth = max 0f (trackX - textX - 4f)
+
+            canvas.DrawRect(
+                { X = contentX
+                  Y = contentY
+                  Width = lineNumberWidth
+                  Height = contentHeight },
+                Some { Color = theme.Editor.Gutter },
+                None
+            )
+
+            canvas.DrawLine(
+                { X = contentX + lineNumberWidth - 0.5f
+                  Y = contentY },
+                { X = contentX + lineNumberWidth - 0.5f
+                  Y = contentY + contentHeight },
+                { Width = 1f
+                  Color = theme.Editor.GutterBorder }
+            )
 
             let textArea =
                 { X = textX
@@ -824,19 +842,40 @@ module CodeEditor =
                               Y = top
                               Width = float32 (endColumn - startColumn) * measuredCharWidth
                               Height = lineH },
-                            Some { Color = theme.Syntax.Selection },
+                            Some { Color = theme.Editor.Selection },
                             None
                         )
                 | _ -> ()
 
+                let leadingSpaces =
+                    lineText |> Seq.takeWhile (fun character -> character = ' ') |> Seq.length
+
+                for guide in 1 .. leadingSpaces / 4 do
+                    let guideX = textX + float32 (guide * 4) * measuredCharWidth
+
+                    canvas.DrawLine(
+                        { X = guideX; Y = top + 2f },
+                        { X = guideX; Y = top + lineH - 2f },
+                        { Width = 1f
+                          Color = theme.Editor.IndentGuide }
+                    )
+
                 let lineNumber = string (index + 1)
-                let numberMetrics = mt lineNumber lineNumberStyle
+
+                let numberStyle =
+                    if index = state.Cursor.Line then
+                        { lineNumberStyle with
+                            Color = theme.Editor.ActiveLineNumber }
+                    else
+                        lineNumberStyle
+
+                let numberMetrics = mt lineNumber numberStyle
 
                 canvas.DrawText(
                     lineNumber,
                     { X = contentX + lineNumberWidth - numberMetrics.Width - 8f
                       Y = TextLayout.lineBaseline top lineH numberMetrics },
-                    lineNumberStyle
+                    numberStyle
                 )
 
                 let tokens =
@@ -879,7 +918,7 @@ module CodeEditor =
                     { X = caretX; Y = top + 2f },
                     { X = caretX; Y = top + lineH - 2f },
                     { Width = 1.5f
-                      Color = theme.Input.Caret }
+                      Color = theme.Editor.Cursor }
                 )
 
                 canvas.PopClip()

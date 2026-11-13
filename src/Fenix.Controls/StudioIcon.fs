@@ -17,6 +17,37 @@ type StudioIcon =
     | SettingsIcon
     | AssistantIcon
     | TaskIcon
+    | UndoIcon
+    | RedoIcon
+    | SaveIcon
+    | BuildIcon
+    | RunIcon
+    | StopIcon
+    | TestIcon
+    | CodeIcon
+    | SplitIcon
+    | LayoutIcon
+    | CommandIcon
+    | PlusIcon
+    | FolderIcon
+    | FileIcon
+    | ChevronRightIcon
+    | ChevronDownIcon
+    | PanelBottomIcon
+    | SunIcon
+    | MoonIcon
+    | RefreshIcon
+    | CloseIcon
+    | MoreIcon
+    | TrashIcon
+    | ExternalIcon
+    | InfoIcon
+    | WarningIcon
+    | ErrorIcon
+    | CheckIcon
+    | PinIcon
+    | BranchIcon
+    | EditIcon
 
 module StudioIcon =
     let segments icon =
@@ -82,6 +113,7 @@ module StudioIcon =
               (8f, 3f, 8f, 9f)
               (16f, 9f, 16f, 15f)
               (10f, 15f, 10f, 21f) ]
+        | _ -> []
 
     let private resourceName icon =
         let name =
@@ -93,6 +125,37 @@ module StudioIcon =
             | SettingsIcon -> "settings"
             | AssistantIcon -> "assistant"
             | TaskIcon -> "tasks"
+            | UndoIcon -> "undo"
+            | RedoIcon -> "redo"
+            | SaveIcon -> "save"
+            | BuildIcon -> "build"
+            | RunIcon -> "run"
+            | StopIcon -> "stop"
+            | TestIcon -> "test"
+            | CodeIcon -> "code"
+            | SplitIcon -> "split"
+            | LayoutIcon -> "layout"
+            | CommandIcon -> "command"
+            | PlusIcon -> "plus"
+            | FolderIcon -> "folder"
+            | FileIcon -> "file"
+            | ChevronRightIcon -> "chevron-right"
+            | ChevronDownIcon -> "chevron-down"
+            | PanelBottomIcon -> "panel-bottom"
+            | SunIcon -> "sun"
+            | MoonIcon -> "moon"
+            | RefreshIcon -> "refresh"
+            | CloseIcon -> "close"
+            | MoreIcon -> "more"
+            | TrashIcon -> "trash"
+            | ExternalIcon -> "external"
+            | InfoIcon -> "info"
+            | WarningIcon -> "warning"
+            | ErrorIcon -> "error"
+            | CheckIcon -> "check"
+            | PinIcon -> "pin"
+            | BranchIcon -> "branch"
+            | EditIcon -> "edit"
 
         "Fenix.Controls.Icons." + name + ".png"
 
@@ -121,7 +184,38 @@ module StudioIcon =
                    PackagesIcon
                    SettingsIcon
                    AssistantIcon
-                   TaskIcon ] do
+                   TaskIcon
+                   UndoIcon
+                   RedoIcon
+                   SaveIcon
+                   BuildIcon
+                   RunIcon
+                   StopIcon
+                   TestIcon
+                   CodeIcon
+                   SplitIcon
+                   LayoutIcon
+                   CommandIcon
+                   PlusIcon
+                   FolderIcon
+                   FileIcon
+                   ChevronRightIcon
+                   ChevronDownIcon
+                   PanelBottomIcon
+                   SunIcon
+                   MoonIcon
+                   RefreshIcon
+                   CloseIcon
+                   MoreIcon
+                   TrashIcon
+                   ExternalIcon
+                   InfoIcon
+                   WarningIcon
+                   ErrorIcon
+                   CheckIcon
+                   PinIcon
+                   BranchIcon
+                   EditIcon ] do
                  match load icon with
                  | Some handle -> table[icon] <- handle
                  | None -> ()

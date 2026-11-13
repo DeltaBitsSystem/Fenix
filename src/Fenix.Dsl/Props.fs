@@ -93,6 +93,34 @@ module Props =
                                 Top = v
                                 Bottom = v } } }
 
+    let paddingLeft (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Padding = { e.Style.Padding with Left = v } } }
+
+    let paddingRight (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Padding = { e.Style.Padding with Right = v } } }
+
+    let paddingTop (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Padding = { e.Style.Padding with Top = v } } }
+
+    let paddingBottom (v: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Padding = { e.Style.Padding with Bottom = v } } }
+
     let width (v: float32) : Prop =
         fun e ->
             { e with

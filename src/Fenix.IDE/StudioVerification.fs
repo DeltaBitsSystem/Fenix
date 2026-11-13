@@ -173,8 +173,11 @@ module StudioVerification =
             pointer point true
             pointer point false
 
+        let rec containsText text (element: Element) =
+            element.Text = Some text || element.Children |> List.exists (containsText text)
+
         let clickLabel label =
-            click (fun element -> element.Kind = ElementKind.Button && element.Text = Some label)
+            click (fun element -> element.Kind = ElementKind.Button && containsText label element)
 
         let clickKey value =
             click (fun element -> element.Key = Some value)
