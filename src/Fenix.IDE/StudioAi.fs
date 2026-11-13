@@ -78,15 +78,17 @@ module StudioAi =
         let extension = Path.GetExtension(path).ToLowerInvariant()
         let name = Path.GetFileName(path)
 
+        let allowedExtension =
+            [ ".fs"; ".fsproj"; ".props"; ".targets"; ".md"; ".slnx" ]
+            |> List.contains extension
+            || name.EndsWith(".fenix.json", StringComparison.OrdinalIgnoreCase)
+
         if
             segments
             |> Array.exists (fun segment ->
                 segment.StartsWith "."
                 || [ "bin"; "obj"; "node_modules"; "packages" ] |> List.contains segment)
-            || not (
-                [ ".fs"; ".fsproj"; ".props"; ".targets"; ".md"; ".slnx" ]
-                |> List.contains extension
-            )
+            || not allowedExtension
             || name.EndsWith(".Generated.fs", StringComparison.OrdinalIgnoreCase)
         then
             Error

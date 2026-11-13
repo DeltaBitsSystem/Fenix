@@ -9,54 +9,153 @@ type PropertyValue =
     | NumberValue of float32
     | BooleanValue of bool
     | ColorValue of string
+    | TokenValue of string
 
 module DesignerProperties =
+    let private isToken (value: string) =
+        not (isNull value)
+        && value.Length > 1
+        && value.[0] = '$'
+        && (value.Substring(1) |> Seq.forall (fun c -> Char.IsLetterOrDigit c || c = '.'))
+
     let keys =
         [ "Width"
           "Height"
+          "MinWidth"
+          "MinHeight"
           "Gap"
           "Padding"
+          "Grow"
+          "Shrink"
+          "WidthFill"
+          "HeightFill"
+          "Direction"
+          "Justify"
+          "Align"
           "FontSize"
           "Color"
           "BgColor"
+          "Radius"
+          "BorderColor"
+          "BorderWidth"
+          "GradientFrom"
+          "GradientTo"
+          "ShadowColor"
+          "ShadowBlur"
+          "ShadowOffsetX"
+          "ShadowOffsetY"
           "Text"
+          "TextAlign"
+          "Wrap"
+          "Bold"
           "Placeholder"
           "Checked"
           "Selected"
-          "Value" ]
+          "Value"
+          "Min"
+          "Max"
+          "Items"
+          "Bind"
+          "Action"
+          "Slot" ]
 
     let defaultValue key =
         match key with
         | "Checked"
-        | "Selected" -> "false"
-        | "Color" -> "#E6E6E6"
-        | "BgColor" -> "#1E293B"
+        | "Selected"
+        | "WidthFill"
+        | "HeightFill"
+        | "Wrap"
+        | "Bold" -> "false"
+        | "Color" -> "$textPrimary"
+        | "BgColor" -> "$surface"
+        | "BorderColor" -> "$border"
+        | "GradientFrom" -> "$accent"
+        | "GradientTo" -> "$accentHover"
+        | "ShadowColor" -> "$overlay"
         | "FontSize" -> "14"
         | "Width" -> "100"
         | "Height" -> "36"
+        | "MinWidth"
+        | "MinHeight" -> "0"
         | "Gap"
-        | "Padding" -> "8"
+        | "Padding"
+        | "Radius"
+        | "ShadowBlur"
+        | "ShadowOffsetX"
+        | "ShadowOffsetY" -> "8"
+        | "BorderWidth" -> "1"
+        | "Grow" -> "0"
+        | "Shrink" -> "1"
         | "Value" -> "50"
+        | "Min" -> "0"
+        | "Max" -> "100"
+        | "Direction" -> "column"
+        | "Justify" -> "start"
+        | "Align" -> "stretch"
+        | "TextAlign" -> "left"
+        | "Items" -> ""
+        | "Bind"
+        | "Action" -> ""
+        | "Slot" -> "content"
         | _ -> ""
 
     let supports kind key =
         match key, kind with
-        | ("Width" | "Height" | "Gap" | "Padding" | "FontSize" | "Color" | "BgColor"), _ -> true
+        | ("Width" | "Height" | "MinWidth" | "MinHeight" | "Gap" | "Padding" | "Grow" | "Shrink" | "WidthFill" | "HeightFill" | "FontSize" | "Color" | "BgColor" | "Radius" | "BorderColor" | "BorderWidth" | "GradientFrom" | "GradientTo" | "ShadowColor" | "ShadowBlur" | "ShadowOffsetX" | "ShadowOffsetY"),
+          _ -> true
+        | ("Direction" | "Justify" | "Align" | "Wrap"), (Box | ScrollContainer | Custom _) -> true
+        | ("Direction" | "Justify" | "Align"), _ -> true
+        | "Wrap", (Text | TextBlock) -> true
         | "Text", (Text | TextBlock | Button | TextInput | Checkbox | RadioButton) -> true
+        | "TextAlign", (Text | TextBlock | Button) -> true
+        | "Bold", (Text | TextBlock | Button | TextInput | Checkbox | RadioButton) -> true
         | "Placeholder", TextInput -> true
         | "Checked", Checkbox -> true
         | "Selected", RadioButton -> true
-        | "Value", Slider -> true
+        | ("Value" | "Min" | "Max"), Slider -> true
+        | "Items", ComboBox -> true
+        | "Bind", (Text | TextBlock | Button | TextInput) -> true
+        | "Action", Button -> true
+        | "Slot", Custom _ -> true
         | _ -> false
 
     let parse key (value: string) =
         match key with
         | "Width"
         | "Height"
+        | "MinWidth"
+        | "MinHeight"
         | "Gap"
         | "Padding"
+        | "Grow"
+        | "Shrink"
         | "FontSize"
-        | "Value" ->
+        | "Radius"
+        | "BorderWidth"
+        | "ShadowBlur"
+        | "ShadowOffsetX"
+        | "ShadowOffsetY"
+        | "Value"
+        | "Min"
+        | "Max" when isToken value -> Ok(TokenValue value)
+        | "Width"
+        | "Height"
+        | "MinWidth"
+        | "MinHeight"
+        | "Gap"
+        | "Padding"
+        | "Grow"
+        | "Shrink"
+        | "FontSize"
+        | "Radius"
+        | "BorderWidth"
+        | "ShadowBlur"
+        | "ShadowOffsetX"
+        | "ShadowOffsetY"
+        | "Value"
+        | "Min"
+        | "Max" ->
             match Single.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture) with
             | true, number when Single.IsFinite number && number >= 0f && (key <> "Value" || number <= 100f) ->
                 Ok(NumberValue number)
@@ -68,13 +167,27 @@ module DesignerProperties =
                         (if key = "Value" then " entre 0 y 100" else "")
                 )
         | "Checked"
-        | "Selected" ->
+        | "Selected"
+        | "WidthFill"
+        | "HeightFill"
+        | "Wrap"
+        | "Bold" ->
             match value with
             | "true" -> Ok(BooleanValue true)
             | "false" -> Ok(BooleanValue false)
             | _ -> Error(sprintf "%s requiere true o false." key)
         | "BgColor"
-        | "Color" ->
+        | "Color"
+        | "BorderColor"
+        | "GradientFrom"
+        | "GradientTo"
+        | "ShadowColor" when isToken value -> Ok(TokenValue value)
+        | "BgColor"
+        | "Color"
+        | "BorderColor"
+        | "GradientFrom"
+        | "GradientTo"
+        | "ShadowColor" ->
             if
                 not (isNull value)
                 && value.Length = 7
@@ -83,9 +196,17 @@ module DesignerProperties =
             then
                 Ok(ColorValue value)
             else
-                Error(sprintf "%s requiere un color #RRGGBB." key)
+                Error(sprintf "%s requiere un color #RRGGBB o un token $nombre." key)
         | "Text"
-        | "Placeholder" ->
+        | "Placeholder"
+        | "Direction"
+        | "Justify"
+        | "Align"
+        | "TextAlign"
+        | "Items"
+        | "Bind"
+        | "Action"
+        | "Slot" ->
             if isNull value then
                 Error(sprintf "%s no puede ser null." key)
             else

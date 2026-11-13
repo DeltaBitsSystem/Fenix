@@ -89,6 +89,12 @@ module DesignerSerializer =
         | :? FormatException as ex -> Error ex.Message
         | :? ArgumentException as ex -> Error ex.Message
 
+    let load path =
+        try
+            System.IO.File.ReadAllText(path: string) |> deserialize
+        with ex ->
+            Error ex.Message
+
 module CodeGenerator =
     let private literal (value: string) =
         let result = StringBuilder("\"")
@@ -106,16 +112,10 @@ module CodeGenerator =
         result.Append('"').ToString()
 
     let private number (value: string) =
-        Single
-            .Parse(value, CultureInfo.InvariantCulture)
-            .ToString("R", CultureInfo.InvariantCulture)
-        + "f"
+        DesignTokens.fsharpNumber Theme.Default value
 
     let private color (value: string) =
-        let channel offset =
-            Byte.Parse(value.Substring(offset, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture)
-
-        sprintf "Color.rgb %duy %duy %duy" (channel 1) (channel 3) (channel 5)
+        DesignTokens.fsharpColor Theme.Default value
 
     let private supported kind =
         match kind with
@@ -133,9 +133,59 @@ module CodeGenerator =
     let rec private allNodes (node: DesignerNode) =
         node :: (node.Children |> List.collect allNodes)
 
+    let private runtimeOnlyProperty (node: DesignerNode) =
+        [ "Bind"; "Action" ]
+        |> List.tryFind (fun key -> Map.containsKey key node.Properties)
+
+    let canGenerate root =
+        DesignerDocument.validate root
+        |> Result.bind (fun () ->
+            let nodes = allNodes root
+
+            match nodes |> List.tryFind (fun node -> not (supported node.Kind)) with
+            | Some node ->
+                Error(sprintf "Exportacion no implementada para %s (%s)." node.Id (ControlKind.name node.Kind))
+            | None ->
+                match
+                    nodes
+                    |> List.tryPick (fun node -> runtimeOnlyProperty node |> Option.map (fun key -> node, key))
+                with
+                | Some(node, key) ->
+                    Error(
+                        sprintf
+                            "La propiedad %s de %s requiere el runtime de diseno y no se puede exportar como vista estatica."
+                            key
+                            node.Id
+                    )
+                | None -> Ok())
+
+    let private justify value =
+        match value with
+        | "center" -> "Justify.Center"
+        | "end" -> "Justify.End"
+        | "spaceBetween" -> "Justify.SpaceBetween"
+        | _ -> "Justify.Start"
+
+    let private align value =
+        match value with
+        | "center" -> "Align.Center"
+        | "end" -> "Align.End"
+        | "stretch" -> "Align.Stretch"
+        | _ -> "Align.Start"
+
+    let private textAlign value =
+        match value with
+        | "center" -> "TextAlign.Center"
+        | "right" -> "TextAlign.Right"
+        | _ -> "TextAlign.Left"
+
     let private formatProps properties =
         let style =
-            if Map.containsKey "FontSize" properties || Map.containsKey "Color" properties then
+            if
+                Map.containsKey "FontSize" properties
+                || Map.containsKey "Color" properties
+                || Map.containsKey "Bold" properties
+            then
                 let size =
                     Map.tryFind "FontSize" properties
                     |> Option.map number
@@ -146,7 +196,16 @@ module CodeGenerator =
                     |> Option.map color
                     |> Option.defaultValue "theme.Text.Primary.Color"
 
-                [ sprintf "textStyle (toTextStyle { theme.Text.Primary with Size = %s; Color = %s })" size color ]
+                let bold =
+                    Map.tryFind "Bold" properties
+                    |> Option.map (fun value -> value = "true")
+                    |> Option.defaultValue false
+
+                [ sprintf
+                      "textStyle (toTextStyle { theme.Text.Primary with Size = %s; Color = %s; Bold = %b })"
+                      size
+                      color
+                      bold ]
             else
                 []
 
@@ -157,12 +216,55 @@ module CodeGenerator =
                 match key with
                 | "Width" -> Some("width " + number value)
                 | "Height" -> Some("height " + number value)
+                | "MinWidth" -> Some("minWidth " + number value)
+                | "MinHeight" -> Some("minHeight " + number value)
                 | "Gap" -> Some("gap " + number value)
                 | "Padding" -> Some("padding " + number value)
+                | "Grow" -> Some("grow " + number value)
+                | "Shrink" -> Some("shrink " + number value)
+                | "WidthFill" when value = "true" -> Some "widthFill"
+                | "HeightFill" when value = "true" -> Some "heightFill"
+                | "Justify" -> Some("justify " + justify value)
+                | "Align" -> Some("align " + align value)
                 | "BgColor" -> Some(sprintf "background { Color = %s }" (color value))
+                | "GradientFrom" -> None
+                | "GradientTo" -> None
+                | "Radius" -> Some("cornerRadius " + number value)
+                | "BorderColor" ->
+                    let width =
+                        Map.tryFind "BorderWidth" properties
+                        |> Option.map number
+                        |> Option.defaultValue "1f"
+
+                    Some(sprintf "border { Width = %s; Color = %s }" width (color value))
+                | "ShadowColor" ->
+                    let offsetX =
+                        Map.tryFind "ShadowOffsetX" properties
+                        |> Option.map number
+                        |> Option.defaultValue "0f"
+
+                    let offsetY =
+                        Map.tryFind "ShadowOffsetY" properties
+                        |> Option.map number
+                        |> Option.defaultValue "2f"
+
+                    let blur =
+                        Map.tryFind "ShadowBlur" properties
+                        |> Option.map number
+                        |> Option.defaultValue "6f"
+
+                    Some(sprintf "shadow (Shadow.Drop(%s, %s, %s, %s))" offsetX offsetY blur (color value))
+                | "TextAlign" -> Some("textAlign " + textAlign value)
+                | "Wrap" -> Some(sprintf "textWrap %b" (value = "true"))
                 | _ -> None)
 
-        layout @ style |> String.concat "; "
+        let gradient =
+            match Map.tryFind "GradientFrom" properties, Map.tryFind "GradientTo" properties with
+            | Some fromColor, Some toColor ->
+                [ sprintf "gradient (LinearGradient.Vertical(%s, %s))" (color fromColor) (color toColor) ]
+            | _ -> []
+
+        layout @ style @ gradient |> String.concat "; "
 
     let rec private generateNode indent (node: DesignerNode) =
         let prefix = String(' ', indent * 4)
@@ -184,7 +286,13 @@ module CodeGenerator =
             | ScrollContainer ->
                 let builder =
                     if node.Kind = Box then
-                        "vstack"
+                        if
+                            Map.tryFind "Direction" node.Properties
+                            |> Option.exists (fun value -> value = "row")
+                        then
+                            "hstack"
+                        else
+                            "vstack"
                     else
                         "ScrollContainer.create theme"
 
@@ -232,20 +340,17 @@ module CodeGenerator =
         prefix + body
 
     let generateViewModule moduleName root =
-        DesignerDocument.validate root
+        canGenerate root
         |> Result.bind (fun () ->
             let nodes = allNodes root
 
-            match nodes |> List.tryFind (fun node -> not (supported node.Kind)) with
-            | Some node ->
-                Error(sprintf "Exportacion no implementada para %s (%s)." node.Id (ControlKind.name node.Kind))
-            | None when
+            if
                 String.IsNullOrWhiteSpace moduleName
                 || not (Char.IsLetter moduleName.[0])
                 || (moduleName |> Seq.exists (fun c -> not (Char.IsLetterOrDigit c)))
-                ->
+            then
                 Error "El nombre del modulo debe contener solo letras y numeros y comenzar con una letra."
-            | None ->
+            else
                 let entries choose =
                     nodes |> List.choose choose |> String.concat "; " |> sprintf "Map.ofList [ %s ]"
 

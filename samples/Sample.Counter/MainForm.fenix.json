@@ -1,13 +1,18 @@
 {
   "formatVersion": 1,
   "root": {
-    "id": "root",
-    "name": "Counter",
+    "id": "counter",
+    "name": "Fenix Counter",
     "kind": "Box",
     "properties": {
-      "Gap": "12",
-      "Padding": "32",
-      "BgColor": "#0F172A"
+      "Direction": "column",
+      "WidthFill": "true",
+      "HeightFill": "true",
+      "Gap": "18",
+      "Padding": "28",
+      "Justify": "center",
+      "Align": "center",
+      "BgColor": "$background"
     },
     "children": [
       {
@@ -16,55 +21,119 @@
         "kind": "Text",
         "properties": {
           "Text": "Fenix Counter",
-          "FontSize": "24",
-          "Color": "#E6EDF3"
+          "FontSize": "30",
+          "Bold": "true",
+          "Color": "$textPrimary"
         },
         "children": []
       },
       {
-        "id": "count",
-        "name": "0",
+        "id": "subtitle",
+        "name": "Diseñado y ejecutado por el mismo documento",
         "kind": "Text",
         "properties": {
-          "Text": "0",
-          "FontSize": "64",
-          "Color": "#E6EDF3"
+          "Text": "Diseñado y ejecutado por el mismo documento",
+          "FontSize": "13",
+          "Color": "$textMuted"
         },
         "children": []
       },
       {
-        "id": "decrement",
-        "name": "Decrementar",
-        "kind": "Button",
+        "id": "card",
+        "name": "Card",
+        "kind": "Box",
         "properties": {
-          "Text": "-",
-          "Width": "80",
-          "Height": "48",
-          "BgColor": "#EF4444"
+          "Direction": "column",
+          "Align": "center",
+          "Justify": "center",
+          "Width": "220",
+          "Height": "150",
+          "BgColor": "$surfaceRaised",
+          "Radius": "16",
+          "BorderColor": "$border",
+          "BorderWidth": "1",
+          "ShadowColor": "$overlay",
+          "ShadowBlur": "18",
+          "ShadowOffsetY": "8"
         },
-        "children": []
+        "children": [
+          {
+            "id": "count",
+            "name": "0",
+            "kind": "Text",
+            "properties": {
+              "Text": "0",
+              "Bind": "count",
+              "FontSize": "64",
+              "Bold": "true",
+              "Color": "$textPrimary"
+            },
+            "children": []
+          }
+        ]
       },
       {
-        "id": "increment",
-        "name": "Incrementar",
-        "kind": "Button",
+        "id": "actions",
+        "name": "Actions",
+        "kind": "Box",
         "properties": {
-          "Text": "+",
-          "Width": "80",
-          "Height": "48",
-          "BgColor": "#2563EB"
+          "Direction": "row",
+          "Gap": "12",
+          "Justify": "center",
+          "Align": "center"
         },
-        "children": []
+        "children": [
+          {
+            "id": "decrement",
+            "name": "Decrementar",
+            "kind": "Button",
+            "properties": {
+              "Text": "-",
+              "Action": "decrement",
+              "Width": "72",
+              "Height": "48",
+              "BgColor": "$danger",
+              "Color": "$onAccent",
+              "Radius": "10",
+              "Bold": "true",
+              "FontSize": "22"
+            },
+            "children": []
+          },
+          {
+            "id": "increment",
+            "name": "Incrementar",
+            "kind": "Button",
+            "properties": {
+              "Text": "+",
+              "Action": "increment",
+              "Width": "72",
+              "Height": "48",
+              "BgColor": "$accent",
+              "Color": "$onAccent",
+              "Radius": "10",
+              "Bold": "true",
+              "FontSize": "22"
+            },
+            "children": []
+          }
+        ]
       },
       {
-        "id": "theme",
+        "id": "toggle-theme",
         "name": "Cambiar tema",
         "kind": "Button",
         "properties": {
-          "Text": "Toggle Theme",
+          "Text": "Cambiar tema",
+          "Action": "toggle-theme",
           "Width": "160",
-          "Height": "40",
-          "BgColor": "#1E293B"
+          "Height": "38",
+          "BgColor": "$surface",
+          "Color": "$textSecondary",
+          "BorderColor": "$border",
+          "BorderWidth": "1",
+          "Radius": "8",
+          "FontSize": "13"
         },
         "children": []
       }

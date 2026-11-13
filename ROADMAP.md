@@ -81,6 +81,13 @@ y recorrido SDL/WebGPU de 41 pasos. P3/P4 no se cierran: catálogo completo,
 guías y FCS/IntelliSense mantienen su alcance propio; IA sigue diferida en este
 rework local.
 
+Design-first Studio (2026-11-13): `DesignRuntime` renders one document for both
+the application and the designer preview; `Sample.Counter` and the Studio shell
+are migrated. `src/Fenix.IDE/Studio.fenix.json` hosts the shell and the IDE
+supplies live slots. See [docs/design-first-studio.md](docs/design-first-studio.md).
+The next step is splitting the runtime into a lighter assembly and migrating
+additional samples.
+
 | Milestone | Exit condition |
 |---|---|
 | M0 Green build | `dotnet build Fenix.slnx` succeeds; all 9 test suites run green; CI honest; baseline committed to a fresh git repository |

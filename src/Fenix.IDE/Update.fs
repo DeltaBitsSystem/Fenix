@@ -147,7 +147,7 @@ module Ide =
         elif IdeModel.designExportError state |> Option.isSome then
             { state with
                 StatusMessage =
-                    "El diseño no se puede compilar: "
+                    "El diseño no es válido: "
                     + (IdeModel.designExportError state |> Option.defaultValue "") },
             Cmd.none
         else
@@ -2473,6 +2473,17 @@ module Ide =
                 @ cancelProcess
                 @ [ fun _ -> StudioAiRuntime.cancel () ]
                 @ [ fun _ -> TaskRuntimeControl.cancelAll () ]
+
+        | OpenStudioProject when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
+            { state with
+                StatusMessage = "Guarda o cierra los documentos modificados antes de abrir el proyecto de Studio." },
+            Cmd.none
+
+        | OpenStudioProject ->
+            { state with
+                PendingModeAfterReload = Some DesignerView
+                StatusMessage = "Abriendo el proyecto de Fenix Studio..." },
+            [ fun dispatch -> dispatch (OpenProjectPath StudioDesign.projectPath) ]
 
         | OpenProjectPath _ when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
             { state with

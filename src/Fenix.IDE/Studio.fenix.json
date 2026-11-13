@@ -1,0 +1,90 @@
+{
+  "formatVersion": 1,
+  "root": {
+    "id": "studio",
+    "name": "Fenix Studio",
+    "kind": "Box",
+    "properties": {
+      "Direction": "column",
+      "WidthFill": "true",
+      "HeightFill": "true",
+      "Gap": "0",
+      "Padding": "0",
+      "BgColor": "$canvas"
+    },
+    "children": [
+      {
+        "id": "studio.menubar",
+        "name": "MenuBar",
+        "kind": "Custom(slot:menubar)",
+        "properties": {
+          "WidthFill": "true",
+          "Height": "$menuBarHeight",
+          "Shrink": "0",
+          "Slot": "menubar"
+        },
+        "children": []
+      },
+      {
+        "id": "studio.toolbar",
+        "name": "Toolbar",
+        "kind": "Custom(slot:toolbar)",
+        "properties": {
+          "WidthFill": "true",
+          "Height": "$toolbarHeight",
+          "Shrink": "0",
+          "Slot": "toolbar"
+        },
+        "children": []
+      },
+      {
+        "id": "studio.body",
+        "name": "Body",
+        "kind": "Box",
+        "properties": {
+          "Direction": "row",
+          "Grow": "1",
+          "Shrink": "1",
+          "WidthFill": "true",
+          "Gap": "0"
+        },
+        "children": [
+          {
+            "id": "studio.rail",
+            "name": "Rail",
+            "kind": "Custom(slot:rail)",
+            "properties": {
+              "Width": "$railWidth",
+              "HeightFill": "true",
+              "Slot": "rail"
+            },
+            "children": []
+          },
+          {
+            "id": "studio.workspace",
+            "name": "Workspace",
+            "kind": "Custom(slot:workspace)",
+            "properties": {
+              "Grow": "1",
+              "HeightFill": "true",
+              "Slot": "workspace"
+            },
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": "studio.status",
+        "name": "StatusBar",
+        "kind": "Custom(slot:status)",
+        "properties": {
+          "WidthFill": "true",
+          "Height": "$statusBarHeight",
+          "Shrink": "0",
+          "Slot": "status"
+        },
+        "children": []
+      }
+    ]
+  }
+}

@@ -220,7 +220,8 @@ src/
 - `src/Fenix.Designer/DesignerTypes.fs` — DesignerNode, SelectionState, ControlKind
 - `src/Fenix.Designer/DesignerDocument.fs` — validation, transactions, undo history
 - `src/Fenix.Designer/DesignerCommands.fs` — JSON deserialization of operations
-- `src/Fenix.Designer/DesignerCanvas.fs` — visual preview, selection/hover borders
+- `src/Fenix.Designer/DesignRuntime.fs` — design document runtime (bindings, actions, slots, theme tokens)
+- `src/Fenix.Designer/DesignerCanvas.fs` — designer preview built on DesignRuntime, selection/hover borders
 - `src/Fenix.Designer/ToolboxPalette.fs` — categorized palette
 - `src/Fenix.Designer/PropertyInspector.fs` — property editing
 - `src/Fenix.Designer/CodeGenerator.fs` — JSON serialization + F# code generation
@@ -228,6 +229,8 @@ src/
 ### IDE
 - `src/Fenix.IDE/Program.fs` — IDE entry point, workspace modes, message handling (split into modules in P4)
 - `src/Fenix.IDE/DesignCli.fs` — headless design commands (validate, inspect, apply, export)
+- `src/Fenix.IDE/Studio.fenix.json` — self-hosted Studio shell (slots for menu, toolbar, rail, workspace, status)
+- `src/Fenix.IDE/StudioDesign.fs` — loads the embedded/source Studio shell document
 - `src/Fenix.IDE/FSharpCompiler.fs` — compilation wrapper (rewired in P4)
 
 ### IDE and semantic tooling

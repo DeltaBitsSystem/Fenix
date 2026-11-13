@@ -172,6 +172,10 @@ module IdeView =
             Shortcut = None
             Message = SelectStudioPanel SettingsPanel }
           { Menu = HelpMenu
+            Title = "Abrir UI de Studio en Diseño"
+            Shortcut = None
+            Message = OpenStudioProject }
+          { Menu = HelpMenu
             Title = "Capacidades y limitaciones locales"
             Shortcut = None
             Message = SelectStudioPanel SettingsPanel } ]
@@ -484,19 +488,18 @@ module IdeView =
         let theme = state.Theme
 
         vstack
-            [ widthFill; shrink 0f; gap 0f ]
-            ([ menuBar state dispatch ]
-             @ (match state.OpenMenu with
-                | Some menu ->
-                    [ hstack
-                          [ widthFill
-                            shrink 0f
-                            align Align.Start
-                            paddingVertical 4f
-                            onClick (fun () -> dispatch CloseMenu) ]
-                          [ vstack [ width (menuAnchorX menu); height 0f; shrink 0f ] []
-                            menuPopup menu state dispatch ] ]
-                | None -> []))
+            [ widthFill; shrink 0f; gap 0f; paddingTop theme.Metrics.MenuBarHeight ]
+            (match state.OpenMenu with
+             | Some menu ->
+                 [ hstack
+                       [ widthFill
+                         shrink 0f
+                         align Align.Start
+                         paddingVertical 4f
+                         onClick (fun () -> dispatch CloseMenu) ]
+                       [ vstack [ width (menuAnchorX menu); height 0f; shrink 0f ] []
+                         menuPopup menu state dispatch ] ]
+             | None -> [])
 
     let private toolButton
         (theme: Theme)
@@ -566,9 +569,6 @@ module IdeView =
 
         let processActive = ProcessState.isActive state.Process
         let canStop = ProcessState.canStop state.Process
-        let hasProject = not state.Project.Files.IsEmpty
-        let dirty = state.Project.Files |> List.exists (fun file -> file.IsDirty)
-        let canStart = hasProject && not dirty && not processActive
 
         let modeButton icon label mode =
             let active = state.Mode = mode
@@ -732,10 +732,10 @@ module IdeView =
                   dispatch SaveDocument)
               iconAction theme CheckIcon "Guardar todo" theme.Text.Secondary.Color true (fun () -> dispatch SaveProject)
               toolbarDivider theme
-              toolButton theme BuildIcon "Build" theme.Accent.Primary canStart false (fun () -> dispatch BuildProject)
-              toolButton theme RunIcon "Run" theme.Text.OnAccent.Color canStart true (fun () -> dispatch RunProject)
+              toolButton theme BuildIcon "Build" theme.Accent.Primary true false (fun () -> dispatch BuildProject)
+              toolButton theme RunIcon "Run" theme.Text.OnAccent.Color true true (fun () -> dispatch RunProject)
               iconAction theme StopIcon "Stop" theme.Danger canStop (fun () -> dispatch StopProject)
-              toolButton theme TestIcon "Tests" theme.Success canStart false (fun () ->
+              toolButton theme TestIcon "Tests" theme.Success true false (fun () ->
                   dispatch (ExecuteLocalAction LocalTests))
               toolbarDivider theme
               iconAction theme ExternalIcon "Ver generado" theme.Text.Secondary.Color true (fun () ->
@@ -904,7 +904,27 @@ module IdeView =
               iconAction theme MoreIcon "Más acciones" theme.Text.Muted.Color true (fun () ->
                   dispatch OpenCommandPalette) ]
 
-    let private mainWorkspace (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
+    let private codeEditorView (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
+        let theme = state.Theme
+
+        match state.ActiveDocumentId with
+        | Some docId ->
+            match state.Documents |> Map.tryFind docId with
+            | Some editorState ->
+                CodeEditor.createConfigured
+                    theme
+                    state.EditorFontSize
+                    editorState
+                    (fun newState -> dispatch (EditorChanged(docId, newState)))
+                    [ grow 1f ]
+            | None -> text "Sin documento abierto" [ textStyle (toTextStyle theme.Text.Secondary) ]
+        | None -> text "Sin documento abierto" [ textStyle (toTextStyle theme.Text.Secondary) ]
+
+    let private mainWorkspace
+        (state: IdeState)
+        (dispatch: IdeMsg -> unit)
+        (previewSlots: Map<string, Element>)
+        : Element =
         let theme = state.Theme
 
         let clipboard cut () =
@@ -963,26 +983,15 @@ module IdeView =
                         text
                             (sprintf "%d seleccionados" (DesignerEditing.selected state.Designer |> List.length))
                             [ textStyle (toTextStyle theme.Text.Secondary) ] ]
-                  DesignerSurface.create
+                  DesignerSurface.createWithSlots
                       theme
                       state.Designer
                       state.DesignerZoom
+                      previewSlots
                       surfaceHandlers
                       [ key DesignerSurface.defaultKey; grow 1f ] ]
 
-        let codeView =
-            match state.ActiveDocumentId with
-            | Some docId ->
-                match state.Documents |> Map.tryFind docId with
-                | Some editorState ->
-                    CodeEditor.createConfigured
-                        theme
-                        state.EditorFontSize
-                        editorState
-                        (fun newState -> dispatch (EditorChanged(docId, newState)))
-                        [ grow 1f ]
-                | None -> text "Sin documento abierto" [ textStyle (toTextStyle theme.Text.Secondary) ]
-            | None -> text "Sin documento abierto" [ textStyle (toTextStyle theme.Text.Secondary) ]
+        let codeView = codeEditorView state dispatch
 
         match state.Mode with
         | ReviewView -> DiffViewer.create theme state.ReviewLines [ grow 1f ]
@@ -2009,31 +2018,57 @@ module IdeView =
 
         vstack [ heightFill; minWidth 160f; background { Color = theme.Chrome.Sidebar } ] [ content ]
 
-    let private shell (state: IdeState) (dispatch: IdeMsg -> unit) (body: Element) : Element =
+    let private shell
+        (state: IdeState)
+        (dispatch: IdeMsg -> unit)
+        (slots: Map<string, Element>)
+        (fallback: Element)
+        : Element =
         let theme = state.Theme
 
-        let main =
-            vstack
-                [ widthFill
-                  heightFill
-                  background { Color = theme.Chrome.Canvas }
-                  padding 0f
-                  gap 0f ]
-                [ vstack [ widthFill; height 36f; shrink 0f ] []; body ]
+        let liveDesign =
+            if state.Project.ProjectFilePath.IsSome && state.DesignerLoadError.IsNone then
+                let path = System.IO.Path.Combine(state.Project.RootPath, state.DesignDocumentPath)
 
-        let layers = [ main ]
+                if StudioDesign.isStudioPath path then
+                    Some state.Designer.RootNode
+                else
+                    None
+            else
+                None
+
+        let design =
+            match liveDesign with
+            | Some root -> Some root
+            | None ->
+                match StudioDesign.document.Value with
+                | Result.Ok root -> Some root
+                | Result.Error _ -> None
+
+        let content =
+            match design with
+            | Some root when (DesignerDocument.validate root |> Result.isOk) ->
+                DesignRuntime.renderWith
+                    { DesignRuntime.context theme with
+                        Slots = slots }
+                    root
+            | _ -> fallback
+
+        let backdrop =
+            vstack
+                [ widthFill; heightFill; paddingTop theme.Metrics.MenuBarHeight ]
+                [ hstack
+                      [ widthFill
+                        heightFill
+                        key "studio.menu.backdrop"
+                        onClick (fun () -> dispatch CloseMenu) ]
+                      [] ]
 
         let layers =
             if state.OpenMenu.IsSome then
-                layers
-                @ [ vstack
-                        [ widthFill
-                          heightFill
-                          key "studio.menu.backdrop"
-                          onClick (fun () -> dispatch CloseMenu) ]
-                        [] ]
+                [ content; backdrop; menuLayer state dispatch ]
             else
-                layers
+                [ content; menuLayer state dispatch ]
 
         overlay
             [ widthFill
@@ -2041,7 +2076,7 @@ module IdeView =
               background { Color = theme.Chrome.Canvas }
               padding 0f
               gap 0f ]
-            (layers @ [ menuLayer state dispatch ])
+            layers
 
     let private render (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         let theme = state.Theme
@@ -2125,6 +2160,27 @@ module IdeView =
                 first
                 second
 
+        let previewCenter =
+            vstack
+                [ grow 1f; heightFill; overflow Overflow.Hidden ]
+                [ documentTabs state dispatch
+                  breadcrumb state dispatch
+                  codeEditorView state dispatch ]
+
+        let previewWorkspace =
+            if state.StudioPanel = TasksPanel then
+                previewCenter
+            else
+                split "sidebar" Horizontal state.SidebarRatio (toolsPanel state dispatch) previewCenter
+
+        let previewSlots =
+            Map.ofList
+                [ "menubar", menuBar state dispatch
+                  "toolbar", toolBar state dispatch
+                  "rail", rail
+                  "workspace", previewWorkspace
+                  "status", statusBar state ]
+
         let center =
             vstack
                 [ grow 1f; heightFill; overflow Overflow.Hidden ]
@@ -2135,10 +2191,10 @@ module IdeView =
                           "bottom"
                           Vertical
                           state.BottomRatio
-                          (mainWorkspace state dispatch)
+                          (mainWorkspace state dispatch previewSlots)
                           (bottomPanel state dispatch)
                   else
-                      mainWorkspace state dispatch ]
+                      mainWorkspace state dispatch previewSlots ]
 
         let workspace =
             if state.StudioPanel = AssistantPanel then
@@ -2241,25 +2297,28 @@ module IdeView =
                 | _, Some dialog, _ -> projectDialogView theme dialog dispatch
                 | _, _, Some prompt -> filePromptView theme prompt dispatch
                 | None, None, None ->
-                    let body =
+                    let workspaceContent =
+                        if state.StudioPanel = TasksPanel then
+                            TaskPanel.view state dispatch
+                        else
+                            split "sidebar" Horizontal state.SidebarRatio (toolsPanel state dispatch) workspace
+
+                    let slots =
+                        Map.ofList
+                            [ "menubar", menuBar state dispatch
+                              "toolbar", toolBar state dispatch
+                              "rail", rail
+                              "workspace", workspaceContent
+                              "status", statusBar state ]
+
+                    let fallback =
                         vstack
                             [ grow 1f; heightFill; widthFill; gap 0f; padding 0f ]
                             [ toolBar state dispatch
-                              hstack
-                                  [ grow 1f; heightFill; overflow Overflow.Hidden ]
-                                  [ rail
-                                    if state.StudioPanel = TasksPanel then
-                                        TaskPanel.view state dispatch
-                                    else
-                                        split
-                                            "sidebar"
-                                            Horizontal
-                                            state.SidebarRatio
-                                            (toolsPanel state dispatch)
-                                            workspace ]
+                              hstack [ grow 1f; heightFill; overflow Overflow.Hidden ] [ rail; workspaceContent ]
                               statusBar state ]
 
-                    shell state dispatch body
+                    shell state dispatch slots fallback
 
     let view state dispatch =
         let element = render state dispatch

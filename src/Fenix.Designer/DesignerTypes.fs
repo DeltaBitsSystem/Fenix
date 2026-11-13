@@ -96,6 +96,14 @@ module DesignerNode =
             | ElementKind.Slider -> Map.ofList [ ("Value", "50"); ("Width", "150") ]
             | ElementKind.ComboBox -> Map.ofList [ ("Width", "140") ]
             | ElementKind.Box -> Map.ofList [ ("Gap", "8"); ("Padding", "12") ]
+            | ElementKind.Custom name ->
+                let slot =
+                    if name.StartsWith("slot:", StringComparison.Ordinal) then
+                        name.Substring 5
+                    else
+                        "content"
+
+                Map.ofList [ ("Slot", slot); ("Width", "160"); ("Height", "40") ]
             | _ -> Map.ofList [ ("Width", "100"); ("Height", "40") ]
           Children = [] }
 

@@ -5,6 +5,7 @@
   <ItemGroup>
     <Compile Include="ProjectSystem.fs" />
     <Compile Include="DesignCli.fs" />
+    <Compile Include="StudioDesign.fs" />
     <Compile Include="ProcessRunner.fs" />
     <Compile Include="StudioAi.fs" />
     <Compile Include="TaskLimits.fs" />
@@ -28,6 +29,11 @@
     <Compile Include="StudioCapture.fs" />
     <Compile Include="StudioVerification.fs" />
     <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Remove="Studio.fenix.json" />
+    <None Include="Studio.fenix.json" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Studio.fenix.json" LogicalName="Fenix.IDE.Studio.fenix.json" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Compiler.Service" />

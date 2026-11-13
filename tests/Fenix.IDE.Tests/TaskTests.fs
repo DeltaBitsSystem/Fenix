@@ -169,7 +169,58 @@ let private runTask (root: string) mode provider script =
 let tests =
     testList
         "Studio tasks"
-        [ test "FCS returns symbols, references and a transactional multi-file rename" {
+        [ testCase "design documents are readable and writable by AI tasks"
+          <| fun () ->
+              fixture (fun root ->
+                  let context: TaskWorkspaceContext =
+                      { MainRoot = root
+                        RepositoryRoot = ""
+                        Root = root
+                        ProjectFile = Path.Combine(root, "App.fsproj")
+                        ProjectRelative = "App.fsproj"
+                        Branch = ""
+                        BaseRef = ""
+                        IsWorktree = false
+                        IsGit = false
+                        CopyManifest = Map.empty }
+
+                  let design = """{ "formatVersion": 1, "root": { "id": "root" } }"""
+                  let path = Path.Combine(root, "MainForm.fenix.json")
+                  File.WriteAllText(path, design)
+
+                  let read = TaskWorkspace.readFile context "MainForm.fenix.json"
+                  Expect.equal read (Ok(Some design)) "Design documents are part of the AI context"
+
+                  let updated = design.Replace("root", "shell")
+
+                  let written =
+                      TaskWorkspace.writeFile context "MainForm.fenix.json" (Some design) updated
+
+                  Expect.isOk written "AI tasks can edit design documents"
+
+                  Expect.isError (TaskWorkspace.readFile context "package.json") "Arbitrary JSON stays excluded")
+          testCase "task build rejects invalid design documents before compiling"
+          <| fun () ->
+              fixture (fun root ->
+                  File.WriteAllText(Path.Combine(root, "MainForm.fenix.json"), "{}")
+
+                  let context: TaskWorkspaceContext =
+                      { MainRoot = root
+                        RepositoryRoot = ""
+                        Root = root
+                        ProjectFile = Path.Combine(root, "App.fsproj")
+                        ProjectRelative = "App.fsproj"
+                        Branch = ""
+                        BaseRef = ""
+                        IsWorktree = false
+                        IsGit = false
+                        CopyManifest = Map.empty }
+
+                  let result = TaskValidationRunner.build context CancellationToken.None
+                  Expect.equal result.Kind "design" "The build validates design documents first"
+                  Expect.isFalse result.Success "An invalid design fails the build"
+                  Expect.stringContains result.Summary "MainForm.fenix.json" "The error names the document")
+          test "FCS returns symbols, references and a transactional multi-file rename" {
               fixture (fun root ->
                   File.WriteAllText(
                       Path.Combine(root, "App.fsproj"),

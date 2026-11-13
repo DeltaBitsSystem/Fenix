@@ -6,6 +6,7 @@
     <Compile Include="DesignerTypes.fs" />
     <Compile Include="DesignerDocument.fs" />
     <Compile Include="DesignerCommands.fs" />
+    <Compile Include="DesignRuntime.fs" />
     <Compile Include="ResizeHandles.fs" />
     <Compile Include="CodeGenerator.fs" />
     <Compile Include="DesignerEditing.fs" />

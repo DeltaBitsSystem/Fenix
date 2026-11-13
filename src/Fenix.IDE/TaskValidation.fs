@@ -5,6 +5,7 @@ open System.Diagnostics
 open System.IO
 open System.Threading
 open System.Text.RegularExpressions
+open Fenix.Designer
 
 module TaskValidationRunner =
     let private tailLines (count: int) (result: ProcessResult) =
@@ -99,9 +100,38 @@ module TaskValidationRunner =
           Diagnostics = parseDiagnostics output
           DurationMs = watch.ElapsedMilliseconds }
 
+    let private validateDesigns (context: TaskWorkspaceContext) =
+        try
+            Directory.EnumerateFiles(context.Root, "*.fenix.json", SearchOption.AllDirectories)
+            |> Seq.filter (fun path ->
+                let relative = Path.GetRelativePath(context.Root, path).Replace('\\', '/')
+                let parts = relative.Split('/')
+
+                parts
+                |> Array.exists (fun part -> part = "bin" || part = "obj" || part.StartsWith ".")
+                |> not)
+            |> Seq.truncate 100
+            |> Seq.tryPick (fun path ->
+                match DesignerSerializer.load path with
+                | Ok _ -> None
+                | Error message -> Some(Path.GetRelativePath(context.Root, path) + ": " + message))
+        with _ ->
+            None
+
     let build (context: TaskWorkspaceContext) (cancellation: CancellationToken) : TaskValidation =
-        ProcessRunner.request BuildOperation context.ProjectFile
-        |> fun request -> execute "build" request cancellation
+        match validateDesigns context with
+        | Some error ->
+            { Kind = "design"
+              Command = "design validate"
+              ExitCode = -1
+              Success = false
+              Summary = error
+              OutputTail = error
+              Diagnostics = []
+              DurationMs = 0L }
+        | None ->
+            ProcessRunner.request BuildOperation context.ProjectFile
+            |> fun request -> execute "build" request cancellation
 
     let testWithFilter
         (context: TaskWorkspaceContext)

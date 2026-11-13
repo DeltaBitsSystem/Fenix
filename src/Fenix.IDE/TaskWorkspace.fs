@@ -101,14 +101,18 @@ module TaskWorkspace =
             let relative = Path.GetRelativePath(root, full).Replace('\\', '/')
             let parts = relative.Split('/')
 
+            let name = Path.GetFileName full
+
+            let allowedExtension =
+                allowedExtensions.Contains(Path.GetExtension(full).ToLowerInvariant())
+                || name.EndsWith(".fenix.json", StringComparison.OrdinalIgnoreCase)
+
             if
                 parts
                 |> Array.exists (fun part -> part.StartsWith "." || excludedDirectories.Contains part)
                 || secretFile full
-                || not (allowedExtensions.Contains(Path.GetExtension(full).ToLowerInvariant()))
-                || Path
-                    .GetFileName(full)
-                    .EndsWith(".Generated.fs", StringComparison.OrdinalIgnoreCase)
+                || not allowedExtension
+                || name.EndsWith(".Generated.fs", StringComparison.OrdinalIgnoreCase)
             then
                 Error "Ruta excluida: solo fuentes F#, proyectos y documentación; sin secretos ni artefactos."
             else

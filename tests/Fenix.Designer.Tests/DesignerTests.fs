@@ -416,6 +416,7 @@ let designerTests =
                   (CodeGenerator.generateViewModule "Injected\nCode" (root ()))
                   "Module names must be validated"
 
+          RuntimeTests.runtimeTests
           GeometryTests.tests
           DropTargetTests.tests
           HoverTests.tests

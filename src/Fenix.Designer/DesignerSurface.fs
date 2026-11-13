@@ -164,7 +164,14 @@ module DesignerSurface =
 
         collect element layout |> Map.ofList
 
-    let create theme (state: DesignerState) zoom (handlers: DesignerSurfaceHandlers) props =
+    let createWithSlots
+        theme
+        (state: DesignerState)
+        zoom
+        (slots: Map<string, Element>)
+        (handlers: DesignerSurfaceHandlers)
+        props
+        =
         let configured =
             List.fold
                 (fun element prop -> prop element)
@@ -175,7 +182,7 @@ module DesignerSurface =
 
         let context = context (configured.Key |> Option.defaultValue defaultKey)
         let zoom = max 0.25f (min 2f zoom)
-        let preview = DesignerCanvas.createWith theme state ignore []
+        let preview = DesignerCanvas.createWithSlots theme state slots ignore []
 
         let selectedRect () =
             state.Selection.SelectedId
@@ -364,3 +371,6 @@ module DesignerSurface =
                     | KeyD when modifiers.Ctrl || modifiers.Meta -> handlers.Duplicate()
                     | _ -> ())
             RenderCallback = Some paint }
+
+    let create theme (state: DesignerState) zoom (handlers: DesignerSurfaceHandlers) props =
+        createWithSlots theme state zoom Map.empty handlers props

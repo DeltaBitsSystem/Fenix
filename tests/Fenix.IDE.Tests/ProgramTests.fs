@@ -303,6 +303,89 @@ let tests =
 
               let switched, _ = Ide.update (SwitchMode DesignerView) initial
               Expect.equal switched.Mode DesignerView "The project with a design document enters DesignerView"
+          testCase "the running Studio shell is driven by its own design document"
+          <| fun () ->
+              match StudioDesign.load () with
+              | Result.Error message -> failtest message
+              | Result.Ok design ->
+                  Expect.equal (DesignerDocument.validate design) (Ok()) "The Studio design is valid"
+
+                  let rec slotNames (node: DesignerNode) =
+                      let own =
+                          if (ControlKind.name node.Kind).StartsWith "Custom(slot:" then
+                              Map.tryFind "Slot" node.Properties |> Option.toList
+                          else
+                              []
+
+                      own @ (node.Children |> List.collect slotNames)
+
+                  Expect.equal
+                      (slotNames design |> Set.ofList)
+                      (Set.ofList [ "menubar"; "toolbar"; "rail"; "workspace"; "status" ])
+                      "The document and IdeView agree on every slot name"
+
+              match ProjectSystem.openProject StudioDesign.projectPath with
+              | Result.Error message -> failtest message
+              | Result.Ok opened ->
+                  let mutable current = state ()
+
+                  let rec dispatch message =
+                      let next, commands = Ide.update message current
+                      current <- next
+                      commands |> List.iter (fun command -> command dispatch)
+
+                  dispatch (ProjectDialogCompleted(Result.Ok opened))
+
+                  Expect.equal
+                      current.DesignDocumentPath
+                      "Studio.fenix.json"
+                      "Opening the Studio project finds its design document"
+
+                  Expect.isNone current.DesignerLoadError "The Studio design loads without errors"
+
+                  let changed, _ =
+                      Ide.update (ApplyDesignerOperations [ SetProperty("studio", "BgColor", "#123456") ]) current
+
+                  let rec findByKey key (element: Element) =
+                      if element.Key = Some key then
+                          Some element
+                      else
+                          element.Children |> List.tryPick (findByKey key)
+
+                  let shell =
+                      IdeView.view changed ignore
+                      |> findByKey "studio"
+                      |> Option.defaultWith (fun () -> failtest "The Studio design root is missing from the shell")
+
+                  Expect.equal
+                      shell.Background.Value.Color
+                      (Color.rgb 18uy 52uy 86uy)
+                      "Editing the Studio design changes the running shell"
+          testCase "run button stays clickable with dirty buffers"
+          <| fun () ->
+              let initial = state ()
+              let mutable dispatched = None
+
+              let root = IdeView.view initial (fun message -> dispatched <- Some message)
+
+              let rec containsText text (element: Element) =
+                  element.Text = Some text || element.Children |> List.exists (containsText text)
+
+              let rec findButton text (element: Element) =
+                  if element.Kind = ElementKind.Button && containsText text element then
+                      Some element
+                  else
+                      element.Children |> List.tryPick (findButton text)
+
+              let runButton =
+                  findButton "Run" root
+                  |> Option.defaultWith (fun () -> failtest "The Run button is missing")
+
+              match runButton.OnClick with
+              | Some handler -> handler ()
+              | None -> failtest "The Run button is disabled"
+
+              Expect.equal dispatched (Some RunProject) "Run dispatches even when a buffer is dirty"
           testCase "designer mode without a design document asks before creating one"
           <| fun () ->
               let initial = state ()

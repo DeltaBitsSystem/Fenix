@@ -386,6 +386,7 @@ type IdeMsg =
     | ProjectDialogCancel
     | ProjectDialogCompleted of result: Result<ProjectOpenResult, string>
     | OpenProjectPath of path: string
+    | OpenStudioProject
     | RecentProjectsLoaded of projects: string list
     | ShowFilePrompt of mode: FilePromptMode
     | FilePromptPathChanged of path: string
@@ -438,14 +439,7 @@ module internal IdeModel =
           TaskMinutes = state.TaskLimits.MaxMinutes
           TaskPatches = state.TaskLimits.MaxPatches }
 
-    let designExportError state =
-        match state.DesignerLoadError with
-        | Some message -> Some message
-        | None when state.Project.Files |> List.exists (fun file -> file.Kind = Designer) ->
-            match CodeGenerator.generateViewModule "MainFormView" state.Designer.RootNode with
-            | Ok _ -> None
-            | Result.Error message -> Some message
-        | None -> None
+    let designExportError state = state.DesignerLoadError
 
     let requestFocus key state =
         let revision =

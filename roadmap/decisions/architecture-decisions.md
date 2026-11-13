@@ -458,3 +458,28 @@
   one adapter plus focus and action routing, not touching controls. Tree
   snapshots, the keyboard audit and the contrast audit are tested without any
   OS accessibility stack.
+
+## ADR-0019 — Design documents are rendered by one runtime, including Studio itself
+
+- Status: accepted; implemented for `Sample.Counter` and the Studio shell (2026-11-13).
+- Context: the designer had its own interpreter while applications were
+  hand-written F#. The two views drifted, and static code generation could not
+  represent runtime bindings, actions or named slots. A design document that the
+  application does not render is a mock, not a source of truth.
+- Decision: design-first applications load a `.fenix.json` document and render
+  it with `Fenix.Designer.DesignRuntime`. The runtime receives `values`,
+  `onAction` and `slots`, and resolves semantic theme tokens (`$background`,
+  `$accent`, `$toolbarHeight`, ...). `DesignerCanvas` uses the same runtime and
+  only adds selection/hover/drop decoration. `CodeGenerator` stays available for
+  static export but rejects designs that depend on runtime behavior instead of
+  producing a different UI.
+  `src/Fenix.IDE/Studio.fenix.json` defines the Studio shell (menubar, toolbar,
+  rail, workspace, status) and the IDE supplies those regions as slots. When the
+  IDE project is open, the running shell reads the live designer root so edits
+  are visible immediately.
+- Consequences: preview and runtime cannot drift for supported properties;
+  themes apply to designs through tokens; dynamic panel content stays in F# and
+  crosses the boundary through named slots. Design-first apps depend on
+  `Fenix.Designer` until the runtime is split into a lighter `Fenix.Design`
+  assembly. Arbitrary code-first projects still require an explicit migration;
+  reverse-engineering F# is not part of this decision.

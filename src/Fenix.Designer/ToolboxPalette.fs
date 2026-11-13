@@ -29,6 +29,11 @@ module ToolboxPalette =
             |> CodeGenerator.generateViewModule "CatalogCheck"
             |> Result.isOk
 
+        let addable =
+            match kind with
+            | ElementKind.Custom _ -> true
+            | _ -> exportable
+
         let props =
             [ height 32f
               cornerRadius 4f
@@ -40,10 +45,10 @@ module ToolboxPalette =
                     Bold = false
                     Italic = false }
               paddingHorizontal 10f ]
-            @ (match (if exportable then onClickHandler else None) with
+            @ (match (if addable then onClickHandler else None) with
                | Some handler -> [ onClick handler ]
                | None -> [])
-            @ (match (if exportable then dragHandlers else None) with
+            @ (match (if addable then dragHandlers else None) with
                | Some handlers ->
                    [ key ("toolbox." + ControlKind.name kind)
                      onPointerDown (fun point -> handlers.OnStart kind point)
@@ -51,7 +56,11 @@ module ToolboxPalette =
                      onPointerUp handlers.OnFinish ]
                | None -> [])
 
-        let label = if exportable then label else label + " (no exportable)"
+        let label =
+            if exportable then label
+            elif addable then label + " (runtime)"
+            else label + " (no exportable)"
+
         button label props
 
     let private sectionHeader (theme: ExtendedTheme) (label: string) : Element =
@@ -114,7 +123,10 @@ module ToolboxPalette =
                   [ gap 4f ]
                   [ renderItem TreeView "Vista Árbol" "Y"
                     renderItem ListView "Lista ListView" "="
-                    renderItem DataGrid "Tabla DataGrid" "#" ] ]
+                    renderItem DataGrid "Tabla DataGrid" "#" ]
+
+              sectionHeader theme "Componentes:"
+              vstack [ gap 4f ] [ renderItem (ElementKind.Custom "slot") "Slot de contenido" "[]" ] ]
 
     let createWithTheme (theme: ExtendedTheme) (onAddControl: ControlKind -> unit) (props: Prop list) : Element =
         createLayout
