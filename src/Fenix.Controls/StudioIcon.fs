@@ -159,9 +159,8 @@ module StudioIcon =
 
         "Fenix.Controls.Icons." + name + ".png"
 
-    let private load icon =
-        use stream =
-            Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName icon)
+    let private loadName (resource: string) =
+        use stream = Assembly.GetExecutingAssembly().GetManifestResourceStream resource
 
         if isNull stream then
             None
@@ -173,54 +172,35 @@ module StudioIcon =
             | Ok image -> Some(ImageHandle image)
             | Error _ -> None
 
-    let private handles =
-        lazy
-            (let table = Dictionary<StudioIcon, ImageHandle>()
+    let private handles = Dictionary<struct (StudioIcon * int), ImageHandle>()
 
-             for icon in
-                 [ FilesIcon
-                   SearchIcon
-                   ChangesIcon
-                   PackagesIcon
-                   SettingsIcon
-                   AssistantIcon
-                   TaskIcon
-                   UndoIcon
-                   RedoIcon
-                   SaveIcon
-                   BuildIcon
-                   RunIcon
-                   StopIcon
-                   TestIcon
-                   CodeIcon
-                   SplitIcon
-                   LayoutIcon
-                   CommandIcon
-                   PlusIcon
-                   FolderIcon
-                   FileIcon
-                   ChevronRightIcon
-                   ChevronDownIcon
-                   PanelBottomIcon
-                   SunIcon
-                   MoonIcon
-                   RefreshIcon
-                   CloseIcon
-                   MoreIcon
-                   TrashIcon
-                   ExternalIcon
-                   InfoIcon
-                   WarningIcon
-                   ErrorIcon
-                   CheckIcon
-                   PinIcon
-                   BranchIcon
-                   EditIcon ] do
-                 match load icon with
-                 | Some handle -> table[icon] <- handle
-                 | None -> ()
+    let private handle (icon: StudioIcon) (bucket: int) =
+        let key = struct (icon, bucket)
 
-             table)
+        lock handles (fun () ->
+            match handles.TryGetValue key with
+            | true, value -> Some value
+            | _ ->
+                let loadVariant () =
+                    if bucket = 48 then
+                        loadName (resourceName icon)
+                    else
+                        match loadName (resourceName icon + "." + string bucket) with
+                        | Some value -> Some value
+                        | None -> loadName (resourceName icon)
+
+                match loadVariant () with
+                | Some value ->
+                    handles[key] <- value
+                    Some value
+                | None -> None)
+
+    let private bucketFor (size: float32) =
+        if size <= 16f then 16
+        elif size <= 20f then 20
+        elif size <= 24f then 24
+        elif size <= 32f then 32
+        else 48
 
     let private paintFallback (icon: StudioIcon) (color: Color) (canvas: ICanvas) (rect: Rect) =
         let scale = min rect.Width rect.Height / 24f
@@ -241,8 +221,8 @@ module StudioIcon =
                 Some(fun canvas _ layout _ ->
                     let size = min layout.Rect.Width layout.Rect.Height
 
-                    match handles.Value.TryGetValue icon with
-                    | true, handle ->
+                    match handle icon (bucketFor size) with
+                    | Some image ->
                         let rect =
                             { X = layout.Rect.X + (layout.Rect.Width - size) / 2f
                               Y = layout.Rect.Y + (layout.Rect.Height - size) / 2f
@@ -250,10 +230,10 @@ module StudioIcon =
                               Height = size }
 
                         canvas.DrawImage(
-                            handle,
+                            image,
                             rect,
                             { ImageOptions.Default with
                                 Fit = ImageFit.Contain
                                 Tint = color }
                         )
-                    | false, _ -> paintFallback icon color canvas layout.Rect) }
+                    | None -> paintFallback icon color canvas layout.Rect) }
