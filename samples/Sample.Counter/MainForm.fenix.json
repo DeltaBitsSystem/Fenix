@@ -1,0 +1,73 @@
+{
+  "formatVersion": 1,
+  "root": {
+    "id": "root",
+    "name": "Counter",
+    "kind": "Box",
+    "properties": {
+      "Gap": "12",
+      "Padding": "32",
+      "BgColor": "#0F172A"
+    },
+    "children": [
+      {
+        "id": "title",
+        "name": "Fenix Counter",
+        "kind": "Text",
+        "properties": {
+          "Text": "Fenix Counter",
+          "FontSize": "24",
+          "Color": "#E6EDF3"
+        },
+        "children": []
+      },
+      {
+        "id": "count",
+        "name": "0",
+        "kind": "Text",
+        "properties": {
+          "Text": "0",
+          "FontSize": "64",
+          "Color": "#E6EDF3"
+        },
+        "children": []
+      },
+      {
+        "id": "decrement",
+        "name": "Decrementar",
+        "kind": "Button",
+        "properties": {
+          "Text": "-",
+          "Width": "80",
+          "Height": "48",
+          "BgColor": "#EF4444"
+        },
+        "children": []
+      },
+      {
+        "id": "increment",
+        "name": "Incrementar",
+        "kind": "Button",
+        "properties": {
+          "Text": "+",
+          "Width": "80",
+          "Height": "48",
+          "BgColor": "#2563EB"
+        },
+        "children": []
+      },
+      {
+        "id": "theme",
+        "name": "Cambiar tema",
+        "kind": "Button",
+        "properties": {
+          "Text": "Toggle Theme",
+          "Width": "160",
+          "Height": "40",
+          "BgColor": "#1E293B"
+        },
+        "children": []
+      }
+    ]
+  }
+}

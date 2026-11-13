@@ -12,7 +12,8 @@ module Dialog =
     [<Literal>]
     let ModalKey = "controls.modal"
 
-    let create
+    let private createWith
+        (compact: bool)
         (theme: ExtendedTheme)
         (title: string)
         (isOpen: bool)
@@ -84,7 +85,7 @@ module Dialog =
                 Style =
                     { LayoutProps.Default with
                         Direction = Direction.Column
-                        Grow = 1f
+                        Grow = if compact then 0f else 1f
                         Padding = Edges.Uniform 16f }
                 Children = [ content ] }
 
@@ -96,11 +97,11 @@ module Dialog =
                 Style =
                     { LayoutProps.Default with
                         Direction = Direction.Column
-                        Width = Some Dim.Fill
-                        Height = Some Dim.Fill
-                        MaxWidth = Some 720f
-                        MaxHeight = Some 560f
-                        Margin = Edges.Uniform 48f
+                        Width = if compact then Some(Dim.Px 520f) else Some Dim.Fill
+                        Height = if compact then None else Some Dim.Fill
+                        MaxWidth = Some(if compact then 520f else 720f)
+                        MaxHeight = Some(if compact then 360f else 560f)
+                        Margin = Edges.Uniform(if compact then 24f else 48f)
                         Overflow = Overflow.Hidden }
                 Background = Some { Color = theme.Dialog.Surface }
                 Border =
@@ -154,3 +155,23 @@ module Dialog =
                 Role = Some Role.Dialog
                 Name = Some title
                 Hidden = not isOpen }
+
+    let create
+        (theme: ExtendedTheme)
+        (title: string)
+        (isOpen: bool)
+        (props: Prop list)
+        (onClose: unit -> unit)
+        (content: Element)
+        : Element =
+        createWith false theme title isOpen props onClose content
+
+    let createCompact
+        (theme: ExtendedTheme)
+        (title: string)
+        (isOpen: bool)
+        (props: Prop list)
+        (onClose: unit -> unit)
+        (content: Element)
+        : Element =
+        createWith true theme title isOpen props onClose content

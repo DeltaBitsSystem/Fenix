@@ -214,6 +214,8 @@ type IdeState =
       ReviewLines: string list
       ChangedFiles: string list
       PendingQuit: bool
+      PendingMode: WorkspaceMode option
+      PendingModeAfterReload: WorkspaceMode option
       ExternalChanges: string list
       PendingLocalRequest: ProcessRequest option
       Assistant: StudioAiState
@@ -322,6 +324,8 @@ type IdeMsg =
     | AddDesignerDocument
     | RequestQuit
     | CancelQuit
+    | CreateDesignerDocument
+    | CancelPendingMode
     | ConfirmQuit
     | CheckExternalChanges
     | ExternalChangesDetected of string list
@@ -689,6 +693,8 @@ module internal IdeModel =
           ReviewLines = []
           ChangedFiles = []
           PendingQuit = false
+          PendingMode = None
+          PendingModeAfterReload = None
           ExternalChanges = []
           PendingLocalRequest = None
           Assistant = StudioAi.initial

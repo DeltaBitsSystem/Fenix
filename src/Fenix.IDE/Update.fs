@@ -1681,6 +1681,27 @@ module Ide =
             { state with
                 StatusMessage = "Abri o crea un proyecto primero." },
             Cmd.none
+        | CreateDesignerDocument ->
+            match state.PendingMode with
+            | None -> state, Cmd.none
+            | Some mode ->
+                let dirty = state.Project.Files |> List.exists (fun file -> file.IsDirty)
+
+                if dirty then
+                    { state with
+                        PendingMode = None
+                        StatusMessage = "Guarda todos los cambios antes de crear un documento de diseño." },
+                    Cmd.none
+                else
+                    { state with
+                        PendingMode = None
+                        PendingModeAfterReload = Some mode },
+                    [ fun dispatch ->
+                          DesignerWorkspace.add state.Project
+                          |> fun result -> dispatch (ProjectDialogCompleted result) ]
+
+        | CancelPendingMode -> { state with PendingMode = None }, Cmd.none
+
         | AddDesignerDocument ->
             if state.Project.Files |> List.exists (fun file -> file.IsDirty) then
                 { state with
@@ -1910,7 +1931,9 @@ module Ide =
                     EditorRatio = layout.Editor
                     BottomVisible = layout.BottomVisible
                     TestProject = if isNull layout.TestProject then "" else layout.TestProject
-                    Mode = mode
+                    Mode = state.PendingModeAfterReload |> Option.defaultValue mode
+                    PendingMode = None
+                    PendingModeAfterReload = None
                     StudioPanel = panel
                     DesignerZoom =
                         if
@@ -2209,13 +2232,9 @@ module Ide =
 
         | SwitchMode mode when
             (mode = DesignerView || mode = SplitView)
-            && state.Project.ProjectFilePath.IsSome
             && not (state.Project.Files |> List.exists (fun file -> file.Kind = Designer))
             ->
-            { state with
-                StatusMessage =
-                    "Este proyecto no tiene diseño. Usa Proyecto: agregar documento de diseño. No se convierte F# arbitrario." },
-            Cmd.none
+            { state with PendingMode = Some mode }, Cmd.none
         | SwitchMode mode ->
             let next = IdeModel.focusWorkspace { state with Mode = mode }
             next, persistWorkspace next
@@ -2352,9 +2371,14 @@ module Ide =
                 | Some dialog ->
                     { state with
                         ProjectDialog = Some { dialog with Error = Some message }
+                        PendingModeAfterReload = None
                         StatusMessage = message },
                     Cmd.none
-                | None -> { state with StatusMessage = message }, Cmd.none
+                | None ->
+                    { state with
+                        PendingModeAfterReload = None
+                        StatusMessage = message },
+                    Cmd.none
             | Result.Ok opened ->
                 let project, activeFile =
                     IdeModel.projectFromSnapshot opened.Snapshot opened.Workspace

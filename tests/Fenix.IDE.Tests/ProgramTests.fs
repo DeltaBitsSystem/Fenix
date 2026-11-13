@@ -10,6 +10,8 @@ open Fenix.Controls
 open Fenix.Platform
 open Fenix.Designer
 open Fenix.Dsl
+open Fenix.Render
+open Fenix.Layout
 
 let private rawState () = Ide.init () |> fst
 
@@ -246,6 +248,102 @@ let tests =
               | Some(SetThemeSettings settings) ->
                   Expect.equal settings.Variant Light "The light control selects the light variant"
               | _ -> failtest "The light control dispatches SetThemeSettings"
+          testCase "clicking the design mode button dispatches SwitchMode"
+          <| fun () ->
+              let initial = state ()
+              let mutable dispatched = None
+
+              let root = IdeView.view initial (fun message -> dispatched <- Some message)
+
+              let measure (text: string) (style: TextStyle) =
+                  { Width = float32 text.Length * style.Size * 0.6f
+                    Height = style.Size
+                    Baseline = style.Size * 0.8f }
+
+              let layout =
+                  ToLayout.toLayoutNode measure root
+                  |> LayoutCompute.compute { Width = 1440f; Height = 900f }
+
+              let rec containsText text (element: Element) =
+                  element.Text = Some text || element.Children |> List.exists (containsText text)
+
+              let rec findButton text (element: Element) =
+                  if element.Kind = ElementKind.Button && containsText text element then
+                      Some element
+                  else
+                      element.Children |> List.tryPick (findButton text)
+
+              let rec findRect predicate (element: Element) (layout: LayoutResult) =
+                  if predicate element then
+                      Some layout.Rect
+                  else
+                      List.zip element.Children (Array.toList layout.Children)
+                      |> List.tryPick (fun (child, childLayout) -> findRect predicate child childLayout)
+
+              let button =
+                  findButton "Diseño" root
+                  |> Option.defaultWith (fun () -> failtest "The design mode button is missing")
+
+              let rect =
+                  findRect (fun element -> obj.ReferenceEquals(element, button)) root layout
+                  |> Option.defaultWith (fun () -> failtest "The design mode button has no layout")
+
+              let target =
+                  HitTest.findTarget
+                      root
+                      layout
+                      { X = rect.X + rect.Width / 2f
+                        Y = rect.Y + rect.Height / 2f }
+
+              match target |> Option.bind (fun element -> element.OnClick) with
+              | Some handler -> handler ()
+              | None -> failtest "The design mode button is not hittable"
+
+              Expect.equal dispatched (Some(SwitchMode DesignerView)) "Clicking Diseño switches the mode"
+
+              let switched, _ = Ide.update (SwitchMode DesignerView) initial
+              Expect.equal switched.Mode DesignerView "The project with a design document enters DesignerView"
+          testCase "designer mode without a design document asks before creating one"
+          <| fun () ->
+              let initial = state ()
+
+              let withoutDesign =
+                  { initial with
+                      Project =
+                          { initial.Project with
+                              ProjectFilePath = Some "/tmp/FenixDemoApp.fsproj"
+                              Files = initial.Project.Files |> List.filter (fun file -> file.Kind <> Designer) } }
+
+              let pending, _ = Ide.update (SwitchMode DesignerView) withoutDesign
+              Expect.equal pending.PendingMode (Some DesignerView) "The mode request opens the prompt"
+
+              let mutable dispatched = None
+
+              let root = IdeView.view pending (fun message -> dispatched <- Some message)
+
+              let rec containsText text (element: Element) =
+                  element.Text = Some text || element.Children |> List.exists (containsText text)
+
+              let rec findButton text (element: Element) =
+                  if element.Kind = ElementKind.Button && containsText text element then
+                      Some element
+                  else
+                      element.Children |> List.tryPick (findButton text)
+
+              let createButton =
+                  findButton "Crear documento de diseño" root
+                  |> Option.defaultWith (fun () -> failtest "The create button is missing")
+
+              createButton.OnClick.Value()
+
+              Expect.equal dispatched (Some CreateDesignerDocument) "The prompt can create the design document"
+
+              let cancelButton =
+                  findButton "Cancelar" root
+                  |> Option.defaultWith (fun () -> failtest "The cancel button is missing")
+
+              cancelButton.OnClick.Value()
+              Expect.equal dispatched (Some CancelPendingMode) "The prompt can be dismissed"
           testCase "editing a document marks its project file dirty"
           <| fun () ->
               let initial = state ()

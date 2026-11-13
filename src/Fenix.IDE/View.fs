@@ -1270,7 +1270,7 @@ module IdeView =
                             dispatch (AddControl kind)) }
                 (fun kind -> dispatch (AddControl kind))
                 (fun () -> DesignerSurface.cancel DesignerSurface.defaultKey)
-                [ grow 1f; background { Color = theme.Chrome.Sidebar } ]
+                [ background { Color = theme.Chrome.Sidebar } ]
 
         let header =
             hstack
@@ -1594,6 +1594,46 @@ module IdeView =
                       [ gap 8f ]
                       [ modalButton theme submitLabel (fun () -> dispatch FilePromptSubmit)
                         modalButton theme "Cancelar" (fun () -> dispatch FilePromptCancel) ] ])
+
+    let private modePromptView (theme: Theme) (mode: WorkspaceMode) (hasProject: bool) (dispatch: IdeMsg -> unit) =
+        let modeName =
+            match mode with
+            | SplitView -> "Diseño + Código"
+            | DesignerView -> "Diseño"
+            | CodeView -> "Código"
+            | ReviewView -> "Revisión"
+
+        Dialog.createCompact
+            theme
+            ("Modo " + modeName)
+            true
+            []
+            (fun () -> dispatch CancelPendingMode)
+            (vstack
+                [ gap 12f; padding 8f ]
+                [ text
+                      (if hasProject then
+                           "Este proyecto todavía no tiene un documento de diseño (.fenix.json)."
+                       else
+                           "Todavía no hay un proyecto abierto.")
+                      [ textStyle (toTextStyle theme.Text.Primary)
+                        textAlign TextAlign.Left
+                        textWrap true ]
+                  text
+                      (if hasProject then
+                           "El modo Diseño usa un documento propio; no convierte código F# existente. Podés crear uno ahora y se abrirá en el modo elegido."
+                       else
+                           "Abrí o creá un proyecto Fenix para usar el Diseño visual.")
+                      [ textStyle (toTextStyle theme.Text.Secondary)
+                        textAlign TextAlign.Left
+                        textWrap true ]
+                  hstack
+                      [ gap 8f ]
+                      [ if hasProject then
+                            modalButton theme "Crear documento de diseño" (fun () -> dispatch CreateDesignerDocument)
+                        else
+                            modalButton theme "Abrir proyecto" (fun () -> dispatch (ShowProjectDialog OpenProject))
+                        modalButton theme "Cancelar" (fun () -> dispatch CancelPendingMode) ] ])
 
     let private palette (state: IdeState) query dispatch =
         let theme = state.Theme
@@ -2192,25 +2232,34 @@ module IdeView =
                       modalButton theme confirm (fun () -> dispatch ConfirmTaskAction)
                       modalButton theme "Cancelar" (fun () -> dispatch CancelTaskAction) ])
         | [], false, None, None ->
-            match state.PendingClose, state.ProjectDialog, state.FilePrompt with
-            | Some pending, _, _ -> pendingCloseView theme pending dispatch
-            | _, Some dialog, _ -> projectDialogView theme dialog dispatch
-            | _, _, Some prompt -> filePromptView theme prompt dispatch
-            | None, None, None ->
-                let body =
-                    vstack
-                        [ grow 1f; heightFill; widthFill; gap 0f; padding 0f ]
-                        [ toolBar state dispatch
-                          hstack
-                              [ grow 1f; heightFill; overflow Overflow.Hidden ]
-                              [ rail
-                                if state.StudioPanel = TasksPanel then
-                                    TaskPanel.view state dispatch
-                                else
-                                    split "sidebar" Horizontal state.SidebarRatio (toolsPanel state dispatch) workspace ]
-                          statusBar state ]
+            match state.PendingMode with
+            | Some mode -> modePromptView theme mode state.Project.ProjectFilePath.IsSome dispatch
+            | None ->
 
-                shell state dispatch body
+                match state.PendingClose, state.ProjectDialog, state.FilePrompt with
+                | Some pending, _, _ -> pendingCloseView theme pending dispatch
+                | _, Some dialog, _ -> projectDialogView theme dialog dispatch
+                | _, _, Some prompt -> filePromptView theme prompt dispatch
+                | None, None, None ->
+                    let body =
+                        vstack
+                            [ grow 1f; heightFill; widthFill; gap 0f; padding 0f ]
+                            [ toolBar state dispatch
+                              hstack
+                                  [ grow 1f; heightFill; overflow Overflow.Hidden ]
+                                  [ rail
+                                    if state.StudioPanel = TasksPanel then
+                                        TaskPanel.view state dispatch
+                                    else
+                                        split
+                                            "sidebar"
+                                            Horizontal
+                                            state.SidebarRatio
+                                            (toolsPanel state dispatch)
+                                            workspace ]
+                              statusBar state ]
+
+                    shell state dispatch body
 
     let view state dispatch =
         let element = render state dispatch
