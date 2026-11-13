@@ -887,7 +887,10 @@ type WebGpuUiRenderer
 
     let mutable width = 1
     let mutable height = 1
+    let mutable surfaceWidth = 1
+    let mutable surfaceHeight = 1
     let mutable scale = 1f
+    let mutable supersample = 1f
     let mutable sceneView = NativePtr.nullPtr<TextureView>
     let mutable state = Unchecked.defaultof<CanvasState>
 
@@ -1771,12 +1774,12 @@ type WebGpuUiRenderer
         device.Api.RenderPassEncoderEnd pass
         device.Api.RenderPassEncoderRelease pass
 
-    let compositeTexture
+    let compositeTextureWithScissor
         (source: GpuTexture)
         (targetView: nativeptr<TextureView>)
         (clear: bool)
         (clearColor: Vector4)
-        (clip: Rect option)
+        (scissor: Scissor)
         (opacity: float32)
         (mode: BlendMode)
         (replace: bool)
@@ -1787,7 +1790,6 @@ type WebGpuUiRenderer
 
         try
             let pass = beginPass targetView clear clearColor
-            let scissor = scissorFor clip
 
             try
                 let pipeline = getCompositePipeline mode replace
@@ -1808,6 +1810,18 @@ type WebGpuUiRenderer
                 endPass pass
         finally
             (group :> IDisposable).Dispose()
+
+    let compositeTexture
+        (source: GpuTexture)
+        (targetView: nativeptr<TextureView>)
+        (clear: bool)
+        (clearColor: Vector4)
+        (clip: Rect option)
+        (opacity: float32)
+        (mode: BlendMode)
+        (replace: bool)
+        =
+        compositeTextureWithScissor source targetView clear clearColor (scissorFor clip) opacity mode replace
 
     let recordBlur (source: GpuTexture) (destination: GpuTexture) (directionX: float32) (directionY: float32) =
         let data =
@@ -1985,6 +1999,11 @@ type WebGpuUiRenderer
         target
 
     member _.TargetFormat = targetFormat
+
+    member _.Supersample
+        with get () = supersample
+        and set value = supersample <- max 1f (min 2f value)
+
     member val PresentMode: string option = None with get, set
 
     member this.Stats: RenderStats =
@@ -2028,9 +2047,12 @@ type WebGpuUiRenderer
             EstimatedGpuBytes = device.EstimatedGpuBytes }
 
     member _.BeginFrame(scaleFactor: float32, pixelWidth: int, pixelHeight: int, scene: nativeptr<TextureView>) =
-        width <- max 1 pixelWidth
-        height <- max 1 pixelHeight
-        scale <- if scaleFactor > 0f then scaleFactor else 1f
+        let factor = max 1f supersample
+        surfaceWidth <- max 1 pixelWidth
+        surfaceHeight <- max 1 pixelHeight
+        width <- max 1 (int (MathF.Round(float32 surfaceWidth * factor)))
+        height <- max 1 (int (MathF.Round(float32 surfaceHeight * factor)))
+        scale <- (if scaleFactor > 0f then scaleFactor else 1f) * factor
         sceneView <- scene
         frameNumber <- frameNumber + 1L
         frameStart <- Stopwatch.GetTimestamp()
@@ -2122,9 +2144,20 @@ type WebGpuUiRenderer
         let target = ensureUiTarget ()
         let baseLayer = renderLayer 0 (Some target)
 
-        // The base layer is rendered into the UI target; the final composite writes
-        // the completed target to the surface.
-        compositeTexture baseLayer targetView true (Vector4(0f, 0f, 0f, 1f)) None 1f Normal false
+        // The base layer is rendered into the (possibly supersampled) UI target; the
+        // final composite downsamples it into the surface with a surface-sized scissor.
+        compositeTextureWithScissor
+            baseLayer
+            targetView
+            true
+            (Vector4(0f, 0f, 0f, 1f))
+            { MinX = 0
+              MinY = 0
+              MaxX = max 1 surfaceWidth
+              MaxY = max 1 surfaceHeight }
+            1f
+            Normal
+            false
 
         // Release transients acquired by this frame but keep the pool bounded.
         trimTransientPool ()

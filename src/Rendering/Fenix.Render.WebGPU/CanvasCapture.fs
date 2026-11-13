@@ -37,6 +37,7 @@ module CanvasCapture =
             )
 
         use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8UnormSrgb)
+        renderer.Supersample <- if int64 width * int64 height <= 4_000_000L then 2f else 1f
         let mutable descriptor = CommandEncoderDescriptor()
         let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.DeviceHandle, &descriptor)
 

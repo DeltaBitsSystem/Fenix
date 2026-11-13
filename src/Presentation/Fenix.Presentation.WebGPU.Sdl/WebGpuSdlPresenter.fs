@@ -169,6 +169,12 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                 renderer.PresentMode <- Some(string surface.PresentMode)
                 uiRenderer <- Some renderer
 
+        uiRenderer
+        |> Option.iter (fun renderer ->
+            let area = int64 pixelWidth * int64 pixelHeight
+
+            renderer.Supersample <- if scale <= 1.25f && area <= 4_000_000L then 2f else 1f)
+
         uiRenderer.IsSome && sceneTexture.IsSome && width > 0 && height > 0
 
     member _.Gpu = device
