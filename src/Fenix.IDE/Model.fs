@@ -542,7 +542,14 @@ module internal IdeModel =
 
     let refreshGenerated state =
         match CodeGenerator.generateViewModule "MainFormView" state.Designer.RootNode with
-        | Result.Error message -> { state with StatusMessage = message }
+        | Result.Error _ ->
+            { state with
+                Documents = state.Documents |> Map.remove generatedDocumentPath
+                Project =
+                    { state.Project with
+                        Files =
+                            state.Project.Files
+                            |> List.filter (fun file -> file.RelativePath <> generatedDocumentPath) } }
         | Ok code ->
             let documents, project = setGeneratedCode code state
 

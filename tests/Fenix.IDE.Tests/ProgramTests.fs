@@ -427,6 +427,66 @@ let tests =
 
               cancelButton.OnClick.Value()
               Expect.equal dispatched (Some CancelPendingMode) "The prompt can be dismissed"
+          testCase "a runtime design saves without a static generated view"
+          <| fun () ->
+              let rootPath = temporaryPath "fenix-slot-save-"
+              Directory.CreateDirectory rootPath |> ignore
+
+              try
+                  let baseState = rawState ()
+
+                  let initial =
+                      { baseState with
+                          Project =
+                              { baseState.Project with
+                                  RootPath = rootPath
+                                  ProjectFilePath = Some(Path.Combine(rootPath, "Demo.fsproj"))
+                                  Files =
+                                      [ { RelativePath = "MainForm.fs"
+                                          Kind = FSharp
+                                          IsOpen = false
+                                          IsDirty = false }
+                                        { RelativePath = "MainForm.fenix.json"
+                                          Kind = Designer
+                                          IsOpen = false
+                                          IsDirty = false } ] }
+                          Documents = Map.empty
+                          ActiveDocumentId = None }
+
+                  let designed, _ =
+                      Ide.update
+                          (ApplyDesignerOperations
+                              [ InsertNode(
+                                    "root",
+                                    0,
+                                    DesignerNode.createDefault "workspace" "Workspace" (ElementKind.Custom "slot")
+                                ) ])
+                          initial
+
+                  let saving, commands = Ide.update SaveProject designed
+                  let mutable completed = saving
+
+                  commands
+                  |> List.iter (fun command ->
+                      command (fun message -> completed <- Ide.update message completed |> fst))
+
+                  Expect.equal
+                      completed.StatusMessage
+                      "Proyecto y diseño guardados."
+                      "A design with slots saves without static export"
+
+                  Expect.isTrue
+                      (File.Exists(Path.Combine(rootPath, "MainForm.fenix.json")))
+                      "The design document is written"
+
+                  Expect.isFalse
+                      (File.Exists(Path.Combine(rootPath, "MainFormView.Generated.fs")))
+                      "A runtime-only design does not produce a static view"
+              finally
+                  try
+                      Directory.Delete(rootPath, true)
+                  with _ ->
+                      ()
           testCase "editing a document marks its project file dirty"
           <| fun () ->
               let initial = state ()
