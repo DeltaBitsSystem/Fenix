@@ -29,10 +29,22 @@
         []
       ],
       "checks": [
-        { "kind": "design_valid", "path": "samples/Sample.Counter/MainForm.fenix.json" },
-        { "kind": "file_contains", "path": "samples/Sample.Counter/MainForm.fenix.json", "text": "$accent" },
-        { "kind": "inspect_contains", "name": "Fenix Counter" },
-        { "kind": "build" }
+        {
+          "kind": "design_valid",
+          "path": "samples/Sample.Counter/MainForm.fenix.json"
+        },
+        {
+          "kind": "file_contains",
+          "path": "samples/Sample.Counter/MainForm.fenix.json",
+          "text": "$accent"
+        },
+        {
+          "kind": "inspect_contains",
+          "name": "Fenix Counter"
+        },
+        {
+          "kind": "build"
+        }
       ]
     },
     {
@@ -45,13 +57,13 @@
         [
           {
             "tool": "read_file",
-            "arguments": "{\"path\":\"Program.fs\"}"
+            "arguments": "{\"path\": \"evals/fixtures/FailingTest/Program.fs\"}"
           }
         ],
         [
           {
             "tool": "apply_patch",
-            "arguments": "{\"path\":\"Program.fs\",\"old_text\":\"Expect.equal (2 + 2) 5\",\"new_text\":\"Expect.equal (2 + 2) 4\",\"reason\":\"Correct the expectation\"}"
+            "arguments": "{\"path\": \"evals/fixtures/FailingTest/Program.fs\", \"old_text\": \"Expect.equal (2 + 2) 5\", \"new_text\": \"Expect.equal (2 + 2) 4\", \"reason\": \"Correct the expectation\"}"
           }
         ],
         [
@@ -63,8 +75,14 @@
         []
       ],
       "checks": [
-        { "kind": "file_contains", "path": "evals/fixtures/FailingTest/Program.fs", "text": "Expect.equal (2 + 2) 4" },
-        { "kind": "test" }
+        {
+          "kind": "file_contains",
+          "path": "evals/fixtures/FailingTest/Program.fs",
+          "text": "Expect.equal (2 + 2) 4"
+        },
+        {
+          "kind": "test"
+        }
       ]
     },
     {
@@ -89,9 +107,19 @@
         []
       ],
       "checks": [
-        { "kind": "design_valid", "path": "src/Fenix.IDE/Studio.fenix.json" },
-        { "kind": "file_contains", "path": "src/Fenix.IDE/Studio.fenix.json", "text": "studio.preview" },
-        { "kind": "inspect_contains", "name": "Menu principal" }
+        {
+          "kind": "design_valid",
+          "path": "src/Fenix.IDE/Studio.fenix.json"
+        },
+        {
+          "kind": "file_contains",
+          "path": "src/Fenix.IDE/Studio.fenix.json",
+          "text": "studio.preview"
+        },
+        {
+          "kind": "inspect_contains",
+          "name": "Menu principal"
+        }
       ]
     },
     {
@@ -116,9 +144,19 @@
         []
       ],
       "checks": [
-        { "kind": "design_valid", "path": "src/Fenix.IDE/Studio.fenix.json" },
-        { "kind": "file_contains", "path": "src/Fenix.IDE/Studio.fenix.json", "text": "\"Width\": \"64\"" },
-        { "kind": "inspect_contains", "name": "Menu principal" }
+        {
+          "kind": "design_valid",
+          "path": "src/Fenix.IDE/Studio.fenix.json"
+        },
+        {
+          "kind": "file_contains",
+          "path": "src/Fenix.IDE/Studio.fenix.json",
+          "text": "\"Width\": \"64\""
+        },
+        {
+          "kind": "inspect_contains",
+          "name": "Menu principal"
+        }
       ]
     }
   ]

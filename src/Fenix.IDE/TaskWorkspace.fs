@@ -537,9 +537,11 @@ module TaskWorkspace =
             Ok(Path.Combine(context.Root, relative))
 
     let candidateProject (context: TaskWorkspaceContext) =
-        let ide = Path.Combine(context.Root, "src", "Fenix.IDE", "Fenix.IDE.fsproj")
-
-        if File.Exists ide then ide else context.ProjectFile
+        if File.Exists context.ProjectFile then
+            context.ProjectFile
+        else
+            let ide = Path.Combine(context.Root, "src", "Fenix.IDE", "Fenix.IDE.fsproj")
+            if File.Exists ide then ide else context.ProjectFile
 
     let readFile (context: TaskWorkspaceContext) (path: string) =
         safeRelative context.Root path
