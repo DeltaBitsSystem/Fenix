@@ -327,7 +327,7 @@ module TaskPanel =
                     action "Validar" (not active) (ValidateTask task.Id)
                     action "Revisar diff" true (ReviewTaskDiff task.Id)
                     if task.Mode = WorktreeTask && task.Status <> TaskStatus.Completed then
-                        action "Aplicar a main" (not active && not task.Patches.IsEmpty) (ApplyTask task.Id)
+                        action "Aplicar a main" (not active && task.TaskRoot <> "") (ApplyTask task.Id)
                     if task.Mode = WorktreeTask && task.Status = TaskStatus.Completed then
                         action "Deshacer aplicación" (not active) (RevertTask task.Id)
                     action "Descartar" (not active) (DiscardTask task.Id) ] ]
@@ -406,7 +406,7 @@ module TaskPanel =
 
               text "Cambios" [ textStyle (toTextStyle theme.Text.Primary); height 22f ]
               if task.Patches.IsEmpty then
-                  label theme "Sin cambios propuestos."
+                  label theme "Sin patches de archivo. Revisá el diff para cambios de diseño."
               for patch in task.Patches do
                   patchView theme task patch dispatch
               text "Validaciones" [ textStyle (toTextStyle theme.Text.Primary); height 22f ]

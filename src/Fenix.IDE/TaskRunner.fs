@@ -499,6 +499,10 @@ module TaskCandidateRunner =
             Ok()
         | _ -> Error "La candidata no está en ejecución."
 
+    let inspect (task: StudioTask) (size: string option) (capture: string option) =
+        AppInspection.run (projectFor task) None size capture
+        |> Result.map (fun report -> report.ToJsonString())
+
     let capture (task: StudioTask) (output: string) =
         let project = projectFor task
 

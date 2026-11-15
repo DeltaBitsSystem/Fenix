@@ -910,6 +910,9 @@ module Commands =
               "  Fenix.IDE --design validate|inspect|apply|export ..."
               "  Fenix.IDE --capture-studio SALIDA.ppm [PROYECTO MODO]"
               "  Fenix.IDE --semantics-studio [PROYECTO MODO]"
+              "  Fenix.IDE --inspect-app PROYECTO REPORTE.json"
+              "  Fenix.IDE --ai-run WORKSPACE OBJETIVO [MODELO]"
+              "  Fenix.IDE --ai-eval evals/ai-loop.json [--fake] [--output REPORTE.json]"
               "  Fenix.IDE --help"
               "  Fenix.IDE" ]
             |> String.concat Environment.NewLine

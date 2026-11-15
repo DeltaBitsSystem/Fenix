@@ -313,6 +313,14 @@ module Program =
                         0
                 finally
                     resolved.Dispose()
+        | [| "--inspect-app"; project; output |] ->
+            match AppInspection.run project (Some output) None None with
+            | Ok _ ->
+                System.Console.WriteLine output
+                0
+            | Error error ->
+                System.Console.Error.WriteLine error
+                1
         | [| "--verify-studio"; output |] -> StudioVerification.run output false
         | [| "--verify-studio"; output; "--with-nuget" |] -> StudioVerification.run output true
         | [||] -> runStudio None
