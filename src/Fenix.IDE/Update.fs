@@ -553,8 +553,15 @@ module Ide =
                                 else
                                     transcript
                             UpdatedAt = DateTimeOffset.Now }
-                    | TaskActivity _ ->
+                    | TaskActivity value ->
+                        let activity = task.Activity @ [ value ]
+
                         { task with
+                            Activity =
+                                if activity.Length > 200 then
+                                    activity |> List.skip (activity.Length - 200)
+                                else
+                                    activity
                             UpdatedAt = DateTimeOffset.Now }
                     | TaskPatchReady patch ->
                         { task with

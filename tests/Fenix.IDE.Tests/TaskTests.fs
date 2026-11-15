@@ -999,4 +999,62 @@ let tests =
 
                   Expect.equal builds 3 "The model received two correction attempts"
                   Expect.hasLength provider.Requests 3 "No endless retry")
-          } ]
+          }
+          testCase "task activity is classified without changing the runtime data"
+          <| fun () ->
+              let cases =
+                  [ "Leer: src/Main.fs", ActivityRead, "Leer"
+                    "Patch: src/Main.fs", ActivityEdit, "Patch"
+                    "Comando: fenix_design_apply", ActivityCommand, "Comando"
+                    "Comando OK: fenix_inspect_app", ActivityInspection, "Inspección OK"
+                    "Comando falló: fenix_design_apply: invalid", ActivityCommandFailed, "Comando falló"
+                    "Build", ActivityBuild, "Build"
+                    "Tests", ActivityTest, "Tests"
+                    "Formato", ActivityFormat, "Formato"
+                    "FCS diagnostics", ActivityDiagnostics, "Diagnóstico FCS"
+                    "Captura de UI", ActivityCapture, "Captura"
+                    "otra cosa", ActivityOther, "Actividad" ]
+
+              for value, kind, label in cases do
+                  let info = TaskTypes.activityInfo value
+                  Expect.equal info.Kind kind ("Kind for " + value)
+                  Expect.equal info.Label label ("Label for " + value)
+          testCase "task evidence separates semantic reports from captures"
+          <| fun () ->
+              Expect.equal (TaskTypes.evidenceKind "/tmp/inspect.json") SemanticReport "JSON report"
+              Expect.equal (TaskTypes.evidenceKind "/tmp/capture.PPM") UiCapture "PPM capture"
+              Expect.equal (TaskTypes.evidenceKind "/tmp/notes.txt") OtherEvidence "Other evidence"
+          testCase "credential status is derived from existing status text"
+          <| fun () ->
+              Expect.equal (CredentialState.ofStatus None) CredentialUnchecked "Unchecked"
+
+              Expect.equal
+                  (CredentialState.ofStatus (Some "Credencial presente en el keyring del sistema."))
+                  CredentialPresent
+                  "Present"
+
+              Expect.equal
+                  (CredentialState.ofStatus (Some "No hay credencial configurada."))
+                  CredentialMissing
+                  "Missing"
+
+              Expect.equal (CredentialState.ofStatus (Some "Comprobando credencial…")) CredentialWorking "Working"
+          testCase "task activity events are appended to the task timeline"
+          <| fun () ->
+              fixture (fun root ->
+                  let initial, _ = Ide.init ()
+
+                  let item =
+                      { task root WorktreeTask with
+                          Status = Running }
+
+                  let state =
+                      { initial with
+                          Tasks = [ item ]
+                          SelectedTaskId = Some item.Id }
+
+                  let next, _ =
+                      Ide.update (TaskEventReceived(item.Id, TaskActivity "Comando OK: fenix_inspect_app")) state
+
+                  let stored = next.Tasks |> List.find (fun candidate -> candidate.Id = item.Id)
+                  Expect.equal stored.Activity [ "Comando OK: fenix_inspect_app" ] "Activity is appended") ]
