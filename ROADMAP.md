@@ -88,6 +88,12 @@ supplies live slots. See [docs/design-first-studio.md](docs/design-first-studio.
 The next step is splitting the runtime into a lighter assembly and migrating
 additional samples.
 
+AI-native loop (2026-11-15, planned): close the agent loop so DeepSeek can
+inspect any Fenix app, edit designs through a typed schema and the command
+registry, verify build/tests/semantic tree, and be evaluated repeatably. Design:
+[docs/ai-native-loop.md](docs/ai-native-loop.md); tasks P5.T18-P5.T24 in
+[roadmap/plan/05-ai-layer.md](roadmap/plan/05-ai-layer.md); decision ADR-0020.
+
 | Milestone | Exit condition |
 |---|---|
 | M0 Green build | `dotnet build Fenix.slnx` succeeds; all 9 test suites run green; CI honest; baseline committed to a fresh git repository |

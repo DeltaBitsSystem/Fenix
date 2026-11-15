@@ -3,6 +3,7 @@
 > Estado: primera implementación operativa (2026-11-08).
 > Objetivo: reemplazar OpenChamber para desarrollar Fenix desde Fenix, con
 > DeepSeek trabajando sobre tareas reales y verificación automática.
+> Próxima iteración: [AI-native loop](ai-native-loop.md), tasks P5.T18-P5.T24.
 >
 > Implementado: tareas persistentes, worktree/copia aislada, herramientas
 > read/search/apply/build/test/format/diff, diff y aplicación a main, candidata

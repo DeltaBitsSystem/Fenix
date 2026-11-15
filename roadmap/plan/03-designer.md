@@ -51,6 +51,9 @@ action is available headlessly.
   (`DesignerDocument`/`DocumentHistory`); never mutate `DesignerNode` directly.
 - The designer must not invent geometry: reuse the exact layout pipeline the
   preview uses, or gestures will drift from what users see.
+- P5.T19 implements the typed catalog data module needed by the AI design
+  schema; the toolbox, inspector and export integration in P3.T10 remain paused
+  behind P10 and must consume that module when they resume.
 - Keep `DesignerMsg` types only if P3 uses them; delete dead types otherwise.
 
 ## Verification

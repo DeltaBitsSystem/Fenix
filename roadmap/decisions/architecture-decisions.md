@@ -483,3 +483,38 @@
   `Fenix.Designer` until the runtime is split into a lighter `Fenix.Design`
   assembly. Arbitrary code-first projects still require an explicit migration;
   reverse-engineering F# is not part of this decision.
+
+## ADR-0020 — Agents edit through typed commands and verify by semantic inspection
+
+- Status: proposed; implementation plan P5.T18-P5.T24 (2026-11-15).
+- Context: Fenix has deterministic verifiers (FCS, build, tests, design
+  transactions, semantic tree, golden frames) but the agent loop does not use
+  them as one closed system. Agent file tools can edit `.fenix.json` directly,
+  the tool list is written beside `Commands.Registry` instead of derived from it,
+  and `capture_ui` only understands Fenix Studio. A generated UI change can
+  therefore be reported as complete without the agent ever observing the app.
+- Decision:
+  1. A Fenix application exposes a standard headless inspection mode
+     (`--fenix-inspect <json>`) through `Fenix.Elmish.Render`; the report wraps
+     the existing `SemanticTree` with theme, size, measurement kind and optional
+     capture/golden status. The semantic tree, not a screenshot, is the primary
+     model-visible verification. Captures and goldens are human evidence and
+     deterministic regression checks.
+  2. The design action space is a typed catalog (`DesignCatalog`) and a JSON
+     schema command (`design.schema`). Agent writes to `.fenix.json` are only
+     allowed through `design.apply`; generic patch/create tools reject design
+     documents in agent mode.
+  3. Agent tools are generated from an explicit allowlist over
+     `Commands.Registry`; the registry remains the single operation source
+     described by ADR-0007. A new capability must not be implemented twice.
+  4. Goal Mode completion is evidence-aware: build, tests, design validation and
+     UI inspection are required when the corresponding change type applies.
+  5. Prompt, model or provider changes are evaluated with a repeatable task
+     suite before being treated as improvements.
+- Consequences: the loop becomes more constrained and easier to verify; agents
+  need a schema and inspection round-trip instead of arbitrary JSON edits;
+  screenshots remain review artifacts rather than a vision requirement;
+  `inspect_app` executes candidate code in the task worktree with the same user,
+  so worktree isolation and human apply remain mandatory. The first
+  implementation covers Fenix apps that render through `Fenix.Elmish.Render`;
+  other apps need their own inspection adapter.
