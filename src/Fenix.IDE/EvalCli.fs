@@ -14,6 +14,9 @@ type private EvalCheck =
       Path: string option
       Text: string option
       Name: string option
+      Node: string option
+      Key: string option
+      Value: string option
       Paths: string list }
 
 type private EvalTask =
@@ -81,6 +84,9 @@ module EvalCli =
                               Path = optionText "path" check
                               Text = optionText "text" check
                               Name = optionText "name" check
+                              Node = optionText "node" check
+                              Key = optionText "key" check
+                              Value = optionText "value" check
                               Paths =
                                 match check.TryGetProperty "paths" with
                                 | true, paths when paths.ValueKind = JsonValueKind.Array ->
@@ -189,6 +195,21 @@ module EvalCli =
                     DesignerSerializer.load (Path.Combine(context.Root, path))
                     |> Result.map (fun _ -> pass "design_valid" path)
                     |> Result.defaultWith (fun error -> fail "design_valid" error)
+            | "design_property" ->
+                match check.Path, check.Node, check.Key, check.Value with
+                | Some path, Some nodeId, Some key, Some expected ->
+                    DesignerSerializer.load (Path.Combine(context.Root, path))
+                    |> Result.bind (fun root ->
+                        match DesignerNode.findById nodeId root with
+                        | None -> Error("Nodo inexistente: " + nodeId)
+                        | Some node ->
+                            match Map.tryFind key node.Properties with
+                            | Some value when value = expected -> Ok()
+                            | Some value -> Error(sprintf "%s.%s = %s, esperado %s" nodeId key value expected)
+                            | None -> Error(sprintf "%s no tiene %s" nodeId key))
+                    |> Result.map (fun () -> pass "design_property" (nodeId + "." + key))
+                    |> Result.defaultWith (fun error -> fail "design_property" error)
+                | _ -> fail "design_property" "Falta path, node, key o value."
             | "file_contains" ->
                 match check.Path, check.Text with
                 | Some path, Some text ->
@@ -293,7 +314,14 @@ module EvalCli =
                                         context.ProjectFile
                                         ""
                                         TaskLimits.defaults
-                                        (fun _ -> ())
+                                        (fun event ->
+                                            match event with
+                                            | TaskActivity text -> Console.WriteLine("  · " + text)
+                                            | TaskValidationReady validation ->
+                                                Console.WriteLine(
+                                                    sprintf "  · %s: %s" validation.Kind validation.Summary
+                                                )
+                                            | _ -> ())
                                         CancellationToken.None
                                     |> fun work -> work.GetAwaiter().GetResult()
 

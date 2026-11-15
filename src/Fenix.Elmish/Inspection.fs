@@ -82,13 +82,99 @@ module Inspection =
         | Comfortable -> "Comfortable"
         | Compact -> "Compact"
 
+    type private Ppm =
+        { Width: int
+          Height: int
+          Pixels: byte[] }
+
+    let private readPpm (path: string) =
+        try
+            let bytes = File.ReadAllBytes path
+            let mutable offset = 0
+
+            let token () =
+                while offset < bytes.Length
+                      && (bytes.[offset] = byte ' '
+                          || bytes.[offset] = byte '\n'
+                          || bytes.[offset] = byte '\r'
+                          || bytes.[offset] = byte '\t') do
+                    offset <- offset + 1
+
+                let start = offset
+
+                while offset < bytes.Length
+                      && bytes.[offset] <> byte ' '
+                      && bytes.[offset] <> byte '\n'
+                      && bytes.[offset] <> byte '\r'
+                      && bytes.[offset] <> byte '\t' do
+                    offset <- offset + 1
+
+                Text.Encoding.ASCII.GetString(bytes, start, offset - start)
+
+            let magic = token ()
+
+            if magic <> "P6" then
+                None
+            else
+                let width = Int32.Parse(token ())
+                let height = Int32.Parse(token ())
+                let maximum = Int32.Parse(token ())
+
+                if maximum <> 255 || width <= 0 || height <= 0 then
+                    None
+                else
+                    offset <- offset + 1
+                    let needed = width * height * 3
+
+                    if bytes.Length - offset < needed then
+                        None
+                    else
+                        Some
+                            { Width = width
+                              Height = height
+                              Pixels = Array.sub bytes offset needed }
+        with _ ->
+            None
+
+    let private compareGolden (expectedPath: string) (actualPath: string) =
+        let status = JsonObject()
+
+        match readPpm expectedPath, readPpm actualPath with
+        | None, _ -> status.["status"] <- JsonValue.Create "missing-golden"
+        | _, None -> status.["status"] <- JsonValue.Create "missing-capture"
+        | Some expected, Some actual when expected.Width <> actual.Width || expected.Height <> actual.Height ->
+            status.["status"] <- JsonValue.Create "size-mismatch"
+            status.["changedRatio"] <- JsonValue.Create 1.0
+            status.["maxChannelDelta"] <- JsonValue.Create 255
+        | Some expected, Some actual ->
+            let mutable changed = 0
+            let mutable maximumDelta = 0
+            let pixels = expected.Width * expected.Height
+
+            for index in 0 .. pixels - 1 do
+                let offset = index * 3
+                let dr = abs (int expected.Pixels.[offset] - int actual.Pixels.[offset])
+                let dg = abs (int expected.Pixels.[offset + 1] - int actual.Pixels.[offset + 1])
+                let db = abs (int expected.Pixels.[offset + 2] - int actual.Pixels.[offset + 2])
+                let delta = max dr (max dg db)
+                maximumDelta <- max maximumDelta delta
+
+                if delta > 8 then
+                    changed <- changed + 1
+
+            status.["status"] <- JsonValue.Create "compared"
+            status.["changedRatio"] <- JsonValue.Create(float changed / float pixels)
+            status.["maxChannelDelta"] <- JsonValue.Create maximumDelta
+
+        Some status
+
     let private reportJson
         (theme: Theme)
         (size: Size)
         (measurement: string)
         (semantic: SemanticNode)
         (capture: string option)
-        (golden: string option)
+        (golden: JsonObject option)
         =
         let root = JsonObject()
         root.["formatVersion"] <- JsonValue.Create 1
@@ -126,7 +212,7 @@ module Inspection =
         | None -> ()
 
         match golden with
-        | Some path -> root.["golden"] <- JsonValue.Create path
+        | Some value -> root.["golden"] <- value
         | None -> ()
 
         root.ToJsonString(JsonSerializerOptions(WriteIndented = true))
@@ -198,6 +284,26 @@ module Inspection =
 
             let capture = capturePath |> Option.filter (fun path -> File.Exists path)
 
+            let golden =
+                match request.Golden with
+                | Some expected ->
+                    match capture with
+                    | Some actual ->
+                        let expected = Path.GetFullPath expected
+                        let actual = Path.GetFullPath actual
+
+                        if File.Exists expected && File.Exists actual then
+                            compareGolden expected actual
+                        else
+                            let status = JsonObject()
+                            status.["status"] <- JsonValue.Create "missing-file"
+                            Some status
+                    | None ->
+                        let status = JsonObject()
+                        status.["status"] <- JsonValue.Create "missing-capture"
+                        Some status
+                | None -> None
+
             let report =
                 { Output = Path.GetFullPath request.Output
                   Nodes = countNodes semantic
@@ -208,7 +314,7 @@ module Inspection =
             | null -> ()
             | directory -> Directory.CreateDirectory directory |> ignore
 
-            File.WriteAllText(report.Output, reportJson activeTheme size measurement semantic capture request.Golden)
+            File.WriteAllText(report.Output, reportJson activeTheme size measurement semantic capture golden)
 
             Ok report
         with error ->

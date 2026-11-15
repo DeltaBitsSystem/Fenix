@@ -636,7 +636,14 @@ module TaskRuntime =
                                         with
                                         | Some _ ->
                                             onEvent (TaskActivity("Comando: " + name))
-                                            host.ExecuteCommand name call.Arguments
+
+                                            match host.ExecuteCommand name call.Arguments with
+                                            | Ok value ->
+                                                onEvent (TaskActivity("Comando OK: " + name))
+                                                Ok value
+                                            | Error error ->
+                                                onEvent (TaskActivity("Comando falló: " + name + ": " + error))
+                                                Error error
                                         | None -> Error "Herramienta no permitida."
                                 with _ ->
                                     Error "Argumentos inválidos o error de acceso. No se modificó nada."

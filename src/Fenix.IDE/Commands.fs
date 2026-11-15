@@ -855,8 +855,14 @@ module Commands =
                 for property in input.EnumerateObject() do
                     result.[property.Name] <- JsonNode.Parse(property.Value.GetRawText())
 
+                let allowed =
+                    Registry.tryFind tool.CommandId
+                    |> Option.map (fun command ->
+                        command.Parameters |> List.map (fun parameter -> parameter.Name) |> Set.ofList)
+                    |> Option.defaultValue Set.empty
+
                 for KeyValue(name, value) in defaults do
-                    if not (result.ContainsKey name) then
+                    if allowed.Contains name && not (result.ContainsKey name) then
                         result.[name] <- JsonValue.Create value
 
                 let rec rewrite (index: int) =

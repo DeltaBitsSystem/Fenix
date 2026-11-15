@@ -369,6 +369,11 @@ module TaskPanel =
                     else
                         "Worktree: ")
                    + task.TaskRoot)
+              label theme (sprintf "Proveedor: DeepSeek · modelo: %s" task.Model)
+              label
+                  theme
+                  ("Credencial: "
+                   + (state.Assistant.KeyStatus |> Option.defaultValue "sin verificar"))
               label theme ("Objetivo: " + task.Objective)
               label theme ("Aceptación: " + task.Acceptance)
               yield! actions

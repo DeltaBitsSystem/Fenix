@@ -29,6 +29,9 @@ done
 step "Tests (Fenix.Engine.Core.Tests)"
 dotnet run --project engine/tests/Fenix.Engine.Core.Tests
 
+step "AI loop eval (fake provider)"
+dotnet run --project src/Fenix.IDE -- --ai-eval evals/ai-loop.json --fake --output /tmp/fenix-ai-eval.json
+
 if [[ "${FENIX_GPU_SMOKE:-0}" == "1" ]]; then
   step "Tests: WebGPU renderer and goldens (GPU required)"
   FENIX_GPU_REQUIRED=1 dotnet run --project tests/Fenix.Render.Tests

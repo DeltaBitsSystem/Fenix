@@ -267,9 +267,14 @@ module TaskRunner =
                 |> Option.map (fun path ->
                     let relative = Path.GetRelativePath(context.Root, path).Replace('\\', '/')
 
+                    let projectRelative =
+                        Path.GetRelativePath(projectDirectory, path).Replace('\\', '/')
+
                     "Documento de diseno: "
+                    + projectRelative
+                    + " (relativo al proyecto; en el workspace: "
                     + relative
-                    + "\nUsá fenix_design_schema para el espacio de acciones y fenix_design_apply para editar. "
+                    + ")\nUsá fenix_design_schema y fenix_design_apply con la ruta relativa al proyecto. "
                     + "No modifiques el JSON con patches.")
             with _ ->
                 None

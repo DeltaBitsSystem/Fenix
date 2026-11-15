@@ -7,6 +7,7 @@ open System.Threading
 open System.Threading.Tasks
 open Expecto
 open Fenix.Ai
+open Fenix.Designer
 open Fenix.IDE
 
 type private ScriptProvider(script: StreamEvent list list) =
@@ -97,7 +98,7 @@ let private validation kind success =
       Diagnostics = []
       DurationMs = 1L }
 
-let private runTask (root: string) mode provider script =
+let private runTaskWithInspection (requireInspection: bool) (root: string) mode provider script =
     let file = Path.Combine(root, "Main.fs")
     File.WriteAllText(file, "let value = 1\n")
     let mutable applied = 0
@@ -159,7 +160,7 @@ let private runTask (root: string) mode provider script =
           MaxRounds = 6
           MaxOutputTokens = 12_000
           MaxPatches = 5
-          RequireInspection = false }
+          RequireInspection = requireInspection }
 
     let events = ResizeArray<TaskEvent>()
 
@@ -168,6 +169,9 @@ let private runTask (root: string) mode provider script =
         |> fun work -> work.GetAwaiter().GetResult()
 
     result, List.ofSeq events, applied, proposed, List.ofSeq validations
+
+let private runTask (root: string) mode provider script =
+    runTaskWithInspection false root mode provider script
 
 let tests =
     testList
@@ -691,6 +695,60 @@ let tests =
                       Ide.update (TasksLoaded [ { original with Status = Running } ]) state
 
                   Expect.equal loaded.Tasks.Head.Status TaskStatus.Cancelled "Interrupted task is safe")
+          }
+          test "goal mode does not complete a design project without inspection evidence" {
+              fixture (fun root ->
+                  let design =
+                      DesignerSerializer.serialize DesignerState.initial.RootNode
+                      |> function
+                          | Ok value -> value
+                          | Result.Error message -> failtest message
+
+                  File.WriteAllText(Path.Combine(root, "MainForm.fenix.json"), design)
+
+                  let provider =
+                      ScriptProvider [ tool "list_files" "{}"; [ TextDelta "Listo"; MessageCompleted Stop ] ]
+
+                  let result, _, _, _, _ = runTaskWithInspection true root WorktreeTask provider []
+
+                  match result with
+                  | Error error -> failtest error
+                  | Ok run ->
+                      Expect.isFalse run.Completed "A design task without inspection is not complete"
+                      Expect.isSome run.StopReason "The missing evidence is explained"
+                      Expect.equal run.Evidence [] "No inspection evidence was collected")
+          }
+          test "generic file tools cannot patch design documents" {
+              fixture (fun root ->
+                  let design =
+                      DesignerSerializer.serialize DesignerState.initial.RootNode
+                      |> function
+                          | Ok value -> value
+                          | Result.Error message -> failtest message
+
+                  File.WriteAllText(Path.Combine(root, "MainForm.fenix.json"), design)
+
+                  let provider =
+                      ScriptProvider
+                          [ tool "read_file" """{"path":"MainForm.fenix.json"}"""
+                            tool
+                                "apply_patch"
+                                """{"path":"MainForm.fenix.json","old_text":"\"MainForm\"","new_text":"\"Shell\"","reason":"test"}"""
+                            [ TextDelta "ok"; MessageCompleted Stop ] ]
+
+                  let result, _, applied, _, _ = runTask root WorktreeTask provider []
+                  Expect.equal applied 0 "Design documents are not written by generic patches"
+
+                  match result with
+                  | Error error -> failtest error
+                  | Ok _ ->
+                      let design =
+                          DesignerSerializer.load (Path.Combine(root, "MainForm.fenix.json"))
+                          |> function
+                              | Ok value -> value
+                              | Result.Error message -> failtest message
+
+                      Expect.equal design.Name "MainForm" "The design document is unchanged")
           }
           test "tool loops stop at the round budget but keep resumable state" {
               fixture (fun root ->

@@ -34,9 +34,11 @@
           "path": "samples/Sample.Counter/MainForm.fenix.json"
         },
         {
-          "kind": "file_contains",
+          "kind": "design_property",
           "path": "samples/Sample.Counter/MainForm.fenix.json",
-          "text": "$accent"
+          "node": "title",
+          "key": "Color",
+          "value": "$accent"
         },
         {
           "kind": "inspect_contains",
@@ -112,9 +114,11 @@
           "path": "src/Fenix.IDE/Studio.fenix.json"
         },
         {
-          "kind": "file_contains",
+          "kind": "design_property",
           "path": "src/Fenix.IDE/Studio.fenix.json",
-          "text": "studio.preview"
+          "node": "studio.preview",
+          "key": "Slot",
+          "value": "preview"
         },
         {
           "kind": "inspect_contains",
@@ -149,9 +153,11 @@
           "path": "src/Fenix.IDE/Studio.fenix.json"
         },
         {
-          "kind": "file_contains",
+          "kind": "design_property",
           "path": "src/Fenix.IDE/Studio.fenix.json",
-          "text": "\"Width\": \"64\""
+          "node": "studio.rail",
+          "key": "Width",
+          "value": "64"
         },
         {
           "kind": "inspect_contains",

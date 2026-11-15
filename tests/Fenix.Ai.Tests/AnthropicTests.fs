@@ -1,5 +1,7 @@
 module Fenix.Ai.Tests.AnthropicTests
 
+#nowarn "760"
+
 open System
 open System.Text.Json
 open System.Threading
