@@ -10,56 +10,11 @@ open Fenix.Layout
 open Fenix.Dsl
 
 module Render =
-    let rec injectTheme (theme: Theme) (element: Element) : Element =
-        let elem =
-            match element.Theme with
-            | Some _ -> element
-            | None -> { element with Theme = Some theme }
+    let injectTheme = ElementTree.injectTheme
+    let markFocus = ElementTree.markFocus
+    let markInteraction = ElementTree.markInteraction
 
-        { elem with
-            Children = elem.Children |> List.map (injectTheme theme) }
-
-    let rec markFocus (focusedKey: string option) (element: Element) : Element =
-        let focused =
-            match element.Key, focusedKey with
-            | Some key, Some target -> key = target
-            | _ -> false
-
-        { element with
-            Extra =
-                if focused then
-                    element.Extra.Add(ElementKeys.IsFocused, box true)
-                else
-                    element.Extra.Remove ElementKeys.IsFocused
-            Children = element.Children |> List.map (markFocus focusedKey) }
-
-    let rec markInteraction
-        (hoveredPaths: Set<int list>)
-        (pressedPaths: Set<int list>)
-        (path: int list)
-        (element: Element)
-        : Element =
-        let hovered = hoveredPaths.Contains path
-        let pressed = pressedPaths.Contains path
-
-        { element with
-            Extra =
-                element.Extra
-                |> fun value ->
-                    if hovered then
-                        value.Add(ElementKeys.IsHovered, box true)
-                    else
-                        value.Remove ElementKeys.IsHovered
-                |> fun value ->
-                    if pressed then
-                        value.Add(ElementKeys.IsPressed, box true)
-                    else
-                        value.Remove ElementKeys.IsPressed
-            Children =
-                element.Children
-                |> List.mapi (fun index child -> markInteraction hoveredPaths pressedPaths (path @ [ index ]) child) }
-
-    let runWithTheme
+    let private runInteractive
         (window: IWindow)
         (presenter: IPresenter)
         (clearColor: Color)
@@ -673,6 +628,26 @@ module Render =
 
         window.RequestFrame()
         window.Scheduler.Run()
+
+    let runWithTheme
+        (window: IWindow)
+        (presenter: IPresenter)
+        (clearColor: Color)
+        (theme: 'model -> Theme)
+        (mapInputToMsg: InputEvent -> 'msg option)
+        (view: 'model -> ('msg -> unit) -> Element)
+        (program: Program<'model, 'msg, Element>)
+        =
+        match Inspection.tryRequest () with
+        | Some request ->
+            match Inspection.write window presenter request theme view program with
+            | Ok(report: InspectionReport) ->
+                Logger.info
+                    LogArea.Render
+                    (obj ())
+                    (sprintf "Inspection written: %s (%d nodes)" report.Output report.Nodes)
+            | Error message -> Logger.error LogArea.Render (obj ()) ("Inspection failed: " + message)
+        | None -> runInteractive window presenter clearColor theme mapInputToMsg view program
 
     let run
         (window: IWindow)

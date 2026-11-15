@@ -176,7 +176,7 @@ module TaskCli =
                 Console.WriteLine("Tarea descartada; la rama se conserva.")
                 0
 
-    let run (workspace: string) (objective: string) =
+    let runWithModel (workspace: string) (objective: string) (model: string) =
         let workspace = Path.GetFullPath workspace
 
         match TaskWorkspace.create WorktreeTask workspace "CLI task" CancellationToken.None with
@@ -189,7 +189,7 @@ module TaskCli =
                   Title = "Tarea CLI"
                   Objective = objective
                   Acceptance = "Compila y no modifica main hasta revisión"
-                  Model = "deepseek-flash"
+                  Model = model
                   Mode = WorktreeTask
                   Status = TaskStatus.Running
                   Workspace = workspace
@@ -218,51 +218,49 @@ module TaskCli =
                   DurationMs = 0L
                   Error = None }
 
-            match StudioAi.readKey () with
+            match AiRuntime.resolve (Some task.Model) with
             | Error error ->
                 Console.Error.WriteLine error
                 TaskWorkspace.cleanup context |> ignore
                 1
-            | Ok key ->
-                use provider =
-                    new OpenAiCompatibleProvider(
-                        { OpenAiCompatibleConfig.defaults with
-                            BaseUrl = "https://api.deepseek.com"
-                            ApiKey = Some key
-                            ThinkingEnabled = Some false
-                            MaxAttempts = 2 }
-                    )
+            | Ok resolved ->
+                try
+                    let result =
+                        TaskRunner.run
+                            task
+                            resolved.Provider
+                            context.ProjectFile
+                            ""
+                            TaskLimits.defaults
+                            printEvent
+                            CancellationToken.None
+                        |> fun work -> work.GetAwaiter().GetResult()
 
-                let result =
-                    TaskRunner.run
-                        task
-                        provider
-                        context.ProjectFile
-                        ""
-                        TaskLimits.defaults
-                        printEvent
-                        CancellationToken.None
-                    |> fun work -> work.GetAwaiter().GetResult()
+                    match result with
+                    | Error error ->
+                        Console.Error.WriteLine("\n" + error)
+                        1
+                    | Ok run ->
+                        Console.WriteLine()
+                        Console.WriteLine(sprintf "Worktree: %s" context.Root)
+                        Console.WriteLine(sprintf "Rama: %s" context.Branch)
+                        Console.WriteLine(sprintf "Patches: %d" run.Patches.Length)
+                        Console.WriteLine(sprintf "Validaciones: %d" run.Validations.Length)
+                        Console.WriteLine(sprintf "Evidencia: %d" run.Evidence.Length)
 
-                match result with
-                | Error error ->
-                    Console.Error.WriteLine("\n" + error)
-                    1
-                | Ok run ->
-                    Console.WriteLine()
-                    Console.WriteLine(sprintf "Worktree: %s" context.Root)
-                    Console.WriteLine(sprintf "Rama: %s" context.Branch)
-                    Console.WriteLine(sprintf "Patches: %d" run.Patches.Length)
-                    Console.WriteLine(sprintf "Validaciones: %d" run.Validations.Length)
+                        if not run.Completed then
+                            Console.WriteLine(
+                                "Presupuesto parcial: "
+                                + (run.StopReason |> Option.defaultValue "límite alcanzado")
+                                + " (la tarea se puede continuar)."
+                            )
 
-                    if not run.Completed then
-                        Console.WriteLine(
-                            "Presupuesto parcial: "
-                            + (run.StopReason |> Option.defaultValue "límite alcanzado")
-                            + " (la tarea se puede continuar)."
-                        )
+                        let build = TaskValidationRunner.build context CancellationToken.None
+                        Console.WriteLine(sprintf "Build final: %s" build.Summary)
 
-                    let build = TaskValidationRunner.build context CancellationToken.None
-                    Console.WriteLine(sprintf "Build final: %s" build.Summary)
+                        if build.Success then 0 else 1
+                finally
+                    resolved.Dispose()
 
-                    if build.Success then 0 else 1
+    let run (workspace: string) (objective: string) =
+        runWithModel workspace objective "deepseek-chat"

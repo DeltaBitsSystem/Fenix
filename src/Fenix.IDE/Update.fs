@@ -465,47 +465,41 @@ module Ide =
 
                                           IdeRuntime.post (fun () -> dispatch (TaskPrepared prepared))
 
-                                          match StudioAi.readKey () with
+                                          match AiRuntime.resolve (Some prepared.Model) with
                                           | Result.Error error ->
                                               IdeRuntime.post (fun () ->
                                                   dispatch (TaskFinished(id, Result.Error error)))
-                                          | Ok key ->
-                                              use provider =
-                                                  new Fenix.Ai.OpenAiCompatibleProvider(
-                                                      { Fenix.Ai.OpenAiCompatibleConfig.defaults with
-                                                          BaseUrl = "https://api.deepseek.com"
-                                                          ApiKey = Some key
-                                                          ThinkingEnabled = Some false
-                                                          MaxAttempts = 2 }
-                                                  )
+                                          | Ok resolved ->
+                                              try
+                                                  let testPath =
+                                                      TaskWorkspace.testProjectPath context testProject
+                                                      |> Result.defaultValue context.ProjectFile
 
-                                              let testPath =
-                                                  TaskWorkspace.testProjectPath context testProject
-                                                  |> Result.defaultValue context.ProjectFile
+                                                  let contextText =
+                                                      TaskContext.build
+                                                          prepared
+                                                          contextOptions.IncludeValidations
+                                                          contextOptions.IncludeDiff
+                                                          contextOptions.IncludeActiveFile
+                                                          activeFile
+                                                          recentOutput
 
-                                              let contextText =
-                                                  TaskContext.build
-                                                      prepared
-                                                      contextOptions.IncludeValidations
-                                                      contextOptions.IncludeDiff
-                                                      contextOptions.IncludeActiveFile
-                                                      activeFile
-                                                      recentOutput
+                                                  let result =
+                                                      TaskRunner.run
+                                                          prepared
+                                                          resolved.Provider
+                                                          testPath
+                                                          contextText
+                                                          limits
+                                                          (fun event ->
+                                                              IdeRuntime.post (fun () ->
+                                                                  dispatch (TaskEventReceived(id, event))))
+                                                          cancellation.Token
+                                                      |> fun work -> work.GetAwaiter().GetResult()
 
-                                              let result =
-                                                  TaskRunner.run
-                                                      prepared
-                                                      provider
-                                                      testPath
-                                                      contextText
-                                                      limits
-                                                      (fun event ->
-                                                          IdeRuntime.post (fun () ->
-                                                              dispatch (TaskEventReceived(id, event))))
-                                                      cancellation.Token
-                                                  |> fun work -> work.GetAwaiter().GetResult()
-
-                                              IdeRuntime.post (fun () -> dispatch (TaskFinished(id, result)))
+                                                  IdeRuntime.post (fun () -> dispatch (TaskFinished(id, result)))
+                                              finally
+                                                  resolved.Dispose()
                                   with error ->
                                       IdeRuntime.post (fun () ->
                                           dispatch (TaskFinished(id, Result.Error error.Message)))
@@ -623,6 +617,7 @@ module Ide =
                             Messages = run.Messages
                             Patches = run.Patches
                             Validations = run.Validations
+                            Evidence = (task.Evidence @ run.Evidence) |> List.distinct
                             Rounds = task.Rounds + run.Rounds
                             InputTokens = task.InputTokens
                             OutputTokens = task.OutputTokens
@@ -1398,29 +1393,21 @@ module Ide =
 
                           let result =
                               try
-                                  match StudioAi.readKey () with
+                                  match AiRuntime.resolve (Some model) with
                                   | Result.Error error -> Result.Error error
-                                  | Ok key ->
-                                      secret <- key
-
-                                      use provider =
-                                          new Fenix.Ai.OpenAiCompatibleProvider(
-                                              { Fenix.Ai.OpenAiCompatibleConfig.defaults with
-                                                  BaseUrl = "https://api.deepseek.com"
-                                                  ApiKey = Some key
-                                                  ThinkingEnabled = Some false
-                                                  MaxAttempts = 2 }
-                                          )
-
-                                      StudioAi.run
-                                          provider
-                                          root
-                                          model
-                                          state.Assistant.History
-                                          requestPrompt
-                                          send
-                                          cancellation.Token
-                                      |> fun work -> work.GetAwaiter().GetResult()
+                                  | Ok resolved ->
+                                      try
+                                          StudioAi.run
+                                              resolved.Provider
+                                              root
+                                              resolved.Model
+                                              state.Assistant.History
+                                              requestPrompt
+                                              send
+                                              cancellation.Token
+                                          |> fun work -> work.GetAwaiter().GetResult()
+                                      finally
+                                          resolved.Dispose()
                               with
                               | :? System.OperationCanceledException ->
                                   Result.Error "Tarea cancelada o límite de 30 minutos alcanzado."

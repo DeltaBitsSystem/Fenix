@@ -5,6 +5,7 @@ open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
 open System.Threading
+open Fenix.Ai
 open Fenix.Controls.Editor
 open Fenix.Designer
 
@@ -404,6 +405,18 @@ module Commands =
                           "path", jsonString (Path.GetFullPath path)
                           "nodes", jsonInt (countNodes root) ]))
 
+    let private designSchema =
+        command
+            "design.schema"
+            "Devuelve el catalogo tipado de controles, propiedades y operaciones de diseno."
+            [ parameter "control" TextParameter false "Filtra por nombre de ControlKind (por ejemplo Button)." ]
+            (fun _ -> Ok())
+            (fun input ->
+                let control =
+                    tryProperty "control" input |> Option.map (fun value -> value.GetString())
+
+                DesignCatalog.schemaJson control |> parseJson)
+
     let private designInspect =
         command
             "design.inspect"
@@ -456,6 +469,28 @@ module Commands =
 
                 DesignCli.exportView path output
                 |> Result.map (fun fullPath -> jsonObject [ "path", jsonString fullPath ]))
+
+    let private inspectApp =
+        command
+            "inspect.app"
+            "Ejecuta una app Fenix en modo inspeccion y devuelve su arbol semantico, medida y captura opcional."
+            [ parameter "project" TextParameter true "Archivo .fsproj de la app candidata."
+              parameter "output" TextParameter false "Ruta del reporte JSON (por defecto temporal)."
+              parameter "size" TextParameter false "Tamano de layout WxH para el fallback headless."
+              parameter "capture" TextParameter false "Ruta PPM opcional de captura." ]
+            (fun input ->
+                if String.IsNullOrWhiteSpace(input.GetProperty("project").GetString()) then
+                    Error "El parametro 'project' no puede estar vacio."
+                else
+                    Ok())
+            (fun input ->
+                let project = input.GetProperty("project").GetString()
+
+                let optional name =
+                    tryProperty name input |> Option.map (fun value -> value.GetString())
+
+                AppInspection.run project (optional "output") (optional "size") (optional "capture")
+                |> Result.bind (fun report -> report.ToJsonString() |> parseJson))
 
     let private search =
         command
@@ -684,9 +719,11 @@ module Commands =
           projectSave
           exportCommand
           designValidate
+          designSchema
           designInspect
           designApply
           designExport
+          inspectApp
           search
           buildCommand
           runCommand
@@ -728,6 +765,136 @@ module Commands =
 
         let execute id json =
             executeDetailed id json |> Result.mapError (fun error -> error.Message)
+
+    module Agent =
+        type AgentTool =
+            { Name: string
+              CommandId: string
+              Description: string
+              ParametersSchema: string
+              ResolvePaths: string list
+              RequiresProject: bool }
+
+        let private toolName (commandId: string) =
+            "fenix_" + commandId.Replace('.', '_').Replace('-', '_')
+
+        let private schemaFor (command: Command) (omitRequired: string list) =
+            let root = JsonObject()
+            root.["type"] <- JsonValue.Create "object"
+
+            let properties = JsonObject()
+
+            for parameter in command.Parameters do
+                let property = JsonObject()
+
+                match parameter.Type with
+                | TextParameter -> property.["type"] <- JsonValue.Create "string"
+                | BooleanParameter -> property.["type"] <- JsonValue.Create "boolean"
+                | JsonParameter -> ()
+
+                property.["description"] <- JsonValue.Create parameter.Description
+                properties.[parameter.Name] <- property
+
+            root.["properties"] <- properties
+
+            let required = JsonArray()
+
+            command.Parameters
+            |> List.filter (fun parameter -> parameter.Required && not (List.contains parameter.Name omitRequired))
+            |> List.iter (fun parameter -> required.Add(JsonValue.Create parameter.Name) |> ignore)
+
+            root.["required"] <- required
+            root.["additionalProperties"] <- JsonValue.Create false
+            root.ToJsonString()
+
+        let private tool commandId resolvePaths omitRequired requiresProject =
+            let command =
+                Registry.tryFind commandId
+                |> Option.defaultWith (fun () -> failwithf "Comando de agente inexistente: %s" commandId)
+
+            { Name = toolName commandId
+              CommandId = commandId
+              Description = command.Summary
+              ParametersSchema = schemaFor command omitRequired
+              ResolvePaths = resolvePaths
+              RequiresProject = requiresProject }
+
+        let definitions =
+            [ tool "design.schema" [] [] false
+              tool "design.inspect" [ "document" ] [] false
+              tool "design.validate" [ "document" ] [] false
+              tool "design.apply" [ "document" ] [] false
+              tool "export" [ "document" ] [] false
+              tool "search" [ "document" ] [] false
+              tool "project.open" [ "path" ] [] false
+              { tool "inspect.app" [ "output"; "capture" ] [ "project" ] true with
+                  Description =
+                      "Ejecuta la app candidata en modo inspeccion y devuelve su arbol semantico con roles, nombres, estados y bounds. Usalo antes y despues de cambios de UI." } ]
+
+        let tryFind name =
+            definitions |> List.tryFind (fun tool -> tool.Name = name)
+
+        let private resolvePath (root: string) (value: string) =
+            if String.IsNullOrWhiteSpace value then
+                Error "La ruta no puede estar vacia."
+            else
+                let relative =
+                    if Path.IsPathRooted value then
+                        Path.GetRelativePath(Path.GetFullPath root, Path.GetFullPath value)
+                    else
+                        value
+
+                ProjectSystem.resolvePath root relative
+
+        let private prepare (root: string) (defaults: Map<string, string>) (tool: AgentTool) (input: JsonElement) =
+            if input.ValueKind <> JsonValueKind.Object then
+                Error "Los argumentos deben ser un objeto JSON."
+            else
+                let result = JsonObject()
+
+                for property in input.EnumerateObject() do
+                    result.[property.Name] <- JsonNode.Parse(property.Value.GetRawText())
+
+                for KeyValue(name, value) in defaults do
+                    if not (result.ContainsKey name) then
+                        result.[name] <- JsonValue.Create value
+
+                let rec rewrite (index: int) =
+                    if index >= tool.ResolvePaths.Length then
+                        Ok()
+                    else
+                        let name = tool.ResolvePaths.[index]
+
+                        match result.[name] with
+                        | null -> rewrite (index + 1)
+                        | node when node.GetValueKind() = JsonValueKind.String ->
+                            resolvePath root (node.GetValue<string>())
+                            |> Result.bind (fun fullPath ->
+                                result.[name] <- JsonValue.Create fullPath
+                                rewrite (index + 1))
+                        | _ -> Error(sprintf "%s debe ser texto." name)
+
+                rewrite 0
+                |> Result.bind (fun () ->
+                    if tool.RequiresProject && not (result.ContainsKey "project") then
+                        Error "La inspeccion requiere un proyecto candidato."
+                    else
+                        parseJson (result.ToJsonString()))
+
+        let execute
+            (root: string)
+            (defaults: Map<string, string>)
+            (name: string)
+            (argumentsJson: string)
+            : Result<string, string> =
+            match tryFind name with
+            | None -> Error(sprintf "Herramienta de agente desconocida: %s." name)
+            | Some tool ->
+                parseJson argumentsJson
+                |> Result.bind (prepare root defaults tool)
+                |> Result.bind (fun input ->
+                    Registry.execute tool.CommandId (input.GetRawText())
+                    |> Result.map (fun data -> data.GetRawText()))
 
     module CommandCli =
         let usage =

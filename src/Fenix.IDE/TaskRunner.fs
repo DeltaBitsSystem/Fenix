@@ -62,6 +62,7 @@ module TaskRunner =
         (cancellation: CancellationToken)
         : Task<Result<TaskRunResult, string>> =
         let context = contextOf task
+        let projectDirectory = Path.GetDirectoryName context.ProjectFile
         let semantic = new FSharpSemantic(context.ProjectFile, context.Root)
 
         let applyWithInvalidation (apply: unit -> Result<unit, string>) =
@@ -243,7 +244,42 @@ module TaskRunner =
                                     TaskWorkspace.writeFile context edit.Path (Some edit.Content) edit.Original
                                     |> ignore
 
-                                Error("El renombrado se revirtió: " + error.Message))) }
+                                Error("El renombrado se revirtió: " + error.Message)))
+              CommandDefinitions =
+                (fun () ->
+                    Commands.Agent.definitions
+                    |> List.map (fun tool ->
+                        { Name = tool.Name
+                          Description = tool.Description
+                          ParametersSchema = tool.ParametersSchema }))
+              ExecuteCommand =
+                (fun name arguments ->
+                    Commands.Agent.execute
+                        projectDirectory
+                        (Map.ofList [ "project", (TaskWorkspace.candidateProject context: string) ])
+                        name
+                        arguments) }
+
+        let designContext =
+            try
+                Directory.EnumerateFiles(projectDirectory, "*.fenix.json", SearchOption.TopDirectoryOnly)
+                |> Seq.tryHead
+                |> Option.map (fun path ->
+                    let relative = Path.GetRelativePath(context.Root, path).Replace('\\', '/')
+
+                    "Documento de diseno: "
+                    + relative
+                    + "\nUsá fenix_design_schema para el espacio de acciones y fenix_design_apply para editar. "
+                    + "No modifiques el JSON con patches.")
+            with _ ->
+                None
+
+        let contextText =
+            match designContext with
+            | Some value -> contextText + "\n" + value
+            | None -> contextText
+
+        let requireInspection = designContext.IsSome
 
         let request =
             { Model = task.Model
@@ -253,7 +289,8 @@ module TaskRunner =
               GoalMode = true
               MaxRounds = limits.MaxRounds
               MaxOutputTokens = limits.MaxOutputTokens
-              MaxPatches = limits.MaxPatches }
+              MaxPatches = limits.MaxPatches
+              RequireInspection = requireInspection }
 
         TaskRuntime.run provider request.Model host request onEvent cancellation
 

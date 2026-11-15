@@ -8,6 +8,8 @@
     <Compile Include="DebugOverlay.fs" />
     <Compile Include="KeyboardNavigation.fs" />
     <Compile Include="KeyboardAudit.fs" />
+    <Compile Include="ElementTree.fs" />
+    <Compile Include="Inspection.fs" />
     <Compile Include="Focus.fs" />
     <Compile Include="Render.fs" />
   </ItemGroup>

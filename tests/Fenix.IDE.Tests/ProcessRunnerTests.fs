@@ -34,7 +34,8 @@ let private sdkAvailable =
                 { FileName = "dotnet"
                   Arguments = [ "--version" ]
                   WorkingDirectory = Directory.GetCurrentDirectory()
-                  MaxRetainedLines = 10 }
+                  MaxRetainedLines = 10
+                  Environment = Map.empty }
 
             let result = ProcessRunner.run ignore CancellationToken.None request
             result.Error.IsNone && result.ExitCode = 0
@@ -100,7 +101,8 @@ let tests =
                   { FileName = "fenix-missing-dotnet-host"
                     Arguments = []
                     WorkingDirectory = Directory.GetCurrentDirectory()
-                    MaxRetainedLines = 10 }
+                    MaxRetainedLines = 10
+                    Environment = Map.empty }
 
               let result = ProcessRunner.run ignore CancellationToken.None request
 

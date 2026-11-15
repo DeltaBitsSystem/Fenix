@@ -146,7 +146,9 @@ let private runTask (root: string) mode provider script =
           SemanticDiagnostics = fun _ -> Ok []
           SymbolInfo = fun _ _ _ _ -> Error "sin FCS"
           References = fun _ _ _ _ -> Error "sin FCS"
-          Rename = fun _ _ _ _ _ -> Error "sin FCS" }
+          Rename = fun _ _ _ _ _ -> Error "sin FCS"
+          CommandDefinitions = fun () -> []
+          ExecuteCommand = fun _ _ -> Error "sin comandos" }
 
     let request =
         { Model = "fake"
@@ -156,7 +158,8 @@ let private runTask (root: string) mode provider script =
           GoalMode = false
           MaxRounds = 6
           MaxOutputTokens = 12_000
-          MaxPatches = 5 }
+          MaxPatches = 5
+          RequireInspection = false }
 
     let events = ResizeArray<TaskEvent>()
 
@@ -741,7 +744,9 @@ let tests =
                         SemanticDiagnostics = fun _ -> Ok []
                         SymbolInfo = fun _ _ _ _ -> Error "sin FCS"
                         References = fun _ _ _ _ -> Error "sin FCS"
-                        Rename = fun _ _ _ _ _ -> Error "sin FCS" }
+                        Rename = fun _ _ _ _ _ -> Error "sin FCS"
+                        CommandDefinitions = fun () -> []
+                        ExecuteCommand = fun _ _ -> Error "sin comandos" }
 
                   let provider =
                       ScriptProvider
@@ -760,7 +765,8 @@ let tests =
                         GoalMode = false
                         MaxRounds = 8
                         MaxOutputTokens = 20_000
-                        MaxPatches = 5 }
+                        MaxPatches = 5
+                        RequireInspection = false }
 
                   let events = ResizeArray<TaskEvent>()
 
@@ -820,7 +826,9 @@ let tests =
                         SemanticDiagnostics = fun _ -> Ok []
                         SymbolInfo = fun _ _ _ _ -> Error "sin FCS"
                         References = fun _ _ _ _ -> Error "sin FCS"
-                        Rename = fun _ _ _ _ _ -> Error "sin FCS" }
+                        Rename = fun _ _ _ _ _ -> Error "sin FCS"
+                        CommandDefinitions = fun () -> []
+                        ExecuteCommand = fun _ _ -> Error "sin comandos" }
 
                   let firstProvider = ScriptProvider [ tool "list_files" "{}" ]
 
@@ -832,7 +840,8 @@ let tests =
                         GoalMode = true
                         MaxRounds = 1
                         MaxOutputTokens = 12_000
-                        MaxPatches = 5 }
+                        MaxPatches = 5
+                        RequireInspection = false }
 
                   let firstResult =
                       TaskRuntime.run firstProvider "fake" host firstRequest ignore CancellationToken.None
@@ -902,7 +911,9 @@ let tests =
                         SemanticDiagnostics = fun _ -> Ok []
                         SymbolInfo = fun _ _ _ _ -> Error "sin FCS"
                         References = fun _ _ _ _ -> Error "sin FCS"
-                        Rename = fun _ _ _ _ _ -> Error "sin FCS" }
+                        Rename = fun _ _ _ _ _ -> Error "sin FCS"
+                        CommandDefinitions = fun () -> []
+                        ExecuteCommand = fun _ _ -> Error "sin comandos" }
 
                   let request =
                       { Model = "fake"
@@ -914,7 +925,8 @@ let tests =
                         GoalMode = true
                         MaxRounds = 5
                         MaxOutputTokens = 12_000
-                        MaxPatches = 5 }
+                        MaxPatches = 5
+                        RequireInspection = false }
 
                   let result =
                       TaskRuntime.run provider "fake" host request ignore CancellationToken.None

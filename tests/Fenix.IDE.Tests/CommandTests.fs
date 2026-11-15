@@ -65,7 +65,8 @@ let private sdkAvailable =
                 { FileName = "dotnet"
                   Arguments = [ "--version" ]
                   WorkingDirectory = Directory.GetCurrentDirectory()
-                  MaxRetainedLines = 10 }
+                  MaxRetainedLines = 10
+                  Environment = Map.empty }
 
             let result = ProcessRunner.run ignore CancellationToken.None request
             result.Error.IsNone && result.ExitCode = 0
@@ -80,9 +81,11 @@ let private expectedIds =
       "project.save"
       "export"
       "design.validate"
+      "design.schema"
       "design.inspect"
       "design.apply"
       "design.export"
+      "inspect.app"
       "search"
       "build"
       "run"
@@ -276,6 +279,98 @@ let tests =
                   updated.ActiveDocumentId
                   (Some "MainFormView.Generated.fs")
                   "The exported view becomes active"
+          testCase "design.schema exposes the typed action space"
+          <| fun () ->
+              let data = execute "design.schema" "{}"
+              Expect.equal (data.GetProperty("formatVersion").GetInt32()) 1 "Schema version is stable"
+
+              let controls =
+                  data.GetProperty("controls").EnumerateArray()
+                  |> Seq.map (fun item -> item.GetProperty("kind").GetString())
+                  |> Set.ofSeq
+
+              Expect.isTrue (controls.Contains "Button") "Button is exposed"
+              Expect.isTrue (controls.Contains "Custom(slot)") "Slots are exposed"
+
+              let filtered = execute "design.schema" (payload [ "control", stringNode "Button" ])
+
+              Expect.hasLength
+                  (filtered.GetProperty("controls").EnumerateArray() |> Seq.toList)
+                  1
+                  "The control filter is exact"
+
+          testCase "inspect.app returns the semantic tree of a candidate"
+          <| fun () ->
+              if not sdkAvailable.Value then
+                  Expecto.Tests.skiptest "The dotnet SDK is not available in this environment."
+
+              let project =
+                  Path.GetFullPath(
+                      Path.Combine(__SOURCE_DIRECTORY__, "../../samples/Sample.Counter/Sample.Counter.fsproj")
+                  )
+
+              let data = execute "inspect.app" (payload [ "project", stringNode project ])
+              Expect.equal (data.GetProperty("formatVersion").GetInt32()) 1 "The report is versioned"
+
+              let rec containsName name (node: JsonElement) =
+                  match node.TryGetProperty "name" with
+                  | true, value when value.ValueKind = JsonValueKind.String && value.GetString() = name -> true
+                  | _ ->
+                      match node.TryGetProperty "children" with
+                      | true, children when children.ValueKind = JsonValueKind.Array ->
+                          children.EnumerateArray() |> Seq.exists (containsName name)
+                      | _ -> false
+
+              Expect.isTrue
+                  (containsName "Fenix Counter" (data.GetProperty "semantic"))
+                  "The candidate UI is visible through the semantic tree"
+          testCase "agent tools are generated from the registry and resolve paths inside the task root"
+          <| fun () ->
+              let names = Commands.Agent.definitions |> List.map (fun tool -> tool.Name)
+              Expect.equal (List.distinct names |> List.length) names.Length "Agent tool names are unique"
+              Expect.contains names "fenix_design_apply" "Design apply is exposed"
+              Expect.contains names "fenix_inspect_app" "Inspection is exposed"
+
+              for tool in Commands.Agent.definitions do
+                  Expect.isTrue (Commands.Registry.tryFind tool.CommandId |> Option.isSome) "The command exists"
+                  use _schema = JsonDocument.Parse(tool.ParametersSchema)
+
+                  Expect.equal
+                      (_schema.RootElement.GetProperty("type").GetString())
+                      "object"
+                      "Every tool schema is an object"
+
+              let root = temporaryRoot "fenix-agent-design-"
+
+              try
+                  let path = Path.Combine(root, "MainForm.fenix.json")
+                  File.WriteAllText(path, initialDesignJson ())
+
+                  let arguments =
+                      """{"document":"MainForm.fenix.json","operations":[{"op":"set","id":"btn_1","key":"Text","value":"Guardar"}]}"""
+
+                  let result =
+                      Commands.Agent.execute root Map.empty "fenix_design_apply" arguments
+                      |> function
+                          | Ok value -> JsonDocument.Parse value
+                          | Result.Error message -> failtest message
+
+                  let saved =
+                      DesignerSerializer.load path
+                      |> function
+                          | Ok value -> value
+                          | Result.Error message -> failtest message
+
+                  let button = DesignerNode.findById "btn_1" saved |> Option.get
+                  Expect.equal button.Properties.["Text"] "Guardar" "The agent used the validated design transaction"
+
+                  let escaped = """{"document":"../outside.fenix.json","operations":[]}"""
+
+                  Expect.isError
+                      (Commands.Agent.execute root Map.empty "fenix_design_apply" escaped)
+                      "Paths cannot leave the task root"
+              finally
+                  Directory.Delete(root, true)
           testCase "project.save and project.open round-trip the workspace document"
           <| fun () ->
               let root = temporaryRoot "fenix-command-project-"

@@ -494,3 +494,6 @@ type AnthropicProvider(config: AnthropicConfig) =
                 | :? IOException as ex -> onEvent (Failed(NetworkError ex.Message))
                 | :? HttpRequestException as ex -> onEvent (Failed(NetworkError ex.Message))
             }
+
+    interface IDisposable with
+        member _.Dispose() = http.Dispose()

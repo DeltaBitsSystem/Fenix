@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="DesignerTypes.fs" />
+    <Compile Include="DesignCatalog.fs" />
     <Compile Include="DesignerDocument.fs" />
     <Compile Include="DesignerCommands.fs" />
     <Compile Include="DesignRuntime.fs" />

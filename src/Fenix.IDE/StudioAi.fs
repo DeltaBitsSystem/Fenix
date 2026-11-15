@@ -44,7 +44,7 @@ type StudioAiState =
 module StudioAi =
     let initial =
         { Prompt = ""
-          Model = "deepseek-flash"
+          Model = "deepseek-chat"
           Transcript = ""
           History = []
           Activity = []
@@ -144,7 +144,7 @@ module StudioAi =
     let private keySettings =
         { ProviderSettings.create "deepseek" "DeepSeek" with
             BaseUrl = Some "https://api.deepseek.com"
-            ModelId = Some "deepseek-flash"
+            ModelId = Some "deepseek-chat"
             KeySource = Keyring }
 
     let sanitizeKey (key: string) =

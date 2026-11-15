@@ -16,6 +16,31 @@ module DesignerCommands =
 
             let index () = element.GetProperty("index").GetInt32()
 
+            let requiredString (value: JsonElement) =
+                if value.ValueKind <> JsonValueKind.String then
+                    raise (JsonException "Se esperaba texto.")
+
+                let text = value.GetString()
+
+                if isNull text then
+                    raise (JsonException "El texto no puede ser null.")
+
+                text
+
+            let properties () =
+                match element.TryGetProperty "properties" with
+                | false, _ -> []
+                | true, value when value.ValueKind = JsonValueKind.Object ->
+                    value.EnumerateObject()
+                    |> Seq.fold
+                        (fun result property ->
+                            if result |> List.exists (fun (key, _) -> key = property.Name) then
+                                raise (JsonException(sprintf "Propiedad duplicada: %s." property.Name))
+
+                            result @ [ property.Name, requiredString property.Value ])
+                        []
+                | true, _ -> raise (JsonException "properties debe ser un objeto.")
+
             match text "op" with
             | "set" -> Ok(SetProperty(text "id", text "key", text "value"))
             | "rename" -> Ok(RenameNode(text "id", text "name"))
@@ -24,7 +49,17 @@ module DesignerCommands =
             | "insert" ->
                 ControlKind.parseName (text "kind")
                 |> Result.map (fun kind ->
-                    InsertNode(text "parentId", index (), DesignerNode.createDefault (text "id") (text "name") kind))
+                    let defaults = DesignerNode.createDefault (text "id") (text "name") kind
+
+                    let node =
+                        properties ()
+                        |> List.fold
+                            (fun (node: DesignerNode) (key, value) ->
+                                { node with
+                                    Properties = Map.add key value node.Properties })
+                            defaults
+
+                    InsertNode(text "parentId", index (), node))
             | op -> Error(sprintf "Operacion desconocida: %s." op)
 
         try

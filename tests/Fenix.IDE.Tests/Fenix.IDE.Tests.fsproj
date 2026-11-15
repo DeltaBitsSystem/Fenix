@@ -9,6 +9,7 @@
     <Compile Include="ProcessRunnerTests.fs" />
     <Compile Include="LocalStudioTests.fs" />
     <Compile Include="StudioAiTests.fs" />
+    <Compile Include="AiRuntimeTests.fs" />
     <Compile Include="TaskTests.fs" />
     <Compile Include="Tests.fs" />
   </ItemGroup>

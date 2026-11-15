@@ -27,7 +27,9 @@ type TaskToolHost =
       SemanticDiagnostics: CancellationToken -> Result<TaskDiagnostic list, string>
       SymbolInfo: string -> int -> int -> CancellationToken -> Result<string, string>
       References: string -> int -> int -> CancellationToken -> Result<string, string>
-      Rename: string -> int -> int -> string -> CancellationToken -> Result<string, string> }
+      Rename: string -> int -> int -> string -> CancellationToken -> Result<string, string>
+      CommandDefinitions: unit -> ToolDefinition list
+      ExecuteCommand: string -> string -> Result<string, string> }
 
 type TaskRunRequest =
     { Model: string
@@ -37,7 +39,8 @@ type TaskRunRequest =
       GoalMode: bool
       MaxRounds: int
       MaxOutputTokens: int
-      MaxPatches: int }
+      MaxPatches: int
+      RequireInspection: bool }
 
 type TaskRunResult =
     { Messages: ChatMessage list
@@ -46,11 +49,12 @@ type TaskRunResult =
       OutputTokens: int
       Patches: TaskPatch list
       Validations: TaskValidation list
+      Evidence: string list
       Completed: bool
       StopReason: string option }
 
 module TaskRuntime =
-    let private toolDefinitions (mode: TaskMode) =
+    let private coreToolDefinitions (mode: TaskMode) =
         let editTool =
             match mode with
             | WorktreeTask ->
@@ -136,6 +140,9 @@ module TaskRuntime =
             ParametersSchema =
               """{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer"},"column":{"type":"integer"},"new_name":{"type":"string"}},"required":["path","line","column","new_name"],"additionalProperties":false}""" } ]
 
+    let private isDesignDocument (path: string) =
+        path.EndsWith(".fenix.json", StringComparison.OrdinalIgnoreCase)
+
     let private systemPrompt (request: TaskRunRequest) (host: TaskToolHost) =
         let mode =
             match host.Mode with
@@ -157,6 +164,8 @@ module TaskRuntime =
               "Para renombrar un símbolo usá rename_symbol; no hagas reemplazos de texto a ciegas."
               "Si el proyecto no tiene un runner de tests declarado, no inventes uno: informá la limitación y usá build."
               "No repitas la misma validación si el resultado no cambió; corregí la causa o detenete."
+              "Los documentos .fenix.json solo se editan con fenix_design_apply; no uses apply_patch ni create_file para ellos."
+              "Antes y después de un cambio de UI ejecutá fenix_inspect_app y usá roles, nombres, estados y bounds del árbol semántico como evidencia."
               "No afirmes que aplicaste, compilaste o probaste algo si no lo hiciste con una herramienta."
               "Fenix es F# puro con WebGPU. Los tests Fenix son Expecto: dotnet run --project, nunca dotnet test."
               "Si el proyecto es el propio Fenix, no reemplaces el proceso activo: el humano revisa y reinicia."
@@ -196,6 +205,7 @@ module TaskRuntime =
             let staged = Dictionary<string, string>(StringComparer.Ordinal)
             let patches = ResizeArray<TaskPatch>(request.Task.Patches)
             let validations = ResizeArray<TaskValidation>(request.Task.Validations)
+            let evidence = ResizeArray<string>()
             let mutable messages = request.History
             let mutable rounds = 0
             let mutable inputTokens = 0
@@ -273,7 +283,7 @@ module TaskRuntime =
 
                 let chatRequest =
                     { ChatRequest.create model messages with
-                        Tools = toolDefinitions host.Mode
+                        Tools = coreToolDefinitions host.Mode @ host.CommandDefinitions()
                         MaxTokens = Some 4000 }
 
                 if messages |> List.sumBy messageSize > 260_000 then
@@ -395,7 +405,10 @@ module TaskRuntime =
                                         let path = property "path"
                                         let reason = property "reason"
 
-                                        if
+                                        if isDesignDocument path then
+                                            Error
+                                                "Los documentos .fenix.json solo se editan con fenix_design_apply para validar la transaccion."
+                                        elif
                                             (call.Name = "apply_patch" && host.Mode = QuickEditTask)
                                             || (call.Name = "propose_patch" && host.Mode = WorktreeTask)
                                         then
@@ -472,7 +485,10 @@ module TaskRuntime =
                                         let content = property "content"
                                         let reason = property "reason"
 
-                                        if patches.Count >= request.MaxPatches then
+                                        if isDesignDocument path then
+                                            Error
+                                                "Los documentos .fenix.json solo se editan con fenix_design_apply para validar la transaccion."
+                                        elif patches.Count >= request.MaxPatches then
                                             Error "Límite de patches alcanzado."
                                         else
                                             match currentContent path with
@@ -547,7 +563,9 @@ module TaskRuntime =
                                                 name
                                                 ct
                                     | "delete_file" ->
-                                        if host.Mode = QuickEditTask then
+                                        if isDesignDocument (property "path") then
+                                            Error "Los documentos .fenix.json no se borran con herramientas de archivo."
+                                        elif host.Mode = QuickEditTask then
                                             Error "La edición rápida no borra archivos; usá el worktree."
                                         else
                                             host.DeleteFile(property "path")
@@ -556,7 +574,11 @@ module TaskRuntime =
                                                 "Archivo eliminado del worktree.")
 
                                     | "move_file" ->
-                                        if host.Mode = QuickEditTask then
+                                        if
+                                            isDesignDocument (property "path") || isDesignDocument (property "new_path")
+                                        then
+                                            Error "Los documentos .fenix.json no se mueven con herramientas de archivo."
+                                        elif host.Mode = QuickEditTask then
                                             Error "La edición rápida no mueve archivos; usá el worktree."
                                         else
                                             host.MoveFile (property "path") (property "new_path")
@@ -607,9 +629,44 @@ module TaskRuntime =
                                         |> Result.map (fun path ->
                                             onEvent (TaskEvidence path)
                                             "Captura guardada: " + path)
-                                    | _ -> Error "Herramienta no permitida."
+                                    | name ->
+                                        match
+                                            host.CommandDefinitions()
+                                            |> List.tryFind (fun definition -> definition.Name = name)
+                                        with
+                                        | Some _ ->
+                                            onEvent (TaskActivity("Comando: " + name))
+                                            host.ExecuteCommand name call.Arguments
+                                        | None -> Error "Herramienta no permitida."
                                 with _ ->
                                     Error "Argumentos inválidos o error de acceso. No se modificó nada."
+
+                            let result =
+                                match call.Name, result with
+                                | "fenix_inspect_app", Ok json ->
+                                    try
+                                        use document = JsonDocument.Parse json
+                                        let root: JsonElement = document.RootElement
+
+                                        let addPath (name: string) =
+                                            match root.TryGetProperty name with
+                                            | true, value when value.ValueKind = JsonValueKind.String ->
+                                                let path = value.GetString()
+
+                                                if
+                                                    not (String.IsNullOrWhiteSpace path) && not (evidence.Contains path)
+                                                then
+                                                    evidence.Add path
+                                                    onEvent (TaskEvidence path)
+                                            | _ -> ()
+
+                                        addPath "report"
+                                        addPath "capture"
+                                    with _ ->
+                                        ()
+
+                                    Ok json
+                                | _ -> result
 
                             let content, isError =
                                 match result with
@@ -623,6 +680,13 @@ module TaskRuntime =
                 if outputTokens >= request.MaxOutputTokens then
                     stopReason <- Some $"Presupuesto de salida agotado ({request.MaxOutputTokens} tokens)."
                     finished <- true
+
+            if request.RequireInspection && evidence.Count = 0 && stopReason.IsNone then
+                stopReason <-
+                    Some(
+                        "La tarea modifica un proyecto con documento de diseno y no ejecuto fenix_inspect_app. "
+                        + "Se detuvo con evidencia pendiente."
+                    )
 
             if not finished && stopReason.IsNone then
                 stopReason <- Some $"Se alcanzó el límite de {request.MaxRounds} rondas."
@@ -638,6 +702,7 @@ module TaskRuntime =
                           OutputTokens = outputTokens
                           Patches = patches |> Seq.toList
                           Validations = validations |> Seq.toList
+                          Evidence = evidence |> Seq.toList
                           Completed = finished && stopReason.IsNone
                           StopReason = stopReason }
         }

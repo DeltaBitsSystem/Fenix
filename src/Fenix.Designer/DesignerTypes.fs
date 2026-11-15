@@ -96,7 +96,7 @@ module DesignerNode =
             | ElementKind.Slider -> Map.ofList [ ("Value", "50"); ("Width", "150") ]
             | ElementKind.ComboBox -> Map.ofList [ ("Width", "140") ]
             | ElementKind.Box -> Map.ofList [ ("Gap", "8"); ("Padding", "12") ]
-            | ElementKind.Custom name ->
+            | ElementKind.Custom name when name = "slot" || name.StartsWith("slot:", StringComparison.Ordinal) ->
                 let slot =
                     if name.StartsWith("slot:", StringComparison.Ordinal) then
                         name.Substring 5

@@ -261,48 +261,58 @@ module Program =
                 System.Console.Error.WriteLine "Id de tarea inválido."
                 1
         | [| "--task-run"; workspace; objective |] -> TaskCli.run workspace objective
+        | [| "--ai-run"; workspace; objective |] -> TaskCli.run workspace objective
+        | [| "--ai-run"; workspace; objective; model |] -> TaskCli.runWithModel workspace objective model
+        | [| "--ai-eval"; manifest |] ->
+            EvalCli.run
+                manifest
+                false
+                "deepseek-chat"
+                (System.IO.Path.Combine(System.IO.Path.GetTempPath(), "fenix-ai-eval.json"))
+        | [| "--ai-eval"; manifest; "--fake" |] ->
+            EvalCli.run
+                manifest
+                true
+                "fake"
+                (System.IO.Path.Combine(System.IO.Path.GetTempPath(), "fenix-ai-eval.json"))
+        | [| "--ai-eval"; manifest; "--output"; output |] -> EvalCli.run manifest false "deepseek-chat" output
+        | [| "--ai-eval"; manifest; "--fake"; "--output"; output |] -> EvalCli.run manifest true "fake" output
         | [| "--ai-ping" |] ->
-            match StudioAi.readKey () with
+            match AiRuntime.resolve None with
             | Error error ->
                 System.Console.Error.WriteLine error
                 1
-            | Ok key ->
-                use provider =
-                    new Fenix.Ai.OpenAiCompatibleProvider(
-                        { Fenix.Ai.OpenAiCompatibleConfig.defaults with
-                            BaseUrl = "https://api.deepseek.com"
-                            ApiKey = Some key
-                            ThinkingEnabled = Some false
-                            MaxAttempts = 1 }
-                    )
+            | Ok resolved ->
+                try
+                    let request =
+                        { Fenix.Ai.ChatRequest.create resolved.Model [ Fenix.Ai.ChatMessage.user "Responde solo: OK" ] with
+                            MaxTokens = Some 16 }
 
-                let request =
-                    { Fenix.Ai.ChatRequest.create "deepseek-flash" [ Fenix.Ai.ChatMessage.user "Responde solo: OK" ] with
-                        MaxTokens = Some 16 }
+                    let events =
+                        Fenix.Ai.AiProvider.collect resolved.Provider request System.Threading.CancellationToken.None
+                        |> fun work -> work.GetAwaiter().GetResult()
 
-                let events =
-                    Fenix.Ai.AiProvider.collect provider request System.Threading.CancellationToken.None
-                    |> fun work -> work.GetAwaiter().GetResult()
-
-                match
-                    events
-                    |> List.tryPick (function
-                        | Fenix.Ai.Failed error -> Some(Fenix.Ai.AiError.message error)
-                        | _ -> None)
-                with
-                | Some error ->
-                    System.Console.Error.WriteLine error
-                    1
-                | None ->
-                    let text =
+                    match
                         events
-                        |> List.choose (function
-                            | Fenix.Ai.TextDelta value -> Some value
+                        |> List.tryPick (function
+                            | Fenix.Ai.Failed error -> Some(Fenix.Ai.AiError.message error)
                             | _ -> None)
-                        |> String.concat ""
+                    with
+                    | Some error ->
+                        System.Console.Error.WriteLine error
+                        1
+                    | None ->
+                        let text =
+                            events
+                            |> List.choose (function
+                                | Fenix.Ai.TextDelta value -> Some value
+                                | _ -> None)
+                            |> String.concat ""
 
-                    System.Console.WriteLine($"DeepSeek respondió: {text}")
-                    0
+                        System.Console.WriteLine($"{resolved.ProviderId} respondió: {text}")
+                        0
+                finally
+                    resolved.Dispose()
         | [| "--verify-studio"; output |] -> StudioVerification.run output false
         | [| "--verify-studio"; output; "--with-nuget" |] -> StudioVerification.run output true
         | [||] -> runStudio None

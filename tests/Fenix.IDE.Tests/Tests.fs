@@ -16,5 +16,6 @@ let main args =
                   ProcessRunnerTests.tests
                   LocalStudioTests.tests
                   StudioAiTests.tests
+                  AiRuntimeTests.tests
                   TaskTests.tests ]
         ))

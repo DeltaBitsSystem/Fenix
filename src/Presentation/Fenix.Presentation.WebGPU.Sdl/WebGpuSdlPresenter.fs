@@ -61,61 +61,57 @@ module internal SdlWindowProperties =
 
     /// Resolves the native handles SDL exposes for the window. wgpu-native needs the
     /// Wayland display/surface pair or the X11 display/window pair.
-    let surfaceSource (window: nativeint) : SurfaceSource =
-        let properties = SDL_GetWindowProperties window
+    let surfaceSource (window: nativeint) : SurfaceSource option =
+        try
+            let properties = SDL_GetWindowProperties window
 
-        if properties = 0u then
-            invalidOp "SDL did not expose window properties; a WebGPU surface cannot be created."
-
-        let wayland () =
-            let display = SDL_GetPointerProperty(properties, WaylandDisplay, 0n)
-            let surface = SDL_GetPointerProperty(properties, WaylandSurface, 0n)
-
-            if display <> 0n && surface <> 0n then
-                Some(Wayland(display, surface))
-            else
+            if properties = 0u then
                 None
-
-        let xlib () =
-            let display = SDL_GetPointerProperty(properties, X11Display, 0n)
-            let windowId = SDL_GetNumberProperty(properties, X11Window, 0L)
-
-            if display <> 0n && windowId <> 0L then
-                Some(Xlib(display, uint64 windowId))
             else
-                None
+                let videoDriver () =
+                    let raw = SDL_GetCurrentVideoDriver()
 
-        let win32 () =
-            let hwnd = SDL_GetPointerProperty(properties, Win32Hwnd, 0n)
-            let instance = SDL_GetPointerProperty(properties, Win32Instance, 0n)
+                    if raw = 0n then "" else Marshal.PtrToStringUTF8 raw
 
-            if hwnd <> 0n then Some(Win32(hwnd, instance)) else None
+                let wayland () =
+                    let display = SDL_GetPointerProperty(properties, WaylandDisplay, 0n)
+                    let surface = SDL_GetPointerProperty(properties, WaylandSurface, 0n)
 
-        let metal () =
-            let view = SDL_Metal_CreateView window
-            let layer = if view = 0n then 0n else SDL_Metal_GetLayer view
+                    if display <> 0n && surface <> 0n then
+                        Some(Wayland(display, surface))
+                    else
+                        None
 
-            if layer <> 0n then Some(Metal layer) else None
+                let xlib () =
+                    let display = SDL_GetPointerProperty(properties, X11Display, 0n)
+                    let windowId = SDL_GetNumberProperty(properties, X11Window, 0L)
 
-        let missing driver what =
-            invalidOp $"SDL reported the {driver} video driver but did not expose {what}."
+                    if display <> 0n && windowId <> 0L then
+                        Some(Xlib(display, uint64 windowId))
+                    else
+                        None
 
-        match videoDriver () with
-        | "wayland" ->
-            wayland ()
-            |> Option.defaultWith (fun () -> missing "Wayland" "a Wayland display and surface")
-        | "x11" ->
-            xlib ()
-            |> Option.defaultWith (fun () -> missing "X11" "an X11 display and window")
-        | "windows"
-        | "win32" -> win32 () |> Option.defaultWith (fun () -> missing "Windows" "an HWND")
-        | "cocoa" ->
-            metal ()
-            |> Option.defaultWith (fun () ->
-                missing "Cocoa" "a Metal layer; the window must be created with SDL_WINDOW_METAL")
-        | driver ->
-            invalidOp
-                $"The SDL video driver '{driver}' cannot provide a WebGPU surface; supported drivers are wayland, x11, windows and cocoa."
+                let win32 () =
+                    let hwnd = SDL_GetPointerProperty(properties, Win32Hwnd, 0n)
+                    let instance = SDL_GetPointerProperty(properties, Win32Instance, 0n)
+
+                    if hwnd <> 0n then Some(Win32(hwnd, instance)) else None
+
+                let metal () =
+                    let view = SDL_Metal_CreateView window
+                    let layer = if view = 0n then 0n else SDL_Metal_GetLayer view
+
+                    if layer <> 0n then Some(Metal layer) else None
+
+                match videoDriver () with
+                | "wayland" -> wayland ()
+                | "x11" -> xlib ()
+                | "windows"
+                | "win32" -> win32 ()
+                | "cocoa" -> metal ()
+                | _ -> None
+        with _ ->
+            None
 
 /// Fenix presenter that renders the engine scene and the Fenix UI with WebGPU into an
 /// SDL window. Both share one GpuDevice, one frame encoder and one submission.
@@ -128,7 +124,11 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
 
     let ownsDevice = device.IsNone
     let device = defaultArg device (GpuDevice.Create())
-    let surface = device.CreateSurface(SdlWindowProperties.surfaceSource nativeWindow)
+
+    let surface =
+        SdlWindowProperties.surfaceSource nativeWindow
+        |> Option.map device.CreateSurface
+
     let sceneRenderer = createSceneRenderer |> Option.map (fun create -> create device)
     let mutable width = 0
     let mutable height = 0
@@ -147,7 +147,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
         if pixelWidth <> width || pixelHeight <> height then
             width <- pixelWidth
             height <- pixelHeight
-            surface.Configure(width, height)
+            surface |> Option.iter (fun surface -> surface.Configure(width, height))
             sceneTexture |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
 
             sceneTexture <-
@@ -161,12 +161,20 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                     )
                 )
 
+            let format =
+                surface
+                |> Option.map (fun surface -> surface.Format)
+                |> Option.defaultValue TextureFormat.Rgba8UnormSrgb
+
             match uiRenderer with
-            | Some renderer when renderer.TargetFormat = surface.Format -> ()
+            | Some renderer when renderer.TargetFormat = format -> ()
             | current ->
                 current |> Option.iter (fun renderer -> (renderer :> IDisposable).Dispose())
-                let renderer = new WebGpuUiRenderer(device, surface.Format)
-                renderer.PresentMode <- Some(string surface.PresentMode)
+                let renderer = new WebGpuUiRenderer(device, format)
+
+                surface
+                |> Option.iter (fun surface -> renderer.PresentMode <- Some(string surface.PresentMode))
+
                 uiRenderer <- Some renderer
 
         uiRenderer
@@ -199,12 +207,18 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
     interface IRenderStatsSource with
         member this.Stats = this.Stats
 
+    interface ICapturePresenter with
+        member _.PrepareCapture(path) = capturePath <- Some path
+
     interface IPresenter with
         member _.BeginFrame(info) =
             if not (ensureResources info.Metrics) then
                 None
             else
-                match GpuFrame.Begin(device, surface, info.Timestamp, info.Elapsed) with
+                match
+                    surface
+                    |> Option.bind (fun surface -> GpuFrame.Begin(device, surface, info.Timestamp, info.Elapsed))
+                with
                 | None ->
                     Logger.debug LogArea.Render (obj ()) "Frame skipped: WebGPU surface unavailable."
                     None
@@ -243,7 +257,9 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                             device.CreateTexture(
                                 width,
                                 height,
-                                surface.Format,
+                                (surface
+                                 |> Option.map (fun surface -> surface.Format)
+                                 |> Option.defaultValue TextureFormat.Rgba8UnormSrgb),
                                 TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
                                 "window frame capture"
                             ))
@@ -262,10 +278,12 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                             device.Poll true
                             let pixels = device.ReadTexture(target, width * 4)
 
-                            if
-                                surface.Format = TextureFormat.Bgra8Unorm
-                                || surface.Format = TextureFormat.Bgra8UnormSrgb
-                            then
+                            let format =
+                                surface
+                                |> Option.map (fun surface -> surface.Format)
+                                |> Option.defaultValue TextureFormat.Rgba8UnormSrgb
+
+                            if format = TextureFormat.Bgra8Unorm || format = TextureFormat.Bgra8UnormSrgb then
                                 for offset in 0..4 .. pixels.Length - 4 do
                                     let red = pixels.[offset + 2]
                                     pixels.[offset + 2] <- pixels.[offset]
@@ -292,7 +310,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                     | _ -> ())
 
                 sceneTexture |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
-                (surface :> IDisposable).Dispose()
+                surface |> Option.iter (fun surface -> (surface :> IDisposable).Dispose())
 
                 if ownsDevice then
                     (device :> IDisposable).Dispose()

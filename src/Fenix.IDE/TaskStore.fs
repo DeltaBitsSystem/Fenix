@@ -206,7 +206,7 @@ module TaskStore =
           Acceptance = stored.Acceptance
           Model =
             if String.IsNullOrWhiteSpace stored.Model then
-                "deepseek-flash"
+                "deepseek-chat"
             else
                 stored.Model
           Mode = TaskTypes.modeOfText stored.Mode

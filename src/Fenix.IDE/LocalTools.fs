@@ -14,7 +14,8 @@ module LocalTools =
         { FileName = executable
           Arguments = arguments
           WorkingDirectory = directory
-          MaxRetainedLines = ProcessRunner.defaultMaxRetainedLines }
+          MaxRetainedLines = ProcessRunner.defaultMaxRetainedLines
+          Environment = Map.empty }
 
     let testRequestWith (filter: string option) (project: string) =
         try

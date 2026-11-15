@@ -7,9 +7,12 @@
     <Compile Include="DesignCli.fs" />
     <Compile Include="StudioDesign.fs" />
     <Compile Include="ProcessRunner.fs" />
+    <Compile Include="AiRuntime.fs" />
     <Compile Include="StudioAi.fs" />
     <Compile Include="TaskLimits.fs" />
     <Compile Include="LocalTools.fs" />
+    <Compile Include="AppInspection.fs" />
+    <Compile Include="Commands.fs" />
     <Compile Include="TaskTypes.fs" />
     <Compile Include="TaskWorkspace.fs" />
     <Compile Include="TaskStore.fs" />
@@ -18,7 +21,7 @@
     <Compile Include="TaskRuntime.fs" />
     <Compile Include="TaskRunner.fs" />
     <Compile Include="TaskCli.fs" />
-    <Compile Include="Commands.fs" />
+    <Compile Include="EvalCli.fs" />
     <Compile Include="FSharpCompiler.fs" />
     <Compile Include="ErrorList.fs" />
     <Compile Include="Model.fs" />

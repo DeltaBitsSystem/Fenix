@@ -29,7 +29,8 @@ type ProcessRequest =
     { FileName: string
       Arguments: string list
       WorkingDirectory: string
-      MaxRetainedLines: int }
+      MaxRetainedLines: int
+      Environment: Map<string, string> }
 
 type LineSplitter = { Pending: string }
 
@@ -73,7 +74,8 @@ module ProcessRunner =
         { FileName = "dotnet"
           Arguments = arguments operation fullPath
           WorkingDirectory = Path.GetDirectoryName fullPath
-          MaxRetainedLines = defaultMaxRetainedLines }
+          MaxRetainedLines = defaultMaxRetainedLines
+          Environment = Map.empty }
 
     let configuredRequest operation projectFile configuration =
         let request = request operation projectFile
@@ -187,6 +189,9 @@ module ProcessRunner =
 
                 for argument in request.Arguments do
                     startInfo.ArgumentList.Add argument
+
+                for KeyValue(name, value) in request.Environment do
+                    startInfo.Environment.[name] <- value
 
                 use child = new Process()
                 child.StartInfo <- startInfo
