@@ -254,11 +254,15 @@ module TaskRunner =
                           ParametersSchema = tool.ParametersSchema }))
               ExecuteCommand =
                 (fun name arguments ->
-                    Commands.Agent.execute
-                        projectDirectory
-                        (Map.ofList [ "project", (TaskWorkspace.candidateProject context: string) ])
-                        name
-                        arguments) }
+                    if task.Mode = QuickEditTask && name = "fenix_design_apply" then
+                        Error
+                            "La edición rápida no escribe diseños. Usá una tarea worktree para aplicar cambios de diseño."
+                    else
+                        Commands.Agent.execute
+                            projectDirectory
+                            (Map.ofList [ "project", (TaskWorkspace.candidateProject context: string) ])
+                            name
+                            arguments) }
 
         let designContext =
             try

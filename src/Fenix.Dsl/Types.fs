@@ -215,7 +215,7 @@ type ThemeMetrics =
           PanelHeaderHeight = 36f
           TabBarHeight = 36f
           StatusBarHeight = 26f
-          RailWidth = 56f }
+          RailWidth = 84f }
 
     static member Compact =
         { ThemeMetrics.Comfortable with

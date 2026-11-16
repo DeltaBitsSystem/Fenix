@@ -56,7 +56,8 @@
             "properties": {
               "Width": "$railWidth",
               "HeightFill": "true",
-              "Slot": "rail"
+              "Slot": "rail",
+              "Shrink": "0"
             },
             "children": []
           },

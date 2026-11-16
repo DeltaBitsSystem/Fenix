@@ -1,10 +1,27 @@
 # Fenix AI-native loop
 
-> Status: design proposal, 2026-11-15.
+> Status: implemented base 2026-11-15; real DeepSeek dogfood remains a manual
+> acceptance step.
 > Scope: close the loop between a DeepSeek agent and the deterministic Fenix
 > verifier so Studio can replace OpenChamber for day-to-day work on Fenix itself.
 > Implementation plan: [P5 AI layer](../roadmap/plan/05-ai-layer.md), tasks
 > P5.T18-P5.T24.
+
+## Implementation status
+
+- Generic headless inspection, semantic tree, capture and golden comparison are
+  implemented in `src/Fenix.Elmish/Inspection.fs` and `inspect.app`.
+- `DesignCatalog`, `design.schema`, insert-with-properties and typed design
+  tools are implemented.
+- `Commands.Agent` generates provider-safe tools from `Commands.Registry`;
+  direct agent patches to `.fenix.json` are rejected.
+- Goal Mode records inspection evidence and refuses to complete design tasks
+  without it.
+- `AiRuntime` centralizes DeepSeek/provider settings and `--ai-run` uses the
+  same task runtime.
+- `--ai-eval evals/ai-loop.json --fake` is a gate; real-provider baseline needs
+  a user API key.
+- Studio's Task Center and Assistant were redesigned for the new loop.
 
 ## 1. Goal
 

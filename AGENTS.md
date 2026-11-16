@@ -204,6 +204,7 @@ src/
 - `src/Fenix.Dsl/HitTest.fs` — recursive point-in-rect click dispatch
 
 ### Elmish runtime
+- `src/Fenix.Elmish/Inspection.fs` — headless semantic inspection and golden reports
 - `src/Fenix.Elmish/Cmd.fs` — `Cmd<'msg>` type
 - `src/Fenix.Elmish/Program.fs` — `Program.run` bootstrap
 - `src/Fenix.Elmish/Render.fs` — Elmish -> Render bridge
@@ -229,6 +230,9 @@ src/
 ### IDE
 - `src/Fenix.IDE/Program.fs` — IDE entry point, workspace modes, message handling (split into modules in P4)
 - `src/Fenix.IDE/DesignCli.fs` — headless design commands (validate, inspect, apply, export)
+- `src/Fenix.IDE/AiRuntime.fs` — provider/model resolution from AI settings
+- `src/Fenix.IDE/AppInspection.fs` — candidate app semantic inspection
+- `src/Fenix.IDE/EvalCli.fs` — repeatable AI loop evaluation harness
 - `src/Fenix.IDE/Studio.fenix.json` — self-hosted Studio shell (slots for menu, toolbar, rail, workspace, status)
 - `src/Fenix.IDE/StudioDesign.fs` — loads the embedded/source Studio shell document
 - `src/Fenix.IDE/FSharpCompiler.fs` — compilation wrapper (rewired in P4)
