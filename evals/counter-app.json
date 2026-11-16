@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "counter-app",
+      "workspace": "evals/fixtures/CounterBlank",
+      "title": "Counter app",
+      "objective": "Creá una app counter F# en Program.fs usando Fenix.Dsl. Definí Model con Count, Msg con Increment y Decrement, un update puro y una view con el count como Text y dos Button, '+' y '-', conectados al update. No hace falta ventana ni Elmish; el proyecto debe compilar.",
+      "acceptance": "dotnet build compila y Program.fs contiene Increment, Decrement y dos botones.",
+      "checks": [
+        { "kind": "build" },
+        { "kind": "file_contains", "path": "evals/fixtures/CounterBlank/Program.fs", "text": "Increment" },
+        { "kind": "file_contains", "path": "evals/fixtures/CounterBlank/Program.fs", "text": "Decrement" },
+        { "kind": "file_contains", "path": "evals/fixtures/CounterBlank/Program.fs", "text": "button" }
+      ]
+    }
+  ]
+}
