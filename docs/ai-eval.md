@@ -37,6 +37,20 @@ never written to the report.
 as a baseline and compared before changing the system prompt, model or tool
 schemas.
 
+## Counter app acceptance
+
+`evals/counter-app.json` is the realistic acceptance case: DeepSeek must read a
+blank Fenix project, write a counter model/update/view, and leave a building
+project. It is a real-provider test, not a scripted fake:
+
+```bash
+dotnet run --project src/Fenix.IDE --   --ai-eval evals/counter-app.json   --output /tmp/opencode/counter-deepseek.json
+```
+
+The run used the configured DeepSeek keyring credential and passed the build,
+`Increment`, `Decrement` and `button` checks. It is not part of the token-free
+gate; the fake suite remains the CI gate.
+
 ## Manifest
 
 `evals/ai-loop.json` is a versioned task list:

@@ -1210,6 +1210,28 @@ module TaskPanel =
                       theme
                       "El agente edita el workspace, ejecuta build/tests y abre los archivos que modifica. Podés aislarlo en un worktree desde Avanzado." ]
 
+        let notice =
+            match state.TaskError, state.TaskMessage with
+            | Some error, _ ->
+                [ text
+                      error
+                      [ widthFill
+                        textStyle
+                            { toTextStyle theme.Text.Secondary with
+                                Color = theme.Danger }
+                        textWrap true
+                        shrink 0f ] ]
+            | None, message when not (String.IsNullOrWhiteSpace message) ->
+                [ text
+                      message
+                      [ widthFill
+                        textStyle
+                            { toTextStyle theme.Text.Muted with
+                                Size = 9.5f }
+                        textWrap true
+                        shrink 0f ] ]
+            | _ -> []
+
         let submitPrompt () =
             if not state.TaskBusy && not (String.IsNullOrWhiteSpace state.TaskDraft.Objective) then
                 match selected with
@@ -1292,16 +1314,17 @@ module TaskPanel =
         vstack
             [ grow 1f; widthFill; heightFill; background { Color = theme.Chrome.Canvas } ]
             [ header
-              match selected with
-              | Some task ->
-                  ScrollContainer.create
-                      theme
-                      [ key "task.chat"
-                        grow 1f
-                        widthFill
-                        heightFill
-                        direction Direction.Column
-                        overflow Overflow.Scroll ]
-                      [ detailView task state dispatch ]
-              | None -> empty
+              if not notice.IsEmpty then
+                  vstack [ widthFill; shrink 0f; paddingHorizontal 10f; paddingVertical 5f; gap 3f ] notice
+              ScrollContainer.create
+                  theme
+                  [ key "task.chat"
+                    grow 1f
+                    widthFill
+                    heightFill
+                    direction Direction.Column
+                    overflow Overflow.Scroll ]
+                  [ match selected with
+                    | Some task -> detailView task state dispatch
+                    | None -> empty ]
               composer ]
