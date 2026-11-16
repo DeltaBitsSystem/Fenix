@@ -48,6 +48,8 @@ type StudioIcon =
     | PinIcon
     | BranchIcon
     | EditIcon
+    | SendIcon
+    | PauseIcon
 
 module StudioIcon =
     let segments icon =
@@ -113,6 +115,13 @@ module StudioIcon =
               (8f, 3f, 8f, 9f)
               (16f, 9f, 16f, 15f)
               (10f, 15f, 10f, 21f) ]
+        | SendIcon ->
+            [ (3f, 11f, 21f, 3f)
+              (21f, 3f, 14f, 21f)
+              (14f, 21f, 10f, 13f)
+              (10f, 13f, 3f, 11f)
+              (10f, 13f, 21f, 3f) ]
+        | PauseIcon -> [ (8f, 4f, 8f, 20f); (16f, 4f, 16f, 20f) ]
         | _ -> []
 
     let private resourceName icon =
@@ -156,6 +165,8 @@ module StudioIcon =
             | PinIcon -> "pin"
             | BranchIcon -> "branch"
             | EditIcon -> "edit"
+            | SendIcon -> "send"
+            | PauseIcon -> "pause"
 
         "Fenix.Controls.Icons." + name + ".png"
 

@@ -648,7 +648,7 @@ module TaskPanel =
                     if state.Tasks.IsEmpty && not state.TaskDraftOpen then
                         captionText
                             theme
-                            "Todavía no hay sesiones. Escribí abajo y apretá Enter: el agente edita en vivo y abre los archivos modificados." ] ]
+                            "Todavía no hay sesiones. El agente edita en vivo y abre los archivos modificados." ] ]
 
     let private patchCard (theme: Theme) (task: StudioTask) (patch: TaskPatch) dispatch =
         vstack
@@ -1208,14 +1208,53 @@ module TaskPanel =
                                 Bold = true } ]
                   captionText
                       theme
-                      "Escribí abajo qué querés implementar o diseñar. Enter inicia el agente en el workspace, ejecuta build/tests y abre los archivos que modifica. En Avanzado podés aislarlo en un worktree." ]
+                      "El agente edita el workspace, ejecuta build/tests y abre los archivos que modifica. Podés aislarlo en un worktree desde Avanzado." ]
+
+        let submitPrompt () =
+            if not state.TaskBusy && not (String.IsNullOrWhiteSpace state.TaskDraft.Objective) then
+                match selected with
+                | Some task -> dispatch (TaskFollowUpPrompt(task.Id, state.TaskDraft.Objective))
+                | None ->
+                    dispatch (TaskDraftAutoStartChanged true)
+                    dispatch CreateTask
+
+        let running =
+            state.TaskBusy
+            || (selected |> Option.exists (fun task -> TaskTypes.isActive task.Status))
+
+        let iconControl icon label backgroundColor isEnabled action =
+            let button =
+                button
+                    ""
+                    [ width 38f
+                      height 40f
+                      shrink 0f
+                      cornerRadius theme.CornerRadius
+                      background { Color = backgroundColor }
+                      enabled isEnabled
+                      accessibleName label
+                      onClick (fun () ->
+                          if isEnabled then
+                              action ()) ]
+
+            { button with
+                Text = None
+                Children =
+                    [ StudioIcon.create
+                          icon
+                          (if icon = PauseIcon then
+                               theme.Text.Primary.Color
+                           else
+                               theme.Text.OnAccent.Color)
+                          [ width 17f; height 17f; shrink 0f ] ] }
 
         let composer =
-            vstack
+            hstack
                 [ widthFill
                   shrink 0f
                   padding 10f
-                  gap 5f
+                  gap 7f
+                  align Align.Center
                   background { Color = theme.Surface }
                   border
                       { Width = theme.BorderWidth
@@ -1224,35 +1263,31 @@ module TaskPanel =
                       theme
                       state.TaskDraft.Objective
                       (if selected.IsSome then
-                           "Seguí la sesión: escribí el siguiente paso y apretá Enter…"
+                           "Seguí la sesión…"
                        else
-                           "Escribí qué querés implementar o diseñar y apretá Enter…")
+                           "Pedile algo al agente…")
                       [ key "task.quick"
+                        grow 1f
                         height 40f
-                        enabled (not state.TaskBusy)
-                        onSubmit (fun () ->
-                            if not state.TaskBusy && not (String.IsNullOrWhiteSpace state.TaskDraft.Objective) then
-                                match selected with
-                                | Some task -> dispatch (TaskFollowUpPrompt(task.Id, state.TaskDraft.Objective))
-                                | None ->
-                                    dispatch (TaskDraftAutoStartChanged true)
-                                    dispatch CreateTask) ]
+                        enabled (not running)
+                        onSubmit submitPrompt ]
                       (TaskDraftObjectiveChanged >> dispatch)
-                  hstack
-                      [ gap 6f; widthFill; align Align.Center; shrink 0f ]
-                      [ captionText
-                            theme
-                            "Enter crea una tarea y arranca el agente. Build, tests e inspección incluidos."
-                        vstack [ grow 1f; height 1f; shrink 1f ] []
-                        if state.TaskBusy then
-                            actionButton theme "Detener" true (fun () ->
-                                dispatch (
-                                    StopTask(
-                                        selected |> Option.map (fun task -> task.Id) |> Option.defaultValue Guid.Empty
-                                    )
-                                ))
-                        else
-                            actionButton theme "Avanzado" true (fun () -> dispatch OpenTaskDraft) ] ]
+                  iconControl
+                      (if running then PauseIcon else SendIcon)
+                      (if running then "Pausar" else "Enviar")
+                      (if running then
+                           theme.Accent.Subtle
+                       else
+                           theme.Accent.Primary)
+                      (if running then
+                           selected.IsSome
+                       else
+                           not (String.IsNullOrWhiteSpace state.TaskDraft.Objective))
+                      (fun () ->
+                          if running then
+                              selected |> Option.iter (fun task -> dispatch (StopTask task.Id))
+                          else
+                              submitPrompt ()) ]
 
         vstack
             [ grow 1f; widthFill; heightFill; background { Color = theme.Chrome.Canvas } ]

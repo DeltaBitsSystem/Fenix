@@ -4,9 +4,11 @@
 > Objetivo: reemplazar OpenChamber para desarrollar Fenix desde Fenix, con
 > DeepSeek trabajando sobre tareas reales y verificación automática.
 > Próxima iteración: [AI-native loop](ai-native-loop.md), tasks P5.T18-P5.T24.
-> La UI abre en Tareas: el compositor de chat crea y arranca una tarea con Enter.
-> El agente principal puede usar `spawn_subagent` para una segunda opinión
-> read-only en la misma sesión.
+> La UI tiene un único agente: sesiones a la izquierda, editor en el centro y
+> chat/harness a la derecha. El compositor envía con Enter o el icono y cambia a
+> pausa mientras corre. Por defecto trabaja en vivo sobre el workspace y abre los
+> archivos modificados; worktree queda como opción aislada. El agente principal
+> puede usar `spawn_subagent` para una segunda opinión read-only en la sesión.
 >
 > Implementado: tareas persistentes, worktree/copia aislada, herramientas
 > read/search/apply/build/test/format/diff, diff y aplicación a main, candidata

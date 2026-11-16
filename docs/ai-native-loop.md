@@ -21,13 +21,20 @@
   same task runtime.
 - `--ai-eval evals/ai-loop.json --fake` is a gate; real-provider baseline needs
   a user API key.
-- Studio's Task Center and Assistant were redesigned for the new loop.
+- Studio has one agent surface: sessions on the left, the editor in the centre
+  and the chat/harness on the right. There is no separate chat-only assistant.
+- The composer sends with Enter or the send icon; while a session runs it turns
+  into pause/stop. The agent defaults to live mode, applies edits to the
+  workspace and opens the modified file in the editor as patches arrive.
+  A worktree remains available as the isolated option.
 - Studio opens in the agent-first Tasks panel. The Task Center has a chat
   composer: write the outcome, press Enter, and it creates and starts an
   isolated agent task. The Assistant is the explicit chat/proposal surface.
-- `TextInput.onSubmit` gives chat-style Enter submission. The main agent can
-  call `spawn_subagent` for a focused, read-only second opinion; the subagent
-  has no tools and returns findings to the same session.
+- `TextInput.onSubmit` gives chat-style Enter submission without tutorial copy.
+- The main agent can call `spawn_subagent` for a focused, read-only second
+  opinion; the subagent has no tools and returns findings to the same session.
+- The harness owns the complex-task loop: tool calls, live edits, file reload,
+  build/tests, semantic inspection, evidence and bounded budgets.
 
 ## 1. Goal
 
