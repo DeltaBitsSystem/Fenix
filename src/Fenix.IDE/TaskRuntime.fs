@@ -28,6 +28,7 @@ type TaskToolHost =
       SymbolInfo: string -> int -> int -> CancellationToken -> Result<string, string>
       References: string -> int -> int -> CancellationToken -> Result<string, string>
       Rename: string -> int -> int -> string -> CancellationToken -> Result<string, string>
+      SpawnSubagent: string -> CancellationToken -> Result<string, string>
       CommandDefinitions: unit -> ToolDefinition list
       ExecuteCommand: string -> string -> Result<string, string> }
 
@@ -123,6 +124,11 @@ module TaskRuntime =
             Description =
               "Run the isolated candidate and capture its UI when the candidate is Fenix Studio. Returns the evidence path. Use after build passes."
             ParametersSchema = """{"type":"object","properties":{},"additionalProperties":false}""" }
+          { Name = "spawn_subagent"
+            Description =
+              "Ask a focused read-only subagent for research, a plan or a second opinion. It has no tools and cannot edit; include the relevant context in the prompt."
+            ParametersSchema =
+              """{"type":"object","properties":{"prompt":{"type":"string"}},"required":["prompt"],"additionalProperties":false}""" }
           { Name = "semantic_diagnostics"
             Description = "Run FCS type checking and return semantic F# diagnostics with file, line, column and code."
             ParametersSchema = """{"type":"object","properties":{},"additionalProperties":false}""" }
@@ -521,6 +527,9 @@ module TaskRuntime =
                                                         onEvent (TaskPatchReady patch)
                                                         onEvent (TaskActivity("Crear: " + path))
                                                         "Archivo registrado.")
+                                    | "spawn_subagent" ->
+                                        onEvent (TaskActivity "Subagente")
+                                        host.SpawnSubagent (property "prompt") ct |> Result.map (truncate 8_000)
                                     | "semantic_diagnostics" ->
                                         onEvent (TaskActivity "FCS diagnostics")
 

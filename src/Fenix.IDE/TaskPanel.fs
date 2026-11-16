@@ -1179,18 +1179,56 @@ module TaskPanel =
                         actionButton theme "Abrir asistente" true (fun () ->
                             dispatch (SelectStudioPanel AssistantPanel)) ] ]
 
-        hstack
-            [ grow 1f; heightFill; background { Color = theme.Chrome.Canvas } ]
-            [ taskList state dispatch
-              match selected with
-              | Some task ->
-                  ScrollContainer.create
+        let composer =
+            vstack
+                [ widthFill
+                  shrink 0f
+                  padding 10f
+                  gap 5f
+                  background { Color = theme.Surface }
+                  border
+                      { Width = theme.BorderWidth
+                        Color = theme.Chrome.Border } ]
+                [ TextInput.create
                       theme
-                      [ key "task.detail"
-                        grow 1f
-                        widthFill
-                        heightFill
-                        direction Direction.Column
-                        overflow Overflow.Scroll ]
-                      [ detailView task state dispatch ]
-              | None -> emptyState ]
+                      state.TaskDraft.Objective
+                      "Describí qué querés implementar o diseñar y apretá Enter…"
+                      [ key "task.quick"
+                        height 40f
+                        enabled (not state.TaskBusy)
+                        onSubmit (fun () ->
+                            if not state.TaskBusy && not (String.IsNullOrWhiteSpace state.TaskDraft.Objective) then
+                                dispatch (TaskDraftAutoStartChanged true)
+                                dispatch CreateTask) ]
+                      (TaskDraftObjectiveChanged >> dispatch)
+                  hstack
+                      [ gap 6f; widthFill; align Align.Center; shrink 0f ]
+                      [ text
+                            "Enter crea una tarea aislada y arranca el agente. Podés ajustar todo en Avanzado."
+                            [ textStyle
+                                  { toTextStyle theme.Text.Muted with
+                                      Size = 9.5f }
+                              textWrap true
+                              textAlign TextAlign.Left
+                              shrink 0f ]
+                        vstack [ grow 1f; height 1f; shrink 1f ] []
+                        actionButton theme "Avanzado" (not state.TaskBusy) (fun () -> dispatch OpenTaskDraft) ] ]
+
+        vstack
+            [ grow 1f; heightFill; widthFill; background { Color = theme.Chrome.Canvas } ]
+            [ hstack
+                  [ grow 1f; widthFill; overflow Overflow.Hidden ]
+                  [ taskList state dispatch
+                    match selected with
+                    | Some task ->
+                        ScrollContainer.create
+                            theme
+                            [ key "task.detail"
+                              grow 1f
+                              widthFill
+                              heightFill
+                              direction Direction.Column
+                              overflow Overflow.Scroll ]
+                            [ detailView task state dispatch ]
+                    | None -> emptyState ]
+              composer ]

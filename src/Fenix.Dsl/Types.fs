@@ -902,6 +902,9 @@ module ElementKeys =
     [<Literal>]
     let Placeholder = "element.placeholder"
 
+    [<Literal>]
+    let OnSubmit = "element.onSubmit"
+
 [<RequireQualifiedAccess>]
 type Node =
     | Node of Element

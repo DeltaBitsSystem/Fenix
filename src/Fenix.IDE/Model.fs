@@ -125,7 +125,8 @@ type TaskDraft =
       Model: string
       Mode: TaskMode
       CandidateProject: string
-      CandidateArguments: string }
+      CandidateArguments: string
+      AutoStart: bool }
 
 type TaskContextOptions =
     { IncludeValidations: bool
@@ -145,7 +146,8 @@ module TaskDraft =
           Model = "deepseek-chat"
           Mode = WorktreeTask
           CandidateProject = ""
-          CandidateArguments = "" }
+          CandidateArguments = ""
+          AutoStart = false }
 
     let contextDefaults =
         { IncludeValidations = true
@@ -258,13 +260,14 @@ type IdeMsg =
     | TaskDraftTitleChanged of string
     | TaskDraftObjectiveChanged of string
     | TaskDraftAcceptanceChanged of string
+    | TaskDraftAutoStartChanged of bool
     | TaskDraftModelChanged of string
     | TaskDraftModeChanged of TaskMode
     | TaskDraftCandidateChanged of string
     | TaskDraftArgumentsChanged of string
     | CreateTask
     | TasksLoaded of StudioTask list
-    | TaskCreated of Result<StudioTask, string>
+    | TaskCreated of Result<StudioTask, string> * autoStart: bool
     | SelectTask of System.Guid
     | StartTask of System.Guid
     | StopTask of System.Guid
@@ -668,7 +671,7 @@ module internal IdeModel =
           ProjectDialog = None
           FilePrompt = None
           PendingClose = None
-          StudioPanel = ExplorerPanel
+          StudioPanel = TasksPanel
           BottomVisible = true
           SidebarRatio = 0.21f
           InspectorRatio = 0.75f

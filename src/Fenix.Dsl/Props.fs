@@ -55,6 +55,11 @@ module Props =
             { element with
                 Extra = element.Extra.Add("controls.masked", box value) }
 
+    let onSubmit handler : Prop =
+        fun element ->
+            { element with
+                Extra = element.Extra.Add(ElementKeys.OnSubmit, box handler) }
+
     let direction value : Prop =
         fun element ->
             { element with

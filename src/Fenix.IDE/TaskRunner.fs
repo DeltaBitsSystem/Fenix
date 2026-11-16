@@ -245,6 +245,37 @@ module TaskRunner =
                                     |> ignore
 
                                 Error("El renombrado se revirtió: " + error.Message)))
+              SpawnSubagent =
+                (fun prompt token ->
+                    try
+                        let request =
+                            { ChatRequest.create
+                                  task.Model
+                                  [ ChatMessage.system
+                                        "Sos un subagente de investigación de Fenix. No tenés herramientas y no podés editar archivos. Devolvé hallazgos concretos, riesgos y un plan breve."
+                                    ChatMessage.user prompt ] with
+                                MaxTokens = Some 3000 }
+
+                        let events =
+                            AiProvider.collect provider request token
+                            |> fun work -> work.GetAwaiter().GetResult()
+
+                        match
+                            events
+                            |> List.tryPick (function
+                                | Failed error -> Some(AiError.message error)
+                                | _ -> None)
+                        with
+                        | Some error -> Error error
+                        | None ->
+                            events
+                            |> List.choose (function
+                                | TextDelta value -> Some value
+                                | _ -> None)
+                            |> String.concat ""
+                            |> Ok
+                    with error ->
+                        Error error.Message)
               CommandDefinitions =
                 (fun () ->
                     Commands.Agent.definitions

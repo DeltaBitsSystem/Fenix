@@ -2124,25 +2124,22 @@ module IdeView =
                         theme
                         ai.Prompt
                         "Pedile una mejora al IDE…"
-                        [ key "assistant.prompt"; height 36f; enabled (not ai.Busy) ]
+                        [ key "assistant.prompt"
+                          height 38f
+                          cornerRadius theme.CornerRadius
+                          enabled (not ai.Busy)
+                          onSubmit (fun () ->
+                              if not ai.Busy && not (System.String.IsNullOrWhiteSpace ai.Prompt) then
+                                  dispatch SendAssistantPrompt) ]
                         (AssistantPromptChanged >> dispatch)
                     hstack
-                        [ gap 4f; wrap Wrap.Wrap; shrink 0f ]
-                        [ primary
-                              (if ai.Busy then
-                                   "Trabajando…"
-                               elif System.String.IsNullOrWhiteSpace ai.Prompt then
-                                   "Escribí una petición"
-                               else
-                                   "Enviar contexto y petición")
-                              (not ai.Busy && not (System.String.IsNullOrWhiteSpace ai.Prompt))
-                              SendAssistantPrompt
+                        [ gap 6f; widthFill; align Align.Center; shrink 0f ]
+                        [ caption "Enter para enviar · el asistente propone; no ejecuta build ni tests."
+                          vstack [ grow 1f; height 1f; shrink 1f ] []
                           if ai.Busy then
-                              danger "Detener" true CancelAssistant ]
-                    vstack
-                        [ gap 2f; widthFill; align Align.Start; shrink 0f ]
-                        [ caption "Chat sin worktree. Para trabajo aislado con evidencia, usá Tareas."
-                          textAction "Abrir centro de tareas" true (SelectStudioPanel TasksPanel) ] ] ]
+                              danger "Detener" true CancelAssistant
+                          else
+                              textAction "Tareas" true (SelectStudioPanel TasksPanel) ] ] ]
 
     let private toolsPanel (state: IdeState) dispatch =
         let theme = state.Theme

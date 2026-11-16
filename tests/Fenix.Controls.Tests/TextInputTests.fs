@@ -180,6 +180,24 @@ let tests =
               Expect.equal elem.Text (Some "hello") "Text should be hello"
           }
 
+          test "Enter submits a chat-style TextInput" {
+              let mutable submitted = false
+
+              let elem =
+                  TextInput.create theme "hola" "Escribí…" [ onSubmit (fun () -> submitted <- true) ] ignore
+
+              match elem.OnKeyDown with
+              | Some handler ->
+                  handler
+                      Key.Enter
+                      { Ctrl = false
+                        Shift = false
+                        Alt = false
+                        Meta = false }
+              | None -> failtest "TextInput must handle keys"
+
+              Expect.isTrue submitted "Enter calls the submit handler"
+          }
           test "masked TextInput renders bullets instead of the secret" {
               let secret = "sk-abcdef1234567890"
               let elem = TextInput.create theme secret "" [ masked true ] ignore

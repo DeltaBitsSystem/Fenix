@@ -22,6 +22,12 @@
 - `--ai-eval evals/ai-loop.json --fake` is a gate; real-provider baseline needs
   a user API key.
 - Studio's Task Center and Assistant were redesigned for the new loop.
+- Studio opens in the agent-first Tasks panel. The Task Center has a chat
+  composer: write the outcome, press Enter, and it creates and starts an
+  isolated agent task. The Assistant is the explicit chat/proposal surface.
+- `TextInput.onSubmit` gives chat-style Enter submission. The main agent can
+  call `spawn_subagent` for a focused, read-only second opinion; the subagent
+  has no tools and returns findings to the same session.
 
 ## 1. Goal
 

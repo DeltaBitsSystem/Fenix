@@ -89,6 +89,13 @@ module TextInput =
 
         let elem = List.fold (fun e p -> p e) elem props
 
+        let submitHandler =
+            elem.Extra.TryFind ElementKeys.OnSubmit
+            |> Option.bind (fun value ->
+                match value with
+                | :? (unit -> unit) as handler -> Some handler
+                | _ -> None)
+
         let selectionStart =
             (runtime ()).Session.Anchor |> Option.defaultValue (runtime ()).Session.Caret
 
@@ -294,26 +301,29 @@ module TextInput =
 
         let handleKey (key: Key) (modifiers: KeyModifiers) =
             if isEnabled elem then
-                let selecting = modifiers.Shift
+                if key = Key.Enter && not modifiers.Shift && submitHandler.IsSome then
+                    submitHandler.Value()
+                else
+                    let selecting = modifiers.Shift
 
-                let updated =
-                    match key with
-                    | Key.Backspace when modifiers.Ctrl -> Editing.deleteWordLeft (runtime ()).Session
-                    | Key.Backspace -> Editing.deleteBackward (runtime ()).Session
-                    | Key.Delete when modifiers.Ctrl -> Editing.deleteWordRight (runtime ()).Session
-                    | Key.Delete -> Editing.deleteForward (runtime ()).Session
-                    | Key.ArrowLeft when modifiers.Ctrl -> Editing.moveWordLeft selecting (runtime ()).Session
-                    | Key.ArrowLeft -> Editing.moveLeft selecting (runtime ()).Session
-                    | Key.ArrowRight when modifiers.Ctrl -> Editing.moveWordRight selecting (runtime ()).Session
-                    | Key.ArrowRight -> Editing.moveRight selecting (runtime ()).Session
-                    | Key.Home when modifiers.Ctrl -> Editing.moveToDocumentStart selecting (runtime ()).Session
-                    | Key.Home -> Editing.moveToLineStart selecting (runtime ()).Session
-                    | Key.End when modifiers.Ctrl -> Editing.moveToDocumentEnd selecting (runtime ()).Session
-                    | Key.End -> Editing.moveToLineEnd selecting (runtime ()).Session
-                    | Key.KeyA when modifiers.Ctrl -> Editing.selectAll (runtime ()).Session
-                    | _ -> (runtime ()).Session
+                    let updated =
+                        match key with
+                        | Key.Backspace when modifiers.Ctrl -> Editing.deleteWordLeft (runtime ()).Session
+                        | Key.Backspace -> Editing.deleteBackward (runtime ()).Session
+                        | Key.Delete when modifiers.Ctrl -> Editing.deleteWordRight (runtime ()).Session
+                        | Key.Delete -> Editing.deleteForward (runtime ()).Session
+                        | Key.ArrowLeft when modifiers.Ctrl -> Editing.moveWordLeft selecting (runtime ()).Session
+                        | Key.ArrowLeft -> Editing.moveLeft selecting (runtime ()).Session
+                        | Key.ArrowRight when modifiers.Ctrl -> Editing.moveWordRight selecting (runtime ()).Session
+                        | Key.ArrowRight -> Editing.moveRight selecting (runtime ()).Session
+                        | Key.Home when modifiers.Ctrl -> Editing.moveToDocumentStart selecting (runtime ()).Session
+                        | Key.Home -> Editing.moveToLineStart selecting (runtime ()).Session
+                        | Key.End when modifiers.Ctrl -> Editing.moveToDocumentEnd selecting (runtime ()).Session
+                        | Key.End -> Editing.moveToLineEnd selecting (runtime ()).Session
+                        | Key.KeyA when modifiers.Ctrl -> Editing.selectAll (runtime ()).Session
+                        | _ -> (runtime ()).Session
 
-                apply updated
+                    apply updated
 
         let copyText () =
             match Editing.copy (runtime ()).Session with

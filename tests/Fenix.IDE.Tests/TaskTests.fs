@@ -148,6 +148,7 @@ let private runTaskWithInspection (requireInspection: bool) (root: string) mode 
           SymbolInfo = fun _ _ _ _ -> Error "sin FCS"
           References = fun _ _ _ _ -> Error "sin FCS"
           Rename = fun _ _ _ _ _ -> Error "sin FCS"
+          SpawnSubagent = fun _ _ -> Ok "subagente"
           CommandDefinitions = fun () -> []
           ExecuteCommand = fun _ _ -> Error "sin comandos" }
 
@@ -718,6 +719,29 @@ let tests =
                       Expect.isSome run.StopReason "The missing evidence is explained"
                       Expect.equal run.Evidence [] "No inspection evidence was collected")
           }
+          test "an agent can ask a focused subagent for a second opinion" {
+              fixture (fun root ->
+                  let provider =
+                      ScriptProvider
+                          [ tool "spawn_subagent" """{"prompt":"Revisá el enfoque"}"""
+                            [ TextDelta "listo"; MessageCompleted Stop ] ]
+
+                  let result, _, _, _, _ = runTask root WorktreeTask provider []
+
+                  match result with
+                  | Error error -> failtest error
+                  | Ok run ->
+                      let output =
+                          run.Messages
+                          |> List.collect (fun message -> message.Content)
+                          |> List.choose (function
+                              | ToolResultContent result -> Some result.Content
+                              | _ -> None)
+
+                      Expect.isTrue
+                          (output |> List.exists (fun value -> value.Contains "subagente"))
+                          "The subagent result is returned to the parent")
+          }
           test "generic file tools cannot patch design documents" {
               fixture (fun root ->
                   let design =
@@ -803,6 +827,7 @@ let tests =
                         SymbolInfo = fun _ _ _ _ -> Error "sin FCS"
                         References = fun _ _ _ _ -> Error "sin FCS"
                         Rename = fun _ _ _ _ _ -> Error "sin FCS"
+                        SpawnSubagent = fun _ _ -> Ok "subagente"
                         CommandDefinitions = fun () -> []
                         ExecuteCommand = fun _ _ -> Error "sin comandos" }
 
@@ -885,6 +910,7 @@ let tests =
                         SymbolInfo = fun _ _ _ _ -> Error "sin FCS"
                         References = fun _ _ _ _ -> Error "sin FCS"
                         Rename = fun _ _ _ _ _ -> Error "sin FCS"
+                        SpawnSubagent = fun _ _ -> Ok "subagente"
                         CommandDefinitions = fun () -> []
                         ExecuteCommand = fun _ _ -> Error "sin comandos" }
 
@@ -970,6 +996,7 @@ let tests =
                         SymbolInfo = fun _ _ _ _ -> Error "sin FCS"
                         References = fun _ _ _ _ -> Error "sin FCS"
                         Rename = fun _ _ _ _ _ -> Error "sin FCS"
+                        SpawnSubagent = fun _ _ -> Ok "subagente"
                         CommandDefinitions = fun () -> []
                         ExecuteCommand = fun _ _ -> Error "sin comandos" }
 

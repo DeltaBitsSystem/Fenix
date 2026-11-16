@@ -251,6 +251,12 @@ module Ide =
                     { state.TaskDraft with
                         Acceptance = value } },
             Cmd.none
+        | TaskDraftAutoStartChanged value ->
+            { state with
+                TaskDraft =
+                    { state.TaskDraft with
+                        AutoStart = value } },
+            Cmd.none
         | TaskDraftModelChanged value ->
             { state with
                 TaskDraft = { state.TaskDraft with Model = value } },
@@ -274,19 +280,37 @@ module Ide =
         | CreateTask when state.TaskBusy -> state, Cmd.none
         | CreateTask ->
             let draft = state.TaskDraft
+            let objective = draft.Objective.Trim()
 
-            if
-                String.IsNullOrWhiteSpace draft.Title
-                || String.IsNullOrWhiteSpace draft.Objective
-            then
+            if String.IsNullOrWhiteSpace objective then
                 { state with
-                    TaskError = Some "La tarea necesita título y objetivo." },
+                    TaskError = Some "La tarea necesita un objetivo." },
                 Cmd.none
             else
                 let workspace = state.Project.RootPath
-                let title = draft.Title.Trim()
-                let objective = draft.Objective.Trim()
-                let acceptance = draft.Acceptance.Trim()
+
+                let derivedTitle =
+                    objective.Split('\n')
+                    |> Array.tryHead
+                    |> Option.defaultValue objective
+                    |> fun value -> value.Trim()
+
+                let title =
+                    if String.IsNullOrWhiteSpace draft.Title then
+                        if derivedTitle.Length > 64 then
+                            derivedTitle.Substring(0, 64).TrimEnd()
+                        else
+                            derivedTitle
+                    else
+                        draft.Title.Trim()
+
+                let acceptance =
+                    if String.IsNullOrWhiteSpace draft.Acceptance then
+                        "Compila, los tests pasan y la UI se verifica con inspect_app cuando corresponde."
+                    else
+                        draft.Acceptance.Trim()
+
+                let autoStart = draft.AutoStart
                 let mode = draft.Mode
                 let candidate = draft.CandidateProject.Trim()
 
@@ -309,7 +333,7 @@ module Ide =
 
                               match result with
                               | Result.Error error ->
-                                  IdeRuntime.post (fun () -> dispatch (TaskCreated(Result.Error error)))
+                                  IdeRuntime.post (fun () -> dispatch (TaskCreated(Result.Error error, autoStart)))
                               | Ok context ->
                                   let candidateProject =
                                       if candidate = "" then
@@ -353,7 +377,7 @@ module Ide =
                                         DurationMs = 0L
                                         Error = None }
 
-                                  IdeRuntime.post (fun () -> dispatch (TaskCreated(Ok task))))
+                                  IdeRuntime.post (fun () -> dispatch (TaskCreated(Ok task, autoStart))))
                       )
                       |> ignore ]
         | TasksLoaded tasks ->
@@ -377,13 +401,13 @@ module Ide =
                 Tasks = tasks
                 SelectedTaskId = selected },
             Cmd.none
-        | TaskCreated(Result.Error error) ->
+        | TaskCreated(Result.Error error, _) ->
             { state with
                 TaskBusy = false
                 TaskError = Some error
                 TaskMessage = error },
             Cmd.none
-        | TaskCreated(Ok task) ->
+        | TaskCreated(Ok task, autoStart) ->
             let next =
                 { state with
                     Tasks = task :: state.Tasks
@@ -391,9 +415,19 @@ module Ide =
                     TaskBusy = false
                     TaskDraft = TaskDraft.initial
                     TaskDraftOpen = false
-                    TaskMessage = "Tarea creada en " + TaskTypes.modeText task.Mode + "." }
+                    TaskMessage =
+                        (if autoStart then
+                             "Tarea creada; iniciando el agente."
+                         else
+                             "Tarea creada en " + TaskTypes.modeText task.Mode + ".") }
 
-            next, persistTasks next
+            let start: Cmd<IdeMsg> =
+                if autoStart then
+                    [ fun dispatch -> dispatch (StartTask task.Id) ]
+                else
+                    Cmd.none
+
+            next, persistTasks next @ start
         | SelectTask id ->
             { state with
                 SelectedTaskId = Some id

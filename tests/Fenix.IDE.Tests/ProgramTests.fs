@@ -361,6 +361,45 @@ let tests =
                       shell.Background.Value.Color
                       (Color.rgb 18uy 52uy 86uy)
                       "Editing the Studio design changes the running shell"
+          testCase "Enter in the task composer starts an agent task"
+          <| fun () ->
+              let initial = state ()
+
+              let state =
+                  { initial with
+                      StudioPanel = TasksPanel
+                      TaskDraft =
+                          { initial.TaskDraft with
+                              Objective = "Mejorar el rail" } }
+
+              let messages = ResizeArray<IdeMsg>()
+
+              let root = IdeView.view state (fun message -> messages.Add message)
+
+              let rec findByKey key (element: Element) =
+                  if element.Key = Some key then
+                      Some element
+                  else
+                      element.Children |> List.tryPick (findByKey key)
+
+              let input =
+                  findByKey "task.quick" root
+                  |> Option.defaultWith (fun () -> failtest "The task composer is missing")
+
+              match input.OnKeyDown with
+              | Some handler ->
+                  handler
+                      Key.Enter
+                      { Ctrl = false
+                        Shift = false
+                        Alt = false
+                        Meta = false }
+              | None -> failtest "The task composer does not handle keys"
+
+              Expect.equal
+                  (List.ofSeq messages)
+                  [ TaskDraftAutoStartChanged true; CreateTask ]
+                  "Enter marks the task to auto-start and creates it"
           testCase "run button stays clickable with dirty buffers"
           <| fun () ->
               let initial = state ()
