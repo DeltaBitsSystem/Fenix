@@ -1088,7 +1088,7 @@ module TaskPanel =
                 TaskTypes.formatDuration task.DurationMs
 
         vstack
-            [ widthFill; align Align.Start; gap 12f; padding 14f ]
+            [ widthFill; align Align.Start; gap 12f; padding 14f; shrink 0f ]
             [ headerCard state task
               match task.Error with
               | Some error ->

@@ -9,6 +9,17 @@ open System.Threading.Tasks
 open Fenix.Ai
 
 module TaskRunner =
+    let defaultReferenceRoot =
+        match Environment.GetEnvironmentVariable "FENIX_TOOLKIT_ROOT" with
+        | value when not (String.IsNullOrWhiteSpace value) && Directory.Exists value -> Some(Path.GetFullPath value)
+        | _ ->
+            let candidate = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
+
+            if Directory.Exists(Path.Combine(candidate, "src")) then
+                Some candidate
+            else
+                None
+
     let contextOf (task: StudioTask) =
         { MainRoot = task.Workspace
           RepositoryRoot = task.RepositoryRoot
@@ -22,6 +33,7 @@ module TaskRunner =
             task.RepositoryRoot <> ""
             && (Directory.Exists(Path.Combine(task.RepositoryRoot, ".git"))
                 || File.Exists(Path.Combine(task.RepositoryRoot, ".git")))
+          ReferenceRoot = defaultReferenceRoot
           CopyManifest = Map.empty }
 
     let private searchWorkspace (context: TaskWorkspaceContext) (query: string) =
@@ -74,7 +86,12 @@ module TaskRunner =
         let host =
             { Root = context.Root
               Mode = task.Mode
-              ReadFile = TaskWorkspace.readFile context
+              ReadFile =
+                (fun path ->
+                    match TaskWorkspace.readFile context path with
+                    | Ok(Some content) -> Ok(Some content)
+                    | Ok None -> TaskWorkspace.readReferenceFile context path
+                    | Error _ -> TaskWorkspace.readReferenceFile context path)
               ListFiles = fun () -> StudioAi.files context.Root
               Search = fun query -> searchWorkspace context query
               ApplyPatch =
@@ -314,10 +331,30 @@ module TaskRunner =
             with _ ->
                 None
 
+        let referenceContext =
+            match context.ReferenceRoot with
+            | None -> None
+            | Some root ->
+                let files =
+                    TaskWorkspace.listReferenceFiles context
+                    |> List.truncate 80
+                    |> String.concat "\n"
+
+                Some(
+                    "Raiz de referencia Fenix (solo lectura): "
+                    + root
+                    + "\nArchivos utiles:\n"
+                    + files
+                )
+
         let contextText =
-            match designContext with
-            | Some value -> contextText + "\n" + value
-            | None -> contextText
+            contextText
+            + (designContext
+               |> Option.map (fun value -> "\n" + value)
+               |> Option.defaultValue "")
+            + (referenceContext
+               |> Option.map (fun value -> "\n" + value)
+               |> Option.defaultValue "")
 
         let requireInspection = designContext.IsSome
 

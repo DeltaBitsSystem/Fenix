@@ -20,6 +20,7 @@ type TaskWorkspaceContext =
       BaseRef: string
       IsWorktree: bool
       IsGit: bool
+      ReferenceRoot: string option
       CopyManifest: Map<string, string> }
 
 module TaskWorkspace =
@@ -96,7 +97,13 @@ module TaskWorkspace =
         || name = ".pypirc"
 
     let private safeRelative (root: string) (path: string) =
-        ProjectSystem.resolvePath root path
+        let relative =
+            if Path.IsPathRooted path then
+                Path.GetRelativePath(Path.GetFullPath root, Path.GetFullPath path)
+            else
+                path
+
+        ProjectSystem.resolvePath root relative
         |> Result.bind (fun full ->
             let relative = Path.GetRelativePath(root, full).Replace('\\', '/')
             let parts = relative.Split('/')
@@ -182,8 +189,15 @@ module TaskWorkspace =
 
         writeAtomic (manifestPath root) json
 
-    let create (mode: TaskMode) (workspace: string) (title: string) (cancellation: CancellationToken) =
+    let createWithReference
+        (referenceRoot: string option)
+        (mode: TaskMode)
+        (workspace: string)
+        (title: string)
+        (cancellation: CancellationToken)
+        =
         let workspace = Path.GetFullPath workspace
+        let referenceRoot = referenceRoot |> Option.map Path.GetFullPath
 
         match ensureProject workspace with
         | Error error -> Error error
@@ -203,6 +217,7 @@ module TaskWorkspace =
                       BaseRef = ""
                       IsWorktree = false
                       IsGit = gitRoot workspace |> Option.isSome
+                      ReferenceRoot = referenceRoot
                       CopyManifest = Map.empty }
             | WorktreeTask ->
                 match gitRoot workspace with
@@ -227,6 +242,7 @@ module TaskWorkspace =
                               BaseRef = "HEAD"
                               IsWorktree = true
                               IsGit = true
+                              ReferenceRoot = referenceRoot
                               CopyManifest = Map.empty }
                     else
                         let detail = result.Output |> List.map (fun line -> line.Text) |> String.concat "\n"
@@ -255,9 +271,58 @@ module TaskWorkspace =
                               BaseRef = ""
                               IsWorktree = false
                               IsGit = false
+                              ReferenceRoot = referenceRoot
                               CopyManifest = manifest }
                     with error ->
                         Error("No se pudo crear la copia de la tarea: " + error.Message)
+
+    let create (mode: TaskMode) (workspace: string) (title: string) (cancellation: CancellationToken) =
+        createWithReference None mode workspace title cancellation
+
+    let readReferenceFile (context: TaskWorkspaceContext) (path: string) =
+        match context.ReferenceRoot with
+        | None -> Ok None
+        | Some root ->
+            safeRelative root path
+            |> Result.bind (fun full ->
+                try
+                    if not (File.Exists full) then
+                        Ok None
+                    elif (FileInfo full).Length > 192_000L then
+                        Error "El archivo de referencia supera el límite de lectura (192 KB)."
+                    else
+                        let text = File.ReadAllText full
+
+                        if text.Contains '\u0000' then
+                            Error "Archivo binario excluido."
+                        elif Regex.IsMatch(text, "sk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----") then
+                            Error "El archivo parece contener una credencial y se excluyó del contexto."
+                        else
+                            Ok(Some text)
+                with error ->
+                    Error error.Message)
+
+    let listReferenceFiles (context: TaskWorkspaceContext) =
+        match context.ReferenceRoot with
+        | None -> []
+        | Some root ->
+            try
+                Directory.EnumerateFiles(root, "*.fs", SearchOption.AllDirectories)
+                |> Seq.filter (fun path ->
+                    let relative = Path.GetRelativePath(root, path).Replace('\\', '/')
+                    let parts = relative.Split('/')
+
+                    not (parts |> Array.exists excludedDirectories.Contains)
+                    && not (
+                        Path
+                            .GetFileName(path)
+                            .EndsWith(".Generated.fs", StringComparison.OrdinalIgnoreCase)
+                    ))
+                |> Seq.map (fun path -> Path.GetRelativePath(root, path).Replace('\\', '/'))
+                |> Seq.truncate 120
+                |> Seq.toList
+            with _ ->
+                []
 
     let cleanup (context: TaskWorkspaceContext) =
         try

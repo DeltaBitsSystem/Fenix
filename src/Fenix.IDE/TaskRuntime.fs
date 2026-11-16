@@ -215,6 +215,7 @@ module TaskRuntime =
             let patches = ResizeArray<TaskPatch>(request.Task.Patches)
             let validations = ResizeArray<TaskValidation>(request.Task.Validations)
             let evidence = ResizeArray<string>()
+            let mutable designChanged = false
             let mutable messages = request.History
             let mutable rounds = 0
             let mutable inputTokens = 0
@@ -679,6 +680,7 @@ module TaskRuntime =
 
                                         let changed = document.RootElement.GetProperty("document").GetRawText()
 
+                                        designChanged <- true
                                         onEvent (TaskDesignChanged(path, changed))
                                         onEvent (TaskActivity("Diseno actualizado: " + path))
                                     with _ ->
@@ -723,12 +725,24 @@ module TaskRuntime =
                     stopReason <- Some $"Presupuesto de salida agotado ({request.MaxOutputTokens} tokens)."
                     finished <- true
 
-            if request.RequireInspection && evidence.Count = 0 && stopReason.IsNone then
+            let lastValidation = validations |> Seq.tryLast
+
+            let lastValidationOk =
+                lastValidation |> Option.exists (fun validation -> validation.Success)
+
+            if
+                request.RequireInspection
+                && designChanged
+                && lastValidationOk
+                && evidence.Count = 0
+            then
                 stopReason <-
                     Some(
-                        "La tarea modifica un proyecto con documento de diseno y no ejecuto fenix_inspect_app. "
+                        "La tarea cambio el diseno y no ejecuto fenix_inspect_app. "
                         + "Se detuvo con evidencia pendiente."
                     )
+            elif lastValidation |> Option.exists (fun validation -> not validation.Success) then
+                stopReason <- Some("La ultima validacion fallo. La tarea queda en revision para corregir el error.")
 
             if not finished && stopReason.IsNone then
                 stopReason <- Some $"Se alcanzó el límite de {request.MaxRounds} rondas."

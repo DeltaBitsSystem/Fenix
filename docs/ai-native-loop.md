@@ -35,6 +35,8 @@
   opinion; the subagent has no tools and returns findings to the same session.
 - The harness owns the complex-task loop: tool calls, live edits, file reload,
   build/tests, semantic inspection, evidence and bounded budgets.
+- The agent can read the Fenix toolkit root as a read-only reference, so an app
+  outside the repository can still use the real F# API instead of guessing.
 
 ## 1. Goal
 

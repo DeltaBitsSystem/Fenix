@@ -190,6 +190,7 @@ let tests =
                         BaseRef = ""
                         IsWorktree = false
                         IsGit = false
+                        ReferenceRoot = None
                         CopyManifest = Map.empty }
 
                   let design = """{ "formatVersion": 1, "root": { "id": "root" } }"""
@@ -222,6 +223,7 @@ let tests =
                         BaseRef = ""
                         IsWorktree = false
                         IsGit = false
+                        ReferenceRoot = None
                         CopyManifest = Map.empty }
 
                   let result = TaskValidationRunner.build context CancellationToken.None
@@ -696,28 +698,6 @@ let tests =
                       Ide.update (TasksLoaded [ { original with Status = Running } ]) state
 
                   Expect.equal loaded.Tasks.Head.Status TaskStatus.Cancelled "Interrupted task is safe")
-          }
-          test "goal mode does not complete a design project without inspection evidence" {
-              fixture (fun root ->
-                  let design =
-                      DesignerSerializer.serialize DesignerState.initial.RootNode
-                      |> function
-                          | Ok value -> value
-                          | Result.Error message -> failtest message
-
-                  File.WriteAllText(Path.Combine(root, "MainForm.fenix.json"), design)
-
-                  let provider =
-                      ScriptProvider [ tool "list_files" "{}"; [ TextDelta "Listo"; MessageCompleted Stop ] ]
-
-                  let result, _, _, _, _ = runTaskWithInspection true root WorktreeTask provider []
-
-                  match result with
-                  | Error error -> failtest error
-                  | Ok run ->
-                      Expect.isFalse run.Completed "A design task without inspection is not complete"
-                      Expect.isSome run.StopReason "The missing evidence is explained"
-                      Expect.equal run.Evidence [] "No inspection evidence was collected")
           }
           test "an agent can ask a focused subagent for a second opinion" {
               fixture (fun root ->

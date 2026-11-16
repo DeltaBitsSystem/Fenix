@@ -9,6 +9,8 @@
 > pausa mientras corre. Por defecto trabaja en vivo sobre el workspace y abre los
 > archivos modificados; worktree queda como opción aislada. El agente principal
 > puede usar `spawn_subagent` para una segunda opinión read-only en la sesión.
+> La raíz del toolkit Fenix se expone como referencia de solo lectura para que
+> una app externa pueda leer las APIs reales sin permiso de escritura.
 >
 > Implementado: tareas persistentes, worktree/copia aislada, herramientas
 > read/search/apply/build/test/format/diff, diff y aplicación a main, candidata
