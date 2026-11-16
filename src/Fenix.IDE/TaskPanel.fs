@@ -396,7 +396,7 @@ module TaskPanel =
 
         let detail =
             status
-            |> Option.defaultValue "Sin verificar. Guardá la API key en el Asistente o definí DEEPSEEK_API_KEY."
+            |> Option.defaultValue "Sin verificar. Guardá la API key acá o definí DEEPSEEK_API_KEY."
 
         card
             theme
@@ -411,6 +411,18 @@ module TaskPanel =
                           shrink 0f ]
                     vstack [ grow 1f; height 1f; shrink 1f ] []
                     textButton theme "Comprobar" true (fun () -> dispatch CheckAssistantKey) ]
+              TextInput.create
+                  theme
+                  state.Assistant.KeyDraft
+                  "API key de DeepSeek"
+                  [ key "task.key"; height 26f; masked true; enabled (not state.TaskBusy) ]
+                  (AssistantKeyChanged >> dispatch)
+              hstack
+                  [ gap 4f; wrap Wrap.Wrap; shrink 0f ]
+                  [ textButton theme "Guardar" (not state.TaskBusy && state.Assistant.KeyDraft.Trim() <> "") (fun () ->
+                        dispatch SaveAssistantKey)
+                    textButton theme "Probar" (not state.TaskBusy) (fun () -> dispatch TestAssistantConnection)
+                    textButton theme "Borrar" (not state.TaskBusy) (fun () -> dispatch RemoveAssistantKey) ]
               captionText theme detail ]
 
     let private draftForm (state: IdeState) dispatch =
@@ -445,9 +457,11 @@ module TaskPanel =
                   onClick (fun () -> dispatch (TaskDraftModeChanged mode)) ]
 
         let description =
-            if state.TaskDraft.Mode = WorktreeTask then
-                "Worktree aislado. El workspace principal no se toca hasta aplicar el resultado."
-            else
+            match state.TaskDraft.Mode with
+            | WorktreeTask -> "Worktree aislado. El workspace principal no se toca hasta aplicar el resultado."
+            | LiveTask ->
+                "En vivo. El agente edita el workspace actual; cada archivo modificado se abre en el editor para revisar las líneas."
+            | QuickEditTask ->
                 "Edición rápida. Propone archivos en el workspace actual; cada archivo se aplica con confirmación."
 
         vstack
@@ -606,7 +620,7 @@ module TaskPanel =
             [ hstack
                   [ gap 6f; widthFill; align Align.Center; shrink 0f ]
                   [ text
-                        "TAREAS"
+                        "SESIONES"
                         [ textStyle
                               { toTextStyle theme.Text.Primary with
                                   Size = 11f
@@ -614,7 +628,7 @@ module TaskPanel =
                           shrink 0f ]
                     pill theme (string state.Tasks.Length) theme.Text.Secondary.Color theme.SurfaceRaised
                     vstack [ grow 1f; height 1f; shrink 1f ] []
-                    textButton theme "Asistente" true (fun () -> dispatch (SelectStudioPanel AssistantPanel)) ]
+                    textButton theme "Agente" true (fun () -> dispatch (SelectStudioPanel TasksPanel)) ]
               aiStatusCard state dispatch
               draft
               yield! designCard state dispatch
@@ -634,7 +648,7 @@ module TaskPanel =
                     if state.Tasks.IsEmpty && not state.TaskDraftOpen then
                         captionText
                             theme
-                            "Todavía no hay tareas. Una tarea trabaja en un worktree aislado y deja diff, validaciones y evidencia." ] ]
+                            "Todavía no hay sesiones. Escribí abajo y apretá Enter: el agente edita en vivo y abre los archivos modificados." ] ]
 
     let private patchCard (theme: Theme) (task: StudioTask) (patch: TaskPatch) dispatch =
         vstack
@@ -899,7 +913,7 @@ module TaskPanel =
 
         let credential =
             state.Assistant.KeyStatus
-            |> Option.defaultValue "sin verificar: guardá la API key en el Asistente"
+            |> Option.defaultValue "sin verificar: guardá la API key arriba"
 
         let workspaceLabel = if task.Branch = "" then "Workspace" else "Worktree"
 
@@ -1135,49 +1149,66 @@ module TaskPanel =
                         (sprintf "entrada %s" (TaskTypes.formatTokens task.InputTokens))
                     metricCard theme "Duración" duration "desde la creación" ] ]
 
-    let view (state: IdeState) (dispatch: IdeMsg -> unit) =
+    let sessions (state: IdeState) (dispatch: IdeMsg -> unit) = taskList state dispatch
+
+    let chat (state: IdeState) (dispatch: IdeMsg -> unit) =
         let theme = state.Theme
 
         let selected =
             state.SelectedTaskId
             |> Option.bind (fun id -> state.Tasks |> List.tryFind (fun task -> task.Id = id))
 
-        let emptyParagraph style value =
-            text
-                value
-                [ maxWidth 720f
-                  textStyle style
-                  textWrap true
-                  textAlign TextAlign.Center
-                  shrink 0f ]
+        let header =
+            hstack
+                [ height theme.Metrics.PanelHeaderHeight
+                  widthFill
+                  shrink 0f
+                  paddingHorizontal 10f
+                  gap 6f
+                  align Align.Center
+                  background { Color = theme.Surface }
+                  border
+                      { Width = theme.BorderWidth
+                        Color = theme.Chrome.Border } ]
+                [ text
+                      "AGENTE"
+                      [ textStyle
+                            { toTextStyle theme.Text.Primary with
+                                Size = 12f
+                                Bold = true }
+                        shrink 0f ]
+                  match selected with
+                  | Some task -> statusPill theme task.Status
+                  | None -> pill theme "sin sesión" theme.Text.Muted.Color theme.SurfaceRaised
+                  vstack [ grow 1f; height 1f; shrink 1f ] []
+                  text
+                      (selected
+                       |> Option.map (fun task -> task.Title)
+                       |> Option.defaultValue "Nueva sesión")
+                      [ textStyle
+                            { toTextStyle theme.Text.Secondary with
+                                Size = 10.5f }
+                        textWrap true
+                        shrink 1f ] ]
 
-        let emptyState =
+        let empty =
             vstack
                 [ grow 1f
-                  heightFill
                   widthFill
+                  heightFill
                   padding 24f
-                  gap 10f
+                  gap 8f
                   align Align.Center
                   justify Justify.Center ]
                 [ text
-                      "Centro de tareas"
+                      "Hablale al agente"
                       [ textStyle
                             { toTextStyle theme.Text.Primary with
-                                Size = 20f
+                                Size = 18f
                                 Bold = true } ]
-                  emptyParagraph
-                      (toTextStyle theme.Text.Secondary)
-                      "Una tarea es un agente con worktree aislado: lee el proyecto y el diseño, aplica cambios validados, compila, corre tests y verifica la UI con inspección semántica."
-                  emptyParagraph
-                      { toTextStyle theme.Text.Muted with
-                          Size = 9.5f }
-                      "Para preguntas rápidas o propuestas sin worktree, usá el Asistente (chat)."
-                  hstack
-                      [ gap 4f; wrap Wrap.Wrap; justify Justify.Center; shrink 0f ]
-                      [ primaryButton theme "Nueva tarea" (not state.TaskBusy) (fun () -> dispatch OpenTaskDraft)
-                        actionButton theme "Abrir asistente" true (fun () ->
-                            dispatch (SelectStudioPanel AssistantPanel)) ] ]
+                  captionText
+                      theme
+                      "Escribí abajo qué querés implementar o diseñar. Enter inicia el agente en el workspace, ejecuta build/tests y abre los archivos que modifica. En Avanzado podés aislarlo en un worktree." ]
 
         let composer =
             vstack
@@ -1192,43 +1223,50 @@ module TaskPanel =
                 [ TextInput.create
                       theme
                       state.TaskDraft.Objective
-                      "Describí qué querés implementar o diseñar y apretá Enter…"
+                      (if selected.IsSome then
+                           "Seguí la sesión: escribí el siguiente paso y apretá Enter…"
+                       else
+                           "Escribí qué querés implementar o diseñar y apretá Enter…")
                       [ key "task.quick"
                         height 40f
                         enabled (not state.TaskBusy)
                         onSubmit (fun () ->
                             if not state.TaskBusy && not (String.IsNullOrWhiteSpace state.TaskDraft.Objective) then
-                                dispatch (TaskDraftAutoStartChanged true)
-                                dispatch CreateTask) ]
+                                match selected with
+                                | Some task -> dispatch (TaskFollowUpPrompt(task.Id, state.TaskDraft.Objective))
+                                | None ->
+                                    dispatch (TaskDraftAutoStartChanged true)
+                                    dispatch CreateTask) ]
                       (TaskDraftObjectiveChanged >> dispatch)
                   hstack
                       [ gap 6f; widthFill; align Align.Center; shrink 0f ]
-                      [ text
-                            "Enter crea una tarea aislada y arranca el agente. Podés ajustar todo en Avanzado."
-                            [ textStyle
-                                  { toTextStyle theme.Text.Muted with
-                                      Size = 9.5f }
-                              textWrap true
-                              textAlign TextAlign.Left
-                              shrink 0f ]
+                      [ captionText
+                            theme
+                            "Enter crea una tarea y arranca el agente. Build, tests e inspección incluidos."
                         vstack [ grow 1f; height 1f; shrink 1f ] []
-                        actionButton theme "Avanzado" (not state.TaskBusy) (fun () -> dispatch OpenTaskDraft) ] ]
+                        if state.TaskBusy then
+                            actionButton theme "Detener" true (fun () ->
+                                dispatch (
+                                    StopTask(
+                                        selected |> Option.map (fun task -> task.Id) |> Option.defaultValue Guid.Empty
+                                    )
+                                ))
+                        else
+                            actionButton theme "Avanzado" true (fun () -> dispatch OpenTaskDraft) ] ]
 
         vstack
-            [ grow 1f; heightFill; widthFill; background { Color = theme.Chrome.Canvas } ]
-            [ hstack
-                  [ grow 1f; widthFill; overflow Overflow.Hidden ]
-                  [ taskList state dispatch
-                    match selected with
-                    | Some task ->
-                        ScrollContainer.create
-                            theme
-                            [ key "task.detail"
-                              grow 1f
-                              widthFill
-                              heightFill
-                              direction Direction.Column
-                              overflow Overflow.Scroll ]
-                            [ detailView task state dispatch ]
-                    | None -> emptyState ]
+            [ grow 1f; widthFill; heightFill; background { Color = theme.Chrome.Canvas } ]
+            [ header
+              match selected with
+              | Some task ->
+                  ScrollContainer.create
+                      theme
+                      [ key "task.chat"
+                        grow 1f
+                        widthFill
+                        heightFill
+                        direction Direction.Column
+                        overflow Overflow.Scroll ]
+                      [ detailView task state dispatch ]
+              | None -> empty
               composer ]

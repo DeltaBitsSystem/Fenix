@@ -31,15 +31,6 @@ module Program =
         state <- { state with Mode = mode }
 
         match panel with
-        | Some AssistantPanel ->
-            state <-
-                { state with
-                    StudioPanel = AssistantPanel
-                    Assistant =
-                        { state.Assistant with
-                            Transcript = "Asistente listo para revisar propuestas del proyecto."
-                            KeyStatus =
-                                Some "La clave va al keyring del sistema; nunca al proyecto, logs ni al transcript." } }
         | Some TasksPanel -> state <- { state with StudioPanel = TasksPanel }
         | _ -> ()
 
@@ -74,7 +65,7 @@ module Program =
 
         let panel =
             match modeName with
-            | "assistant" -> Some AssistantPanel
+            | "assistant"
             | "tasks" -> Some TasksPanel
             | _ -> None
 

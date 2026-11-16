@@ -107,7 +107,6 @@ type StudioPanel =
     | PackagesPanel
     | ChangesPanel
     | SettingsPanel
-    | AssistantPanel
     | TasksPanel
 
 type LocalAction =
@@ -144,7 +143,7 @@ module TaskDraft =
           Objective = ""
           Acceptance = "Compila, los tests pasan y no hay regresiones"
           Model = "deepseek-chat"
-          Mode = WorktreeTask
+          Mode = LiveTask
           CandidateProject = ""
           CandidateArguments = ""
           AutoStart = false }
@@ -196,6 +195,7 @@ type IdeState =
       InspectorRatio: float32
       BottomRatio: float32
       EditorRatio: float32
+      AgentRatio: float32
       EditorFontSize: float32
       ThemeSettings: ThemeSettings
       Theme: Theme
@@ -270,6 +270,7 @@ type IdeMsg =
     | TaskCreated of Result<StudioTask, string> * autoStart: bool
     | SelectTask of System.Guid
     | StartTask of System.Guid
+    | TaskFollowUpPrompt of System.Guid * string
     | StopTask of System.Guid
     | TaskPrepared of StudioTask
     | TaskEventReceived of System.Guid * TaskEvent
@@ -420,6 +421,7 @@ module internal IdeModel =
           Inspector = state.InspectorRatio
           Bottom = state.BottomRatio
           Editor = state.EditorRatio
+          Agent = state.AgentRatio
           BottomVisible = state.BottomVisible
           FontSize = state.EditorFontSize
           ThemeVariant =
@@ -677,6 +679,7 @@ module internal IdeModel =
           InspectorRatio = 0.75f
           BottomRatio = 0.72f
           EditorRatio = 0.5f
+          AgentRatio = 0.45f
           EditorFontSize = 14f
           ThemeSettings = Themes.defaultSettings
           Theme = Themes.dark

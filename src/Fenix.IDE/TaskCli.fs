@@ -34,6 +34,7 @@ module TaskCli =
         | TaskStatusChanged status -> Console.WriteLine("\n[estado] " + TaskTypes.statusText status)
         | TaskCandidateChanged candidate -> Console.WriteLine("\n[candidata] " + candidate.Project)
         | TaskEvidence path -> Console.WriteLine("\n[evidencia] " + path)
+        | TaskDesignChanged(path, _) -> Console.WriteLine("\n[diseno] " + path)
 
     let private loadTask workspace id =
         TaskStore.load workspace |> List.tryFind (fun task -> task.Id = id)

@@ -465,6 +465,7 @@ type StudioLayout =
       Inspector: float32
       Bottom: float32
       Editor: float32
+      Agent: float32
       BottomVisible: bool
       FontSize: float32
       ThemeVariant: string
@@ -487,6 +488,7 @@ module StudioLayout =
           Inspector = 0.75f
           Bottom = 0.72f
           Editor = 0.5f
+          Agent = 0.45f
           BottomVisible = true
           FontSize = 14f
           ThemeVariant = "Dark"
@@ -558,7 +560,7 @@ module StudioLayout =
                             TaskLimits.defaults.MaxPatches }
 
             if
-                [ layout.Sidebar; layout.Inspector; layout.Bottom; layout.Editor ]
+                [ layout.Sidebar; layout.Inspector; layout.Bottom; layout.Editor; layout.Agent ]
                 |> List.forall valid
             then
                 layout

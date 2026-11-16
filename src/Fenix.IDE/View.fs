@@ -144,10 +144,6 @@ module IdeView =
             Shortcut = None
             Message = SelectStudioPanel SettingsPanel }
           { Menu = ToolsMenu
-            Title = "Abrir asistente DeepSeek"
-            Shortcut = None
-            Message = SelectStudioPanel AssistantPanel }
-          { Menu = ToolsMenu
             Title = "Centro de tareas y worktrees"
             Shortcut = None
             Message = SelectStudioPanel TasksPanel }
@@ -1696,451 +1692,6 @@ module IdeView =
                   | _ -> ()
                   modalButton theme "Cerrar" (fun () -> dispatch CloseCommandPalette) ])
 
-    let private assistantPanel (state: IdeState) dispatch =
-        let theme = state.Theme
-        let ai = state.Assistant
-        let credential = CredentialState.ofStatus ai.KeyStatus
-
-        let credentialTone =
-            match credential with
-            | CredentialPresent -> theme.Success
-            | CredentialMissing -> theme.Danger
-            | CredentialWorking -> theme.Warning
-            | CredentialUnchecked -> theme.Text.Muted.Color
-
-        let label value =
-            text
-                value
-                [ widthFill
-                  textStyle (toTextStyle theme.Text.Secondary)
-                  textWrap true
-                  textAlign TextAlign.Left
-                  shrink 0f ]
-
-        let caption value =
-            text
-                value
-                [ widthFill
-                  textStyle
-                      { toTextStyle theme.Text.Muted with
-                          Size = 9.5f }
-                  textWrap true
-                  textAlign TextAlign.Left
-                  shrink 0f ]
-
-        let mono value =
-            text
-                value
-                [ widthFill
-                  textStyle
-                      { FontFamily = theme.Typography.MonoFamily
-                        Size = 10f
-                        Color = theme.Text.Secondary.Color
-                        Bold = false
-                        Italic = false }
-                  textWrap true
-                  textAlign TextAlign.Left
-                  shrink 0f ]
-
-        let dot color =
-            vstack
-                [ width 6f
-                  height 6f
-                  shrink 0f
-                  cornerRadius 3f
-                  background { Color = color } ]
-                []
-
-        let pill value color backgroundColor =
-            hstack
-                [ height 18f
-                  shrink 0f
-                  paddingHorizontal 6f
-                  align Align.Center
-                  cornerRadius theme.CornerRadius
-                  background { Color = backgroundColor } ]
-                [ text
-                      value
-                      [ textStyle
-                            { toTextStyle theme.Text.Secondary with
-                                Color = color
-                                Size = 9.5f
-                                Bold = true }
-                        shrink 0f ] ]
-
-        let card (children: Element list) =
-            vstack
-                [ widthFill
-                  shrink 0f
-                  gap 7f
-                  padding 10f
-                  cornerRadius theme.CornerRadius
-                  background { Color = theme.SurfaceRaised }
-                  align Align.Start ]
-                children
-
-        let action captionValue available message =
-            button
-                captionValue
-                [ enabled available
-                  height theme.Metrics.ButtonHeight
-                  shrink 0f
-                  paddingHorizontal 8f
-                  cornerRadius theme.Metrics.ControlRadius
-                  textStyle (toTextStyle theme.Text.Secondary)
-                  onClick (fun () ->
-                      if available then
-                          dispatch message) ]
-
-        let primary captionValue available message =
-            button
-                captionValue
-                [ enabled available
-                  height theme.Metrics.ButtonHeight
-                  shrink 0f
-                  paddingHorizontal 10f
-                  cornerRadius theme.Metrics.ControlRadius
-                  background { Color = theme.Accent.Primary }
-                  textStyle (toTextStyle theme.Text.OnAccent)
-                  onClick (fun () ->
-                      if available then
-                          dispatch message) ]
-
-        let danger captionValue available message =
-            button
-                captionValue
-                [ enabled available
-                  height theme.Metrics.ButtonHeight
-                  shrink 0f
-                  paddingHorizontal 8f
-                  cornerRadius theme.Metrics.ControlRadius
-                  textStyle
-                      { toTextStyle theme.Text.Secondary with
-                          Color = theme.Danger }
-                  onClick (fun () ->
-                      if available then
-                          dispatch message) ]
-
-        let textAction captionValue available message =
-            button
-                captionValue
-                [ enabled available
-                  height 22f
-                  shrink 0f
-                  paddingHorizontal 6f
-                  cornerRadius theme.CornerRadius
-                  textStyle
-                      { toTextStyle theme.Text.Secondary with
-                          Size = 10.5f
-                          Color = theme.Accent.Primary }
-                  onClick (fun () ->
-                      if available then
-                          dispatch message) ]
-
-        let section (title: string) detail =
-            hstack
-                [ gap 6f; widthFill; align Align.Center; shrink 0f ]
-                [ text
-                      (title.ToUpperInvariant())
-                      [ textStyle
-                            { toTextStyle theme.Text.Muted with
-                                Size = 10f
-                                Bold = true }
-                        shrink 0f ]
-                  vstack [ grow 1f; height 1f; shrink 1f; background { Color = theme.Chrome.Border } ] []
-                  match detail with
-                  | Some value ->
-                      text
-                          value
-                          [ textStyle
-                                { toTextStyle theme.Text.Muted with
-                                    Size = 9.5f }
-                            shrink 0f ]
-                  | None -> () ]
-
-        let activityColor kind =
-            match kind with
-            | ActivityCommandFailed -> theme.Danger
-            | ActivityCommandSucceeded -> theme.Success
-            | ActivityInspection -> theme.Accent.Primary
-            | ActivityEdit -> theme.Warning
-            | ActivityRead -> theme.Text.Muted.Color
-            | _ -> theme.Text.Secondary.Color
-
-        let activityRow value =
-            let info = TaskTypes.activityInfo value
-
-            hstack
-                [ gap 8f; widthFill; align Align.Start; shrink 0f ]
-                [ vstack [ width 6f; shrink 0f; paddingTop 4f ] [ dot (activityColor info.Kind) ]
-                  vstack
-                      [ grow 1f; gap 1f; align Align.Start; shrink 0f ]
-                      [ text
-                            info.Label
-                            [ textStyle
-                                  { toTextStyle theme.Text.Secondary with
-                                      Color = activityColor info.Kind
-                                      Size = 10f
-                                      Bold = true }
-                              shrink 0f ]
-                        if not (System.String.IsNullOrWhiteSpace info.Detail) then
-                            text
-                                info.Detail
-                                [ textStyle
-                                      { toTextStyle theme.Text.Secondary with
-                                          Size = 10.5f }
-                                  textWrap true
-                                  textAlign TextAlign.Left
-                                  shrink 0f ] ] ]
-
-        let credentialCard =
-            card
-                [ hstack
-                      [ gap 6f; widthFill; align Align.Center; shrink 0f ]
-                      [ dot credentialTone
-                        text
-                            ("Estado · " + CredentialState.text credential)
-                            [ textStyle
-                                  { toTextStyle theme.Text.Secondary with
-                                      Color = credentialTone
-                                      Size = 10.5f
-                                      Bold = true }
-                              shrink 0f ]
-                        vstack [ grow 1f; height 1f; shrink 1f ] []
-                        action "Comprobar" (not ai.Busy) CheckAssistantKey ]
-                  text
-                      (ai.KeyStatus
-                       |> Option.defaultValue
-                           "Guardá la API key en el keyring o definí DEEPSEEK_API_KEY. Si existe, el keyring tiene prioridad.")
-                      [ textStyle
-                            { toTextStyle theme.Text.Secondary with
-                                Size = 10f }
-                        textWrap true
-                        textAlign TextAlign.Left
-                        shrink 0f ]
-                  TextInput.create
-                      theme
-                      ai.KeyDraft
-                      "API key de DeepSeek"
-                      [ key "assistant.key"; height 30f; masked true; enabled (not ai.Busy) ]
-                      (AssistantKeyChanged >> dispatch)
-                  hstack
-                      [ gap 4f; wrap Wrap.Wrap; shrink 0f ]
-                      [ primary "Guardar" (not ai.Busy && ai.KeyDraft.Trim() <> "") SaveAssistantKey
-                        danger "Borrar" (not ai.Busy) RemoveAssistantKey
-                        action "Probar conexión" (not ai.Busy) TestAssistantConnection ]
-                  caption "La credencial nunca se guarda en el proyecto, los logs ni el transcript." ]
-
-        let sessionCard =
-            card
-                [ hstack
-                      [ gap 6f; widthFill; align Align.Center; shrink 0f ]
-                      [ text
-                            "MODELO"
-                            [ textStyle
-                                  { toTextStyle theme.Text.Muted with
-                                      Size = 9.5f
-                                      Bold = true }
-                              shrink 0f ]
-                        vstack [ grow 1f; height 1f; shrink 1f ] []
-                        action "Nueva sesión" (not ai.Busy) NewAssistantSession ]
-                  TextInput.create
-                      theme
-                      ai.Model
-                      "Modelo"
-                      [ key "assistant.model"; height 30f; enabled (not ai.Busy) ]
-                      (AssistantModelChanged >> dispatch)
-                  caption "Chat sin worktree: lee fuentes autorizadas y propone archivos. No ejecuta build ni tests."
-                  text
-                      "WORKSPACE"
-                      [ textStyle
-                            { toTextStyle theme.Text.Muted with
-                                Size = 9.5f
-                                Bold = true }
-                        shrink 0f ]
-                  mono (
-                      ai.Workspace
-                      |> Option.defaultWith (fun () -> StudioAi.workspaceRoot state.Project.RootPath)
-                  ) ]
-
-        let conversationCard =
-            card
-                [ if ai.Transcript = "" then
-                      label
-                          "Pedí una mejora del proyecto. El asistente puede leer fuentes autorizadas del workspace y proponer archivos para tu revisión. Guardá primero tus cambios."
-
-                      caption "Para un agente con worktree, build, tests e inspección semántica, usá Tareas."
-                      textAction "Abrir centro de tareas" true (SelectStudioPanel TasksPanel)
-                  else
-                      text
-                          ai.Transcript
-                          [ textStyle (toTextStyle theme.Text.Secondary)
-                            textWrap true
-                            textAlign TextAlign.Left
-                            shrink 0f ] ]
-
-        let proposals =
-            if ai.Proposals.IsEmpty then
-                card
-                    [ caption
-                          "Todavía no hay propuestas. Ningún cambio se aplica sin tu confirmación y sin revisar el diff." ]
-            else
-                vstack
-                    [ widthFill; gap 6f; shrink 0f ]
-                    [ for proposal in ai.Proposals do
-                          let selected = ai.Selected = Some proposal.Id
-
-                          vstack
-                              [ widthFill
-                                shrink 0f
-                                gap 5f
-                                padding 9f
-                                cornerRadius theme.CornerRadius
-                                background { Color = theme.SurfaceRaised }
-                                border
-                                    { Width = if selected then theme.Focus.Width else theme.BorderWidth
-                                      Color =
-                                        if selected then
-                                            theme.Accent.Primary
-                                        else
-                                            theme.Chrome.Border }
-                                align Align.Start ]
-                              [ mono proposal.Path
-                                hstack
-                                    [ gap 6f; widthFill; align Align.Center; shrink 0f ]
-                                    [ pill
-                                          (if proposal.Applied then
-                                               "aplicado sin validar"
-                                           else
-                                               "pendiente")
-                                          (if proposal.Applied then theme.Warning else theme.Info)
-                                          theme.Surface
-                                      vstack [ grow 1f; height 1f; shrink 1f ] [] ]
-                                if not (System.String.IsNullOrWhiteSpace proposal.Reason) then
-                                    label proposal.Reason
-                                hstack
-                                    [ gap 4f; wrap Wrap.Wrap; shrink 0f ]
-                                    [ action "Revisar diff" true (ReviewAssistantProposal proposal.Id)
-                                      if proposal.Applied then
-                                          action "Deshacer" (not ai.Busy) (ApplyAssistantProposal(proposal.Id, true))
-                                      else
-                                          primary
-                                              "Aplicar"
-                                              (not ai.Busy && ai.Selected = Some proposal.Id && state.Mode = ReviewView)
-                                              (ApplyAssistantProposal(proposal.Id, false))
-
-                                          danger "Rechazar" (not ai.Busy) (RejectAssistantProposal proposal.Id) ]
-                                if not proposal.Applied && ai.Selected <> Some proposal.Id then
-                                    caption "Revisá el diff antes de aplicar: evita confirmar cambios a ciegas." ] ]
-
-        let activity = ai.Activity |> List.rev |> List.truncate 12 |> List.rev
-
-        vstack
-            [ heightFill; minWidth 300f; background { Color = theme.Surface } ]
-            [ hstack
-                  [ height theme.Metrics.PanelHeaderHeight
-                    shrink 0f
-                    paddingHorizontal 10f
-                    gap 6f
-                    align Align.Center
-                    border
-                        { Width = theme.BorderWidth
-                          Color = theme.Chrome.Border } ]
-                  [ text
-                        "Asistente"
-                        [ textStyle
-                              { toTextStyle theme.Text.Primary with
-                                  Size = 14f
-                                  Bold = true }
-                          shrink 0f ]
-                    pill "Chat" theme.Text.Primary.Color theme.Accent.Subtle
-                    vstack [ grow 1f; height 1f; shrink 1f ] []
-                    textAction "Tareas" true (SelectStudioPanel TasksPanel) ]
-              ScrollContainer.create
-                  theme
-                  [ key "assistant.content"
-                    grow 1f
-                    heightFill
-                    direction Direction.Column
-                    overflow Overflow.Scroll
-                    padding 10f
-                    gap 10f ]
-                  [ section "Credencial" None
-                    credentialCard
-                    section "Sesión" None
-                    sessionCard
-                    section
-                        "Conversación"
-                        (Some(
-                            if ai.Busy then
-                                "en curso"
-                            else
-                                sprintf "salida %s" (TaskTypes.formatTokens ai.OutputTokens)
-                        ))
-                    conversationCard
-                    match ai.Error with
-                    | Some error ->
-                        text
-                            error
-                            [ widthFill
-                              shrink 0f
-                              padding 8f
-                              cornerRadius theme.CornerRadius
-                              background { Color = theme.SurfaceRaised }
-                              border
-                                  { Width = theme.BorderWidth
-                                    Color = theme.Danger }
-                              textStyle
-                                  { toTextStyle theme.Text.Secondary with
-                                      Color = theme.Danger
-                                      Size = 10.5f }
-                              textWrap true
-                              textAlign TextAlign.Left ]
-                    | None -> ()
-                    if not activity.IsEmpty then
-                        section "Actividad" (Some(sprintf "%d eventos" activity.Length))
-
-                        card
-                            [ for item in activity do
-                                  activityRow item ]
-                    section "Propuestas" (Some(sprintf "%d" ai.Proposals.Length))
-                    proposals
-                    caption (
-                        sprintf
-                            "Tokens reportados: entrada %s · salida %s. Límites: 24 rondas, 40000 tokens de salida, 30 minutos."
-                            (TaskTypes.formatTokens ai.InputTokens)
-                            (TaskTypes.formatTokens ai.OutputTokens)
-                    )
-                    caption "Build y Tests se ejecutan desde la toolbar; el asistente no ejecuta comandos." ]
-              vstack
-                  [ padding 10f
-                    gap 6f
-                    shrink 0f
-                    background { Color = theme.Surface }
-                    border
-                        { Width = theme.BorderWidth
-                          Color = theme.Chrome.Border } ]
-                  [ TextInput.create
-                        theme
-                        ai.Prompt
-                        "Pedile una mejora al IDE…"
-                        [ key "assistant.prompt"
-                          height 38f
-                          cornerRadius theme.CornerRadius
-                          enabled (not ai.Busy)
-                          onSubmit (fun () ->
-                              if not ai.Busy && not (System.String.IsNullOrWhiteSpace ai.Prompt) then
-                                  dispatch SendAssistantPrompt) ]
-                        (AssistantPromptChanged >> dispatch)
-                    hstack
-                        [ gap 6f; widthFill; align Align.Center; shrink 0f ]
-                        [ caption "Enter para enviar · el asistente propone; no ejecuta build ni tests."
-                          vstack [ grow 1f; height 1f; shrink 1f ] []
-                          if ai.Busy then
-                              danger "Detener" true CancelAssistant
-                          else
-                              textAction "Tareas" true (SelectStudioPanel TasksPanel) ] ] ]
-
     let private toolsPanel (state: IdeState) dispatch =
         let theme = state.Theme
 
@@ -2153,7 +1704,6 @@ module IdeView =
         let content =
             match state.StudioPanel with
             | ExplorerPanel
-            | AssistantPanel
             | TasksPanel -> leftSidebar state dispatch
             | ChangesPanel ->
                 vstack
@@ -2283,7 +1833,6 @@ module IdeView =
                       action "Reducir fuente" (SetEditorFontSize(state.EditorFontSize - 1f))
                       label "Arrastra los divisores para ajustar los paneles."
                       action "Paleta y atajos" OpenCommandPalette
-                      action "Abrir asistente DeepSeek" (SelectStudioPanel AssistantPanel)
                       action "Abrir centro de tareas" (SelectStudioPanel TasksPanel)
                       label "API key: keyring del sistema o DEEPSEEK_API_KEY. Nunca se guarda en el proyecto."
                       label "Build/Run requieren guardar antes."
@@ -2443,8 +1992,7 @@ module IdeView =
                       (SwitchBottomPanel SearchTab)
                   item ChangesIcon "Cambios" (state.StudioPanel = ChangesPanel) (SelectStudioPanel ChangesPanel)
                   item PackagesIcon "NuGet" (state.StudioPanel = PackagesPanel) (SelectStudioPanel PackagesPanel)
-                  item TaskIcon "Tareas" (state.StudioPanel = TasksPanel) (SelectStudioPanel TasksPanel)
-                  item AssistantIcon "IA" (state.StudioPanel = AssistantPanel) (SelectStudioPanel AssistantPanel)
+                  item AssistantIcon "Agente" (state.StudioPanel = TasksPanel) (SelectStudioPanel TasksPanel)
                   item SettingsIcon "Ajustes" (state.StudioPanel = SettingsPanel) (SelectStudioPanel SettingsPanel) ]
 
         let split name direction ratio first second =
@@ -2496,10 +2044,8 @@ module IdeView =
                       mainWorkspace state dispatch previewSlots ]
 
         let workspace =
-            if state.StudioPanel = AssistantPanel then
-                split "inspector" Horizontal (min 0.65f state.InspectorRatio) center (assistantPanel state dispatch)
-            elif state.StudioPanel = TasksPanel then
-                center
+            if state.StudioPanel = TasksPanel then
+                split "agent" Horizontal state.AgentRatio center (TaskPanel.chat state dispatch)
             elif state.Mode = CodeView || state.Mode = ReviewView then
                 center
             else
@@ -2596,11 +2142,14 @@ module IdeView =
                 | _, Some dialog, _ -> projectDialogView theme dialog dispatch
                 | _, _, Some prompt -> filePromptView theme prompt dispatch
                 | None, None, None ->
-                    let workspaceContent =
+                    let sidebar =
                         if state.StudioPanel = TasksPanel then
-                            TaskPanel.view state dispatch
+                            TaskPanel.sessions state dispatch
                         else
-                            split "sidebar" Horizontal state.SidebarRatio (toolsPanel state dispatch) workspace
+                            toolsPanel state dispatch
+
+                    let workspaceContent =
+                        split "sidebar" Horizontal state.SidebarRatio sidebar workspace
 
                     let slots =
                         Map.ofList

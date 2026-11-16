@@ -433,6 +433,29 @@ module Ide =
                 SelectedTaskId = Some id
                 TaskError = None },
             Cmd.none
+        | TaskFollowUpPrompt(id, prompt) when state.TaskBusy || ProcessState.isActive state.Process ->
+            { state with
+                TaskMessage = "Detené la tarea o el proceso activo antes de continuar otra." },
+            Cmd.none
+        | TaskFollowUpPrompt(id, prompt) when String.IsNullOrWhiteSpace prompt -> state, Cmd.none
+        | TaskFollowUpPrompt(id, prompt) ->
+            match taskById id state with
+            | None -> state, Cmd.none
+            | Some task ->
+                let updated =
+                    { task with
+                        Objective = prompt.Trim()
+                        Status = TaskStatus.Running
+                        UpdatedAt = DateTimeOffset.Now
+                        Error = None }
+
+                let next =
+                    { state with
+                        Tasks = state.Tasks |> List.map (fun item -> if item.Id = id then updated else item)
+                        TaskDraft = { state.TaskDraft with Objective = "" }
+                        TaskMessage = "Continuando la sesión con una nueva petición…" }
+
+                next, [ fun dispatch -> dispatch (StartTask id) ]
         | StartTask id when state.TaskBusy || ProcessState.isActive state.Process ->
             { state with
                 TaskMessage = "Detené la tarea o el proceso activo antes de iniciar otra." },
@@ -624,6 +647,7 @@ module Ide =
                                 { task.Candidate with
                                     Evidence = task.Candidate.Evidence @ [ path ] }
                             UpdatedAt = DateTimeOffset.Now }
+                    | TaskDesignChanged _ -> task
 
                 let message =
                     match event with
@@ -645,7 +669,23 @@ module Ide =
                     | TaskStatusChanged _ -> true
                     | _ -> false
 
-                next, (if checkpoint then persistTasks next else Cmd.none)
+                let refreshLiveFile: Cmd<IdeMsg> =
+                    match event, task.Mode with
+                    | TaskPatchReady patch, LiveTask when patch.Applied ->
+                        [ fun dispatch ->
+                              ProjectSystem.loadFile patch.Path state.Project
+                              |> fun result -> dispatch (DocumentLoaded(patch.Path, result)) ]
+                    | TaskDesignChanged(path, document), LiveTask ->
+                        let current =
+                            Path.GetFullPath(Path.Combine(state.Project.RootPath, state.DesignDocumentPath))
+
+                        if Path.GetFullPath path = current then
+                            [ fun dispatch -> dispatch (DesignerLoaded(Ok(Some document))) ]
+                        else
+                            Cmd.none
+                    | _ -> Cmd.none
+
+                next, (if checkpoint then persistTasks next else Cmd.none) @ refreshLiveFile
         | TaskFinished(id, result) ->
             match taskById id state with
             | None -> state, Cmd.none
@@ -1360,7 +1400,7 @@ module Ide =
         | SendAssistantPrompt when state.Assistant.Busy -> state, Cmd.none
         | SendAssistantPrompt when state.Project.ProjectFilePath.IsNone ->
             { state with
-                StatusMessage = "Abrí un proyecto antes de usar el asistente." },
+                StatusMessage = "Abrí un proyecto antes de usar el agente." },
             Cmd.none
         | SendAssistantPrompt when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
             { state with
@@ -1402,9 +1442,7 @@ module Ide =
                     Error = None
                     Transcript = state.Assistant.Transcript + "\n\nVos: " + prompt + "\n\nDeepSeek: " }
 
-            { state with
-                Assistant = assistant
-                StudioPanel = AssistantPanel },
+            { state with Assistant = assistant },
             [ fun dispatch ->
                   let cancellation = StudioAiRuntime.start ()
 
@@ -1454,7 +1492,7 @@ module Ide =
                                   Result.Error "Tarea cancelada o límite de 30 minutos alcanzado."
                               | _ ->
                                   Result.Error
-                                      "Falló la conexión del asistente. Revisá la credencial, el modelo y la conexión."
+                                      "Falló la conexión del agente. Revisá la credencial, el modelo y la conexión."
 
                           StudioAiRuntime.finish cancellation
                           let result = result |> Result.mapError clean
@@ -1945,7 +1983,6 @@ module Ide =
                 | "PackagesPanel" -> PackagesPanel
                 | "ChangesPanel" -> ChangesPanel
                 | "SettingsPanel" -> SettingsPanel
-                | "AssistantPanel" -> AssistantPanel
                 | "TasksPanel" -> TasksPanel
                 | _ -> ExplorerPanel
 
@@ -1957,6 +1994,7 @@ module Ide =
                     InspectorRatio = layout.Inspector
                     BottomRatio = layout.Bottom
                     EditorRatio = layout.Editor
+                    AgentRatio = layout.Agent
                     BottomVisible = layout.BottomVisible
                     TestProject = if isNull layout.TestProject then "" else layout.TestProject
                     Mode = state.PendingModeAfterReload |> Option.defaultValue mode
@@ -2021,7 +2059,8 @@ module Ide =
                     SidebarRatio = if name = "sidebar" then ratio else state.SidebarRatio
                     InspectorRatio = if name = "inspector" then ratio else state.InspectorRatio
                     BottomRatio = if name = "bottom" then ratio else state.BottomRatio
-                    EditorRatio = if name = "editor" then ratio else state.EditorRatio }
+                    EditorRatio = if name = "editor" then ratio else state.EditorRatio
+                    AgentRatio = if name = "agent" then ratio else state.AgentRatio }
 
             next, persistWorkspace next
         | PackageQueryChanged value -> { state with PackageQuery = value }, Cmd.none

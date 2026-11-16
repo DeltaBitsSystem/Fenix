@@ -1,5 +1,6 @@
 module Fenix.IDE.Tests.ProgramTests
 
+open System
 open System.IO
 open System.Diagnostics
 open System.Xml.Linq
@@ -400,6 +401,91 @@ let tests =
                   (List.ofSeq messages)
                   [ TaskDraftAutoStartChanged true; CreateTask ]
                   "Enter marks the task to auto-start and creates it"
+          testCase "live task patches open and refresh the modified file"
+          <| fun () ->
+              let root = temporaryPath "fenix-live-task-"
+              Directory.CreateDirectory root |> ignore
+
+              try
+                  let file = Path.Combine(root, "Main.fs")
+                  File.WriteAllText(file, "let value = 1\n")
+
+                  let initial = state ()
+
+                  let task: StudioTask =
+                      { Id = Guid.NewGuid()
+                        Title = "Live"
+                        Objective = "Change value"
+                        Acceptance = "Build"
+                        Model = "deepseek-chat"
+                        Mode = LiveTask
+                        Status = TaskStatus.Running
+                        Workspace = root
+                        RepositoryRoot = root
+                        ProjectRelative = "Main.fs"
+                        TaskRoot = root
+                        Branch = ""
+                        BaseRef = ""
+                        Candidate =
+                          { Project = file
+                            Arguments = []
+                            Running = false
+                            LastExitCode = None
+                            Evidence = [] }
+                        CreatedAt = DateTimeOffset.Now
+                        UpdatedAt = DateTimeOffset.Now
+                        Transcript = ""
+                        Activity = []
+                        Messages = []
+                        Patches = []
+                        Validations = []
+                        Evidence = []
+                        Rounds = 0
+                        InputTokens = 0
+                        OutputTokens = 0
+                        DurationMs = 0L
+                        Error = None }
+
+                  let state =
+                      { initial with
+                          Project =
+                              { initial.Project with
+                                  RootPath = root
+                                  ProjectFilePath = Some(Path.Combine(root, "App.fsproj"))
+                                  Files =
+                                      [ { RelativePath = "Main.fs"
+                                          Kind = FSharp
+                                          IsOpen = true
+                                          IsDirty = false } ] }
+                          Documents = Map.empty
+                          Tasks = [ task ]
+                          SelectedTaskId = Some task.Id }
+
+                  File.WriteAllText(file, "let value = 2\n")
+
+                  let patch: TaskPatch =
+                      { Id = Guid.NewGuid()
+                        Path = "Main.fs"
+                        Original = Some "let value = 1\n"
+                        Content = "let value = 2\n"
+                        Reason = "change"
+                        Applied = true }
+
+                  let next, commands =
+                      Ide.update (TaskEventReceived(task.Id, TaskPatchReady patch)) state
+
+                  let mutable current = next
+
+                  for command in commands do
+                      command (fun message -> current <- Ide.update message current |> fst)
+
+                  let text =
+                      current.Documents |> Map.tryFind "Main.fs" |> Option.map CodeEditorState.text
+
+                  Expect.equal text (Some "let value = 2\n") "The live patch refreshes the editor buffer"
+                  Expect.equal current.ActiveDocumentId (Some "Main.fs") "The modified file becomes active"
+              finally
+                  Directory.Delete(root, true)
           testCase "run button stays clickable with dirty buffers"
           <| fun () ->
               let initial = state ()

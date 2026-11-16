@@ -58,7 +58,8 @@ module TaskRuntime =
     let private coreToolDefinitions (mode: TaskMode) =
         let editTool =
             match mode with
-            | WorktreeTask ->
+            | WorktreeTask
+            | LiveTask ->
                 { Name = "apply_patch"
                   Description =
                     "Write an exact small edit inside the isolated task workspace. old_text must match exactly once. Use read_file first. Changes are validated later."
@@ -154,6 +155,8 @@ module TaskRuntime =
             match host.Mode with
             | WorktreeTask ->
                 "Trabajás en un worktree aislado. Podés aplicar cambios ahí; el workspace principal no se toca."
+            | LiveTask ->
+                "Trabajás en el workspace actual. Los cambios se aplican en vivo y el IDE abre el archivo modificado; revisá antes de dar por terminada la tarea."
             | QuickEditTask ->
                 "Modo edición rápida: solo proponés cambios; el humano los revisa y aplica. No escribas archivos."
 
@@ -416,7 +419,8 @@ module TaskRuntime =
                                                 "Los documentos .fenix.json solo se editan con fenix_design_apply para validar la transaccion."
                                         elif
                                             (call.Name = "apply_patch" && host.Mode = QuickEditTask)
-                                            || (call.Name = "propose_patch" && host.Mode = WorktreeTask)
+                                            || (call.Name = "propose_patch"
+                                                && (host.Mode = WorktreeTask || host.Mode = LiveTask))
                                         then
                                             Error "Herramienta incorrecta para este modo."
                                         elif patches.Count >= request.MaxPatches then
@@ -466,10 +470,13 @@ module TaskRuntime =
                                                                       Original = Some before
                                                                       Content = content
                                                                       Reason = truncate 2000 reason
-                                                                      Applied = host.Mode = WorktreeTask }
+                                                                      Applied =
+                                                                        host.Mode = WorktreeTask || host.Mode = LiveTask }
 
                                                                 let applied =
-                                                                    if host.Mode = WorktreeTask then
+                                                                    if
+                                                                        host.Mode = WorktreeTask || host.Mode = LiveTask
+                                                                    then
                                                                         host.ApplyPatch patch
                                                                     else
                                                                         host.ProposePatch patch
@@ -482,8 +489,14 @@ module TaskRuntime =
                                                                     onEvent (TaskPatchReady patch)
                                                                     onEvent (TaskActivity("Patch: " + path))
 
-                                                                    if host.Mode = WorktreeTask then
-                                                                        "Cambio aplicado en el worktree. Ejecutá build y test."
+                                                                    if
+                                                                        host.Mode = WorktreeTask
+                                                                        || host.Mode = LiveTask
+                                                                    then
+                                                                        (if host.Mode = LiveTask then
+                                                                             "Cambio aplicado en el workspace; el editor se actualiza."
+                                                                         else
+                                                                             "Cambio aplicado en el worktree. Ejecutá build y test.")
                                                                     else
                                                                         "Propuesta registrada para revisión humana; no se escribió nada.")
                                     | "create_file" ->
@@ -510,10 +523,10 @@ module TaskRuntime =
                                                           Original = None
                                                           Content = content
                                                           Reason = truncate 2000 reason
-                                                          Applied = host.Mode = WorktreeTask }
+                                                          Applied = host.Mode = WorktreeTask || host.Mode = LiveTask }
 
                                                     let applied =
-                                                        if host.Mode = WorktreeTask then
+                                                        if host.Mode = WorktreeTask || host.Mode = LiveTask then
                                                             host.ApplyPatch patch
                                                         else
                                                             host.ProposePatch patch
@@ -659,6 +672,19 @@ module TaskRuntime =
 
                             let result =
                                 match call.Name, result with
+                                | "fenix_design_apply", Ok json ->
+                                    try
+                                        use document = JsonDocument.Parse json
+                                        let path = document.RootElement.GetProperty("path").GetString()
+
+                                        let changed = document.RootElement.GetProperty("document").GetRawText()
+
+                                        onEvent (TaskDesignChanged(path, changed))
+                                        onEvent (TaskActivity("Diseno actualizado: " + path))
+                                    with _ ->
+                                        ()
+
+                                    Ok json
                                 | "fenix_inspect_app", Ok json ->
                                     try
                                         use document = JsonDocument.Parse json

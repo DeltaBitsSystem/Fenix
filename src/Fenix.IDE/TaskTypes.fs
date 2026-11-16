@@ -7,6 +7,7 @@ open Fenix.Ai
 type TaskMode =
     | WorktreeTask
     | QuickEditTask
+    | LiveTask
 
 type TaskStatus =
     | Draft
@@ -90,6 +91,7 @@ type TaskEvent =
     | TaskStatusChanged of TaskStatus
     | TaskCandidateChanged of TaskCandidate
     | TaskEvidence of string
+    | TaskDesignChanged of path: string * document: string
 
 type TaskActivityKind =
     | ActivityRead
@@ -126,6 +128,7 @@ module TaskTypes =
         match mode with
         | WorktreeTask -> "worktree"
         | QuickEditTask -> "edición rápida"
+        | LiveTask -> "en vivo"
 
     let statusText status =
         match status with
@@ -144,12 +147,16 @@ module TaskTypes =
         | "quick"
         | "quickedit"
         | "edición rápida" -> QuickEditTask
+        | "live"
+        | "envivo"
+        | "en vivo" -> LiveTask
         | _ -> WorktreeTask
 
     let modeToText mode =
         match mode with
         | WorktreeTask -> "worktree"
         | QuickEditTask -> "quick"
+        | LiveTask -> "live"
 
     let statusOfText (value: string) =
         match value.Trim().ToLowerInvariant() with

@@ -191,7 +191,8 @@ module TaskWorkspace =
             let repository = gitRoot workspace |> Option.defaultValue workspace
 
             match mode with
-            | QuickEditTask ->
+            | QuickEditTask
+            | LiveTask ->
                 Ok
                     { MainRoot = workspace
                       RepositoryRoot = repository
