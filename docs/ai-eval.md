@@ -2,83 +2,60 @@
 
 ## Purpose
 
-The evaluation harness answers one question before a prompt, model or tool
-change is considered an improvement:
-
-> Does the agent still complete real Fenix tasks with deterministic evidence?
-
-It runs the same `TaskRuntime`, worktree, registry tools, build/test runners and
-`inspect_app` path used by Studio. There is no separate agent implementation.
+The evaluation harness runs the real agent against a real project. It uses the
+same `TaskRuntime`, worktree/live modes, registry tools, build/test runners and
+`inspect_app` path as Studio. There is no scripted provider in the acceptance
+path.
 
 ## Run
 
-Fake provider (deterministic, CI-safe, no tokens, no network):
+The API key lives in the OS keyring or `DEEPSEEK_API_KEY`; it is never written
+to the report.
 
 ```bash
 dotnet run --project src/Fenix.IDE -- \
-  --ai-eval evals/ai-loop.json \
-  --fake \
-  --output /tmp/fenix-ai-eval.json
+  --ai-eval evals/counter-app.json \
+  --output /tmp/opencode/counter-deepseek.json
 ```
 
-Real DeepSeek provider (manual/nightly, consumes tokens):
-
-```bash
-dotnet run --project src/Fenix.IDE -- \
-  --ai-eval evals/ai-loop.json \
-  --output /tmp/fenix-ai-eval.json
-```
-
-The real run uses the configured `AiSettings` provider and model. It requires
-an API key in the OS keyring or the provider environment variable; the key is
-never written to the report.
-
-`scripts/gates.sh` runs only the fake suite. Real-provider results are recorded
-as a baseline and compared before changing the system prompt, model or tool
-schemas.
+This consumes tokens. It is not part of `scripts/gates.sh`; run it manually
+after prompt, model or tool changes.
 
 ## Counter app acceptance
 
-`evals/counter-app.json` is the realistic acceptance case: DeepSeek must read a
-blank Fenix project, write a counter model/update/view, and leave a building
-project. It is a real-provider test, not a scripted fake:
+`evals/counter-app.json` starts from
+`evals/fixtures/CounterBlank`: a compiling Fenix project with only a model
+skeleton. DeepSeek must read the project, write the counter model, update and
+view, and leave a building project.
 
-```bash
-dotnet run --project src/Fenix.IDE --   --ai-eval evals/counter-app.json   --output /tmp/opencode/counter-deepseek.json
-```
+The checks are deterministic post-conditions:
 
-The run used the configured DeepSeek keyring credential and passed the build,
-`Increment`, `Decrement` and `button` checks. It is not part of the token-free
-gate; the fake suite remains the CI gate.
+- `build`: `dotnet build` succeeds;
+- `file_contains`: the source contains `Increment`, `Decrement` and `button`.
+
+The run on 2026-11-16 with the configured DeepSeek keyring credential passed all
+four checks. The generated source and the validation output remain in the task
+worktree until review.
 
 ## Manifest
 
-`evals/ai-loop.json` is a versioned task list:
+`evals/counter-app.json`:
 
 ```json
 {
   "version": 1,
   "tasks": [
     {
-      "id": "design-accent",
-      "workspace": "samples/Sample.Counter",
-      "title": "Design accent",
-      "objective": "Change the title color through the design schema.",
-      "acceptance": "The design is valid and the title uses $accent.",
-      "script": [
-        [
-          {
-            "tool": "fenix_design_apply",
-            "arguments": "{\"document\":\"MainForm.fenix.json\",\"operations\":[{\"op\":\"set\",\"id\":\"title\",\"key\":\"Color\",\"value\":\"$accent\"}]}"
-          }
-        ],
-        [{ "tool": "fenix_inspect_app", "arguments": "{}" }],
-        []
-      ],
+      "id": "counter-app",
+      "workspace": "evals/fixtures/CounterBlank",
+      "title": "Counter app",
+      "objective": "Create a Fenix counter with model, update and view.",
+      "acceptance": "The project builds and contains increment/decrement behavior.",
       "checks": [
-        { "kind": "design_property", "path": "samples/Sample.Counter/MainForm.fenix.json", "node": "title", "key": "Color", "value": "$accent" },
-        { "kind": "inspect_contains", "name": "Fenix Counter" },
-        { "kind": "build" }
+        { "kind": "build" },
+        { "kind": "file_contains", "path": "evals/fixtures/CounterBlank/Program.fs", "text": "Increment" },
+        { "kind": "file_contains", "path": "evals/fixtures/CounterBlank/Program.fs", "text": "Decrement" },
+        { "kind": "file_contains", "path": "evals/fixtures/CounterBlank/Program.fs", "text": "button" }
       ]
     }
   ]
@@ -89,9 +66,7 @@ Fields:
 
 - `workspace`: project directory relative to the repository root.
 - `objective` and `acceptance`: passed to the same agent prompt as Studio.
-- `script`: fake-provider rounds. Each round is a list of `tool` calls. An
-  empty round ends the agent with a final message. Real providers ignore this.
-- `checks`: deterministic post-conditions.
+- `checks`: deterministic post-conditions; there is no script.
 
 ## Checks
 
@@ -105,15 +80,12 @@ Fields:
 | `inspect_contains` | `inspect_app` returns a semantic node with that name. |
 | `diff_scope` | changed files are limited to the declared paths. |
 
-## Result
-
-The output JSON contains suite, provider/model, per-task checks and pass count.
-Studio's Task Center shows the same validations for an interactive task.
-
 ## Adding a case
 
 1. Pick a small task with one observable outcome.
 2. Add a check that would fail if the agent only claimed success.
-3. For a fake script, use the exact tool names from `Commands.Agent.definitions`.
-4. Run the fake suite and the real suite.
-5. Keep the workspace isolated; never point a task at an uncommitted main tree.
+3. Use a fixture that builds before the agent starts.
+4. Run the real provider and record the result before comparing prompts/models.
+
+Deterministic unit tests in `tests/Fenix.IDE.Tests` use fake providers internally
+to test the runtime mechanics; they are not the acceptance suite.

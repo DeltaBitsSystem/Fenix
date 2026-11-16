@@ -257,17 +257,9 @@ module Program =
         | [| "--ai-eval"; manifest |] ->
             EvalCli.run
                 manifest
-                false
                 "deepseek-chat"
                 (System.IO.Path.Combine(System.IO.Path.GetTempPath(), "fenix-ai-eval.json"))
-        | [| "--ai-eval"; manifest; "--fake" |] ->
-            EvalCli.run
-                manifest
-                true
-                "fake"
-                (System.IO.Path.Combine(System.IO.Path.GetTempPath(), "fenix-ai-eval.json"))
-        | [| "--ai-eval"; manifest; "--output"; output |] -> EvalCli.run manifest false "deepseek-chat" output
-        | [| "--ai-eval"; manifest; "--fake"; "--output"; output |] -> EvalCli.run manifest true "fake" output
+        | [| "--ai-eval"; manifest; "--output"; output |] -> EvalCli.run manifest "deepseek-chat" output
         | [| "--ai-ping" |] ->
             match AiRuntime.resolve None with
             | Error error ->

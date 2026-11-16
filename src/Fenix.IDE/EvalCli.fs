@@ -25,42 +25,7 @@ type private EvalTask =
       Title: string
       Objective: string
       Acceptance: string
-      Script: (string * string) list list
       Checks: EvalCheck list }
-
-type private ScriptedProvider(scripts: (string * string) list list) =
-    let mutable requestIndex = 0
-
-    interface IAiProvider with
-        member _.Info =
-            { Id = "eval-fake"
-              DisplayName = "Eval fake"
-              BaseUrl = None
-              SupportsStreaming = true
-              SupportsTools = true }
-
-        member _.StreamChat(_, emit, ct) =
-            task {
-                ct.ThrowIfCancellationRequested()
-
-                let script =
-                    if requestIndex < scripts.Length then
-                        scripts.[requestIndex]
-                    else
-                        []
-
-                requestIndex <- requestIndex + 1
-
-                for name, arguments in script do
-                    emit (
-                        ToolCallCompleted
-                            { Id = Guid.NewGuid().ToString("N")
-                              Name = name
-                              Arguments = arguments }
-                    )
-
-                emit (MessageCompleted(if script.IsEmpty then Stop else ToolCalls))
-            }
 
 module EvalCli =
     let private optionText (name: string) (input: JsonElement) =
@@ -95,26 +60,11 @@ module EvalCli =
                         |> Seq.toList
                     | _ -> []
 
-                let script =
-                    match task.TryGetProperty "script" with
-                    | true, rounds when rounds.ValueKind = JsonValueKind.Array ->
-                        rounds.EnumerateArray()
-                        |> Seq.map (fun round ->
-                            match round with
-                            | value when value.ValueKind = JsonValueKind.Array ->
-                                [ for call in value.EnumerateArray() ->
-                                      optionText "tool" call |> Option.defaultValue "",
-                                      optionText "arguments" call |> Option.defaultValue "{}" ]
-                            | _ -> [])
-                        |> Seq.toList
-                    | _ -> []
-
                 { Id = optionText "id" task |> Option.defaultValue "task"
                   Workspace = optionText "workspace" task |> Option.defaultValue "."
                   Title = optionText "title" task |> Option.defaultValue "Tarea eval"
                   Objective = optionText "objective" task |> Option.defaultValue ""
                   Acceptance = optionText "acceptance" task |> Option.defaultValue ""
-                  Script = script
                   Checks = checks })
             |> Seq.toList
 
@@ -273,7 +223,7 @@ module EvalCli =
         with error ->
             fail check.Kind error.Message
 
-    let run (manifestPath: string) (fake: bool) (model: string) (outputPath: string) =
+    let run (manifestPath: string) (model: string) (outputPath: string) =
         try
             let manifestPath = Path.GetFullPath manifestPath
             let repository = Path.GetDirectoryName(Path.GetDirectoryName manifestPath)
@@ -290,16 +240,7 @@ module EvalCli =
                     Console.Error.WriteLine(sprintf "[%s] no se pudo crear el worktree: %s" manifest.Id error)
                 | Ok context ->
                     try
-                        let providerResult =
-                            if fake then
-                                Ok
-                                    { Provider = ScriptedProvider(manifest.Script) :> IAiProvider
-                                      ProviderId = "eval-fake"
-                                      Model = "fake"
-                                      BaseUrl = ""
-                                      Dispose = ignore }
-                            else
-                                AiRuntime.resolve (Some model)
+                        let providerResult = AiRuntime.resolve (Some model)
 
                         match providerResult with
                         | Error error -> Console.Error.WriteLine(sprintf "[%s] proveedor: %s" manifest.Id error)
@@ -368,8 +309,7 @@ module EvalCli =
                         TaskWorkspace.cleanup context |> ignore
 
             let root = JsonObject()
-            root["suite"] <- JsonValue.Create "ai-loop"
-            root["fake"] <- JsonValue.Create fake
+            root["suite"] <- JsonValue.Create "counter-app"
             root["model"] <- JsonValue.Create model
             root["passed"] <- JsonValue.Create passed
             root["total"] <- JsonValue.Create tasks.Length

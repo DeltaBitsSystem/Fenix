@@ -19,8 +19,8 @@
   without it.
 - `AiRuntime` centralizes DeepSeek/provider settings and `--ai-run` uses the
   same task runtime.
-- `--ai-eval evals/ai-loop.json --fake` is a gate; real-provider baseline needs
-  a user API key.
+- `--ai-eval evals/counter-app.json` runs the real DeepSeek counter-app
+  acceptance; it is manual because it consumes tokens and needs the user key.
 - Studio has one agent surface: sessions on the left, the editor in the centre
   and the chat/harness on the right. There is no separate chat-only assistant.
 - The composer sends with Enter or the send icon; while a session runs it turns
@@ -316,7 +316,7 @@ The eval harness records one JSON result per task:
 
 ```json
 {
-  "suite": "ai-loop",
+  "suite": "counter-app",
   "provider": "deepseek",
   "model": "deepseek-chat",
   "task": "design-accent",
@@ -334,8 +334,9 @@ The eval harness records one JSON result per task:
 }
 ```
 
-The fake provider suite is deterministic and runs in CI. A real DeepSeek suite
-is a manual/nightly run because it costs tokens and is non-deterministic.
+The acceptance suite runs DeepSeek against a real project. It is manual because
+it costs tokens and is non-deterministic; deterministic fake providers remain
+only inside unit tests for runtime mechanics.
 
 ## 5. Component design
 
@@ -552,26 +553,22 @@ default, not a special case in the loop.
 New CLI surface:
 
 ```bash
-dotnet run --project src/Fenix.IDE -- --ai-eval evals/ai-loop.json --fake
-dotnet run --project src/Fenix.IDE -- --ai-eval evals/ai-loop.json --provider deepseek --model deepseek-chat
+dotnet run --project src/Fenix.IDE -- --ai-eval evals/counter-app.json --output /tmp/opencode/counter-deepseek.json
 ```
 
 New files:
 
 - `src/Fenix.IDE/EvalCli.fs`: suite loading, task execution, result writing,
   exit status.
-- `evals/ai-loop.json`: task suite.
-- `evals/fixtures/*`: expected checks and fake-provider scripts.
+- `evals/counter-app.json`: real counter-app acceptance.
+- `evals/fixtures/CounterBlank/*`: blank Fenix project used by the real agent.
 - `docs/ai-eval.md`: how to run, cost warning and how to add a case.
 
-First suite:
+Acceptance case:
 
 | Task | What it proves |
 |---|---|
-| `design-accent` | agent reads schema, applies a validated property change, builds, inspects |
-| `fix-failing-test` | agent reads diagnostics, edits source, reruns Expecto |
-| `add-slot` | agent inserts a slot with properties through `design.apply` and inspects the shell |
-| `studio-rail` | agent changes the Studio shell design and verifies the semantic tree |
+| `counter-app` | DeepSeek reads a blank Fenix project, writes a counter model/update/view, builds it and leaves deterministic source checks |
 
 Checks are declarative:
 
@@ -583,9 +580,8 @@ Checks are declarative:
 - `evidence`: capture exists when requested.
 
 Metrics: success rate, rounds, input/output tokens, duration, build/test pass
-rate, inspection pass rate, patch count and stop reasons. The fake suite is a
-CI gate; the real provider suite is recorded manually and compared before
-prompt/model changes.
+rate, inspection pass rate, patch count and stop reasons. The real provider suite
+is recorded and compared before prompt/model changes.
 
 ### 5.7 Studio UX
 
@@ -630,7 +626,7 @@ questions and long-running work separate.
 | C | Registry-backed tools + `.fenix.json` write guard | yes: one tool surface, no duplicate behaviours |
 | D | Evidence-aware Goal Mode + design/inspection context | yes: fewer false "done" claims |
 | E | DeepSeek provider factory + `--ai-run` | yes: use Fenix with a DeepSeek key |
-| F | Eval harness + fake/real suite | yes: measurable improvement |
+| F | Eval harness + real counter-app acceptance | yes: measurable improvement |
 | G | Task Center review UX + first dogfood task | yes: OpenChamber replacement |
 
 A and B can run in parallel. C depends on A. D depends on B and C. E can start
@@ -647,8 +643,8 @@ after the baseline checks. F needs B/C/D. G is last.
   - insert with properties round-trips and invalid values are rejected;
   - every exposed agent tool maps to a Registry command;
   - direct `.fenix.json` patches are rejected in agent mode;
-  - fake-provider eval suite passes four tasks;
-  - a fake task without inspection cannot end `Completed`.
+  - DeepSeek creates and builds a counter app from a blank fixture;
+  - a design task without inspection cannot end `Completed`.
 - Manual:
   - a real DeepSeek run edits `Sample.Counter`, builds, inspects and stops with
     evidence;

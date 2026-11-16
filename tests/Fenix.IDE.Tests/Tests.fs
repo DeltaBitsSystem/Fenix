@@ -18,6 +18,5 @@ let main args =
                   StudioAiTests.tests
                   AiRuntimeTests.tests
                   InteractionSimulationTests.tests
-                  CounterHarnessTests.tests
                   TaskTests.tests ]
         ))
