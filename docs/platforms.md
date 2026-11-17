@@ -48,6 +48,7 @@ Status meanings:
 | Cursor changes | Yes | Untested | Untested | `ICursorService` |
 | Native file dialogs | Planned | Planned | Planned | P8.T3, SDL3 dialog APIs |
 | Accessibility bridge | Planned | Planned | Planned | P7.T5/P8.T5 |
+| Embedded terminal (PTY) | Planned | Planned | Planned | Desktop only; design in [terminal.md](terminal.md) |
 
 ## Rendering
 
@@ -89,6 +90,8 @@ file. Record the date, OS version, run command and observed result.
 ## Known gaps
 
 - Native open/save/folder dialogs are not implemented (P8.T3).
+- The embedded terminal is designed but not implemented; its PTY helper and
+  per-platform validation have not started ([terminal.md](terminal.md)).
 - Multi-monitor moves and per-monitor DPI are not validated (P8.T4).
 - Accessibility semantics are not exposed to platform APIs (P7.T5/P8.T5).
 - Wayland native surfaces and layer-shell are a research decision, not a

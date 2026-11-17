@@ -36,7 +36,8 @@ To filter tests, use Expecto's own CLI args: `dotnet run --project tests/Fenix.L
 ## Project Identity
 
 - **Fenix** is a native desktop application toolkit and IDE for F#.
-- It is **100% F#** — no C#, no JavaScript, no CSS.
+- It is **F#-first**: the product surface, public APIs, controls, DSL, IDE and samples are F#. Users never install or configure a non-F# runtime.
+- A bounded non-F# internal component is allowed when an OS or toolchain boundary requires it, provided it ships with Fenix, stays behind an F# contract and is recorded in an ADR (see `roadmap/decisions/architecture-decisions.md`, ADR-0021).
 - The **visual GUI designer** (drag-and-drop, property inspector, code generation) is the flagship feature.
 - Inspired by Visual Studio WPF Designer, Lazarus, and Qt Creator.
 - Target: F# developers building native desktop applications.
@@ -106,6 +107,12 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 - Use interfaces (`ICanvas`, `IWindow`, `IApplicationHost`, `IFrameScheduler`, `IDispatcher`, `IPresenter`) for all backend abstractions.
 - The normative architecture is `roadmap/architecture.md`; current work is planned in `ROADMAP.md`.
 
+### Implementation language
+- Prefer F# for all first-party code. F# is the default, the public surface and the language users interact with.
+- A non-F# complement is allowed only for a bounded OS or toolchain boundary where F# is unsafe or impractical. It must have no public API, ship with Fenix so the user installs nothing extra, stay behind an F# contract, and be recorded in an ADR with tests and packaging.
+- Do not add C#, JavaScript or native code to product logic, controls, DSL, samples or public APIs. A complement must not become a second platform.
+- The terminal PTY helper is the current design candidate; see `docs/terminal.md`.
+
 ### F# style
 - Use **records** over classes. Use **DUs** over enums. Use **modules** over static classes.
 - Use `open` at the top of files — avoid fully qualified names.
@@ -134,6 +141,7 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 ### Testing conventions
 - Use **Expecto** for unit testing.
 - Use **FsCheck** for property-based testing where appropriate.
+- Native helper projects are the one exception: they use the Zig SDK test runner (`dotnet test` on the `.zigproj`), not Expecto. The "never use `dotnet test`" rule applies to .NET Expecto projects.
 - Test files mirror source files: `src/Fenix.Layout/LayoutCompute.fs` -> `tests/Fenix.Layout.Tests/LayoutCompute.Tests.fs`.
 - Prefer `test "description" { ... }` with descriptive names.
 - Use `Expect.equal`, `Expect.isTrue`, `Expect.hasLength` for assertions.
@@ -337,7 +345,7 @@ When making changes:
 
 ### New feature checklist
 - [ ] Does it follow the layered architecture?
-- [ ] Does it maintain 100% F# purity?
+- [ ] Does it keep the user-facing surface F#-first, with any non-F# complement behind an ADR-approved contract?
 - [ ] Are the types immutable?
 - [ ] Are functions pure (no side effects unless explicitly needed)?
 - [ ] Are there tests?

@@ -60,6 +60,9 @@ exposes every IDE operation to scripts and agents.
   IDE down; log and surface the failure.
 - `FSharp.Compiler.Service` becomes a real package reference in this phase
   (it is currently only a version entry).
+- Embedded terminal design is in
+  [docs/terminal.md](../../docs/terminal.md), with decisions ADR-0021 and
+  ADR-0022. It is not part of P4's exit criteria until its T0 PTY gate passes.
 
 ## Verification
 

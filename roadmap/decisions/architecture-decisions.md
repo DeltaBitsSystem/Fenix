@@ -6,15 +6,18 @@
 
 ## ADR-0001 — F#-only first-party source
 
-- Status: accepted.
+- Status: accepted; amended by ADR-0021 for bounded internal complements
+  (2026-11-16).
 - Context: Fenix defines itself as an F# toolkit; backend technologies
   (Skia, SDL, compilers, databases) are not F#.
-- Decision: all first-party source is F#. Third-party .NET dependencies are
-  allowed only behind F#-facing abstractions and only in backend projects that
-  implement framework interfaces. No XAML, CSS, JavaScript or C# in first-party
-  source.
+- Decision: first-party source is F# by default. Third-party .NET dependencies
+  are allowed only behind F#-facing abstractions and only in backend projects
+  that implement framework interfaces. No XAML, CSS, JavaScript or C# in the
+  product surface.
 - Consequences: backends stay swappable; dependencies never leak their types
-  into `Core`, `Layout`, `Dsl`, `Elmish` or `Controls` APIs.
+  into `Core`, `Layout`, `Dsl`, `Elmish` or `Controls` APIs. ADR-0021 defines
+  the narrow exception for a bounded internal complement when an OS boundary
+  requires it.
 
 ## ADR-0002 — SDL3 as the desktop platform backend
 
@@ -518,3 +521,66 @@
   so worktree isolation and human apply remain mandatory. The first
   implementation covers Fenix apps that render through `Fenix.Elmish.Render`;
   other apps need their own inspection adapter.
+
+## ADR-0021 — F# is the product surface; internal complements are allowed
+
+- Status: accepted (2026-11-16).
+- Context: ADR-0001 required all first-party source to be F#. The real product
+  requirement is narrower and stronger: a Fenix user must only see F#, install
+  nothing extra and never manage a second runtime. The team and its agents may
+  need another language for a bounded OS boundary where F# is unsafe or
+  impractical. PTY allocation is the immediate case.
+- Decision: F# remains the default and the only user-facing language. Public
+  APIs, the DSL, controls, the IDE, samples, templates, documentation and the
+  command surface are F#. A non-F# first-party component is allowed only when
+  all of these hold:
+  1. it is a bounded OS or toolchain boundary, not product logic;
+  2. it has no public API and leaks no native types or handles upward;
+  3. it ships with Fenix, so the user installs and configures nothing extra;
+  4. it is recorded in an ADR with alternatives, tests, packaging and a
+     support matrix;
+  5. F# remains usable when the component is unavailable, with an explicit
+     error instead of a silent fallback.
+  C# and JavaScript are allowed only under the same rule. JavaScript is never
+  part of the runtime surface. A complement must not become a second platform
+  or a second way to build Fenix applications.
+- Consequences: ADR-0001 is amended, not repealed. F# stays the default and a
+  non-F# component needs a written justification. The terminal PTY helper is
+  the first candidate and is defined by ADR-0022. A component that fails its
+  gate is removed or replaced behind the same F# contract.
+
+## ADR-0022 — The embedded terminal is a VT emulator over a native PTY
+
+- Status: proposed; design complete 2026-11-16.
+- Context: Studio needs a terminal for interactive commands. `ProcessRunner`
+  redirects pipes, which is correct for build/run logs but cannot provide a
+  TTY, line discipline, job control, resize signals or full-screen programs.
+  Embedding a browser terminal would add a non-F# runtime to the product
+  surface. A native terminal widget per OS would fragment the canvas, theming
+  and input model.
+- Decision:
+  1. The terminal is a bottom-panel surface in Studio with multiple sessions
+     and an F# VT emulator. It is not a shell-only log view and it does not
+     embed a browser or a native terminal widget.
+  2. `Fenix.Terminal` owns the parser, screen buffer, scrollback, colors, key
+     encoding and the `ITerminalHost`/`ITerminalSession` contract. It references
+     only `Fenix.Core`.
+  3. `Fenix.Terminal.Pty` implements the contract by launching a small Zig
+     helper, `fenix-pty`, through a versioned stdin/stdout protocol. The helper
+     owns POSIX PTYs on Linux/macOS and ConPTY on Windows. It is built with
+     Vezel.Zig.Sdk, ships with Fenix and is invisible to the user.
+  4. `Fenix.Controls.TerminalView` paints immutable snapshots through the
+     existing `RenderCallback`; `Fenix.IDE.TerminalRuntime` owns sessions,
+     threading, coalescing and cleanup.
+  5. The terminal is human-first. No `terminal.send` command or model-driven
+     shell is exposed in the first version. A future `run_in_terminal` tool is
+     a separate security decision with an allowlist and human approval.
+  6. A bounded native helper is preferable to unsafe `fork()` calls from a
+     multi-threaded .NET process. If the Zig SDK integration fails its T0 gate,
+     the same contract is implemented with F# P/Invoke; the public design does
+     not change.
+- Consequences: the product surface stays F#; the helper is one auditable local
+  process per session with no network access. Packaging adds a per-RID native
+  artifact and a build-time Zig SDK dependency, which P7 must sign and ship.
+  Windows and macOS remain unverified until the smoke runs in
+  `docs/terminal.md` pass on those systems.

@@ -94,6 +94,12 @@ registry, verify build/tests/semantic tree, and be evaluated repeatably. Design:
 [docs/ai-native-loop.md](docs/ai-native-loop.md); tasks P5.T18-P5.T24 in
 [roadmap/plan/05-ai-layer.md](roadmap/plan/05-ai-layer.md); decision ADR-0020.
 
+Embedded terminal (2026-11-16, design): a real PTY terminal in the Studio
+bottom panel for Linux, macOS and Windows, with an F# VT emulator and a small
+bundled Zig PTY helper. Design and delivery gates:
+[docs/terminal.md](docs/terminal.md); decisions ADR-0021 and ADR-0022. No
+implementation has started.
+
 | Milestone | Exit condition |
 |---|---|
 | M0 Green build | `dotnet build Fenix.slnx` succeeds; all 9 test suites run green; CI honest; baseline committed to a fresh git repository |
