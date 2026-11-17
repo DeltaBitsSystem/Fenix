@@ -39,6 +39,8 @@
     <Project Path="src/Fenix.Controls/Fenix.Controls.fsproj" />
     <Project Path="src/Fenix.IDE/Fenix.IDE.fsproj" />
     <Project Path="src/Fenix.Ai/Fenix.Ai.fsproj" />
+    <Project Path="src/Fenix.Terminal.Pty/Fenix.Terminal.Pty.fsproj" />
+    <Project Path="src/Fenix.Terminal/Fenix.Terminal.fsproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fenix.Core.Tests/Fenix.Core.Tests.fsproj" />
@@ -51,5 +53,6 @@
     <Project Path="tests/Fenix.Platform.Tests/Fenix.Platform.Tests.fsproj" />
     <Project Path="tests/Fenix.Ai.Tests/Fenix.Ai.Tests.fsproj" />
     <Project Path="tests/Fenix.Render.Tests/Fenix.Render.Tests.fsproj" />
+    <Project Path="tests/Fenix.Terminal.Tests/Fenix.Terminal.Tests.fsproj" />
   </Folder>
 </Solution>

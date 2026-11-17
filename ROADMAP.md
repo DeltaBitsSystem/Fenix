@@ -94,15 +94,17 @@ registry, verify build/tests/semantic tree, and be evaluated repeatably. Design:
 [docs/ai-native-loop.md](docs/ai-native-loop.md); tasks P5.T18-P5.T24 in
 [roadmap/plan/05-ai-layer.md](roadmap/plan/05-ai-layer.md); decision ADR-0020.
 
-Embedded terminal (2026-11-16, design): a real PTY terminal in the Studio
-bottom panel for Linux, macOS and Windows, with an F# VT emulator and a small
-bundled Zig PTY helper. Design and delivery gates:
-[docs/terminal.md](docs/terminal.md); decisions ADR-0021 and ADR-0022. No
-implementation has started.
+Embedded terminal (2026-11-17, implemented base): a real PTY terminal component
+inside the Studio bottom panel, with an F# VT emulator and a bundled Zig PTY
+helper built through Vezel.Zig.Sdk. Linux is validated end to end; Windows and
+macOS are compile-verified but still need runtime smoke runs. The agent chat is
+a separate right panel and can be collapsed with the toolbar button, its header
+button or Ctrl+Shift+A without affecting the terminal. Design and gates:
+[docs/terminal.md](docs/terminal.md); decisions ADR-0021 and ADR-0022.
 
 | Milestone | Exit condition |
 |---|---|
-| M0 Green build | `dotnet build Fenix.slnx` succeeds; all 9 test suites run green; CI honest; baseline committed to a fresh git repository |
+| M0 Green build | `dotnet build Fenix.slnx` succeeds; all 10 test suites run green; CI honest; baseline committed to a fresh git repository |
 | M1 Framework v0.2 | `Sample.Counter` renders interactively on SDL/WebGPU with real input, invalidation-driven frames and GPU dependencies confined to backend projects |
 | M2 Interactive UI | Controls listed in P2 respond correctly (drag, dropdown, caret, selection, scroll); text wraps; runtime contract tests pass |
 | M3 Designer usable | A design can be composed, moved, resized, multi-selected, undone and exported entirely through validated operations; no unexportable control is reachable |
@@ -126,6 +128,7 @@ dotnet run --project tests/Fenix.Designer.Tests
 dotnet run --project tests/Fenix.IDE.Tests
 dotnet run --project tests/Fenix.Platform.Tests
 dotnet run --project tests/Fenix.Ai.Tests
+dotnet run --project tests/Fenix.Terminal.Tests
 timeout 20s dotnet run --project src/Fenix.IDE
 timeout 20s dotnet run --project samples/Sample.Counter
 ```

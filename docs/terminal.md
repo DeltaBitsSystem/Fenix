@@ -1,8 +1,10 @@
 # Embedded terminal
 
-> Status: design, 2026-11-16. No implementation yet.
-> Scope: a cross-platform terminal inside Studio that runs a real shell in the
-> active project, with multiple sessions, scrollback, selection and theming.
+> Status: implemented base, 2026-11-17. Linux is validated end to end; Windows
+> and macOS are compile-verified but still need runtime smoke runs.
+> Scope: a cross-platform terminal component inside Studio that runs a real
+> shell in the active project, with multiple sessions, scrollback, selection and
+> theming. It is a bottom-panel component, not a separate window.
 > This document is the implementation contract for the first terminal slice.
 > Decisions: [ADR-0021](../roadmap/decisions/architecture-decisions.md#adr-0021--f-is-the-product-surface-internal-complements-are-allowed)
 > (F# product surface) and
@@ -94,6 +96,9 @@ Errores and Buscar:
   working; resizing it resizes the terminal grid.
 - `Terminal` opens the panel if it is hidden. If no session exists, it creates
   one. The first session starts in the active project root.
+- The agent chat is a separate right panel. Collapsing it with the toolbar
+  button, the chat header close button or Ctrl+Shift+A does not hide or stop
+  the terminal.
 - Hiding the panel does not stop a session. Closing the window or quitting
   Fenix terminates every session.
 - A session may be started from the command palette or a shortcut; the tab is
@@ -247,7 +252,7 @@ slice so the core is correct.
 
 | Project | Responsibility | References |
 |---|---|---|
-| `src/Fenix.Terminal` | VT parser, screen buffer, scrollback, colors, key encoding, `ITerminalHost`/`ITerminalSession` contracts | `Fenix.Core` |
+| `src/Fenix.Terminal` | VT parser, screen buffer, scrollback, colors, key encoding, `ITerminalHost`/`ITerminalSession` contracts | `Fenix.Core`, `Fenix.Platform` (input enums only) |
 | `src/Fenix.Terminal.Pty` | F# client for the helper: launch, protocol frames, process lifecycle, helper locator | `Fenix.Core`, `Fenix.Terminal` |
 | `native/Fenix.Pty` | Zig helper: one PTY/ConPTY per process, raw byte relay, resize and cleanup | Zig standard library, libc, Win32 |
 | `src/Fenix.Controls/TerminalView.fs` | Paint a terminal snapshot through `RenderCallback`; selection and scrollbar geometry | `Fenix.Core`, `Fenix.Dsl`, `Fenix.Layout`, `Fenix.Render`, `Fenix.Platform`, `Fenix.Terminal` |
@@ -279,9 +284,10 @@ Fenix.Core
             -> Fenix.IDE (runtime and Studio)
 ```
 
-`Fenix.Terminal` does not reference `Fenix.Render`, `Fenix.Platform`,
-`Fenix.Dsl` or `Fenix.Controls`. `Fenix.Terminal.Pty` does not reference
-`Fenix.Render` or `Fenix.Platform`. This preserves the layer rules.
+`Fenix.Terminal` references only `Fenix.Platform` for the `Key`/`KeyModifiers`
+input enums; it does not reference `Fenix.Render`, `Fenix.Dsl` or
+`Fenix.Controls`. `Fenix.Terminal.Pty` does not reference `Fenix.Render` or
+`Fenix.Platform`. This preserves the layer rules.
 
 ### 4.2 Runtime data flow
 
@@ -831,10 +837,11 @@ The terminal needs a small, explicit extension, not a fork of `Render`:
   at startup and handles the asynchronous read/write off the UI thread.
 - `TextCommitted` includes IME results and composed characters. The terminal
   encodes the string as UTF-8 and writes it to the PTY.
-- `Fenix.Platform.Key` currently lacks PageUp/PageDown and punctuation keys.
-  Add those keys and map them in the SDL input layer. Printable punctuation
-  already arrives through `TextCommitted`; the new keys are needed for
-  Ctrl/Alt combinations and for terminal scrolling.
+- `Fenix.Platform.Key` stays unchanged. The terminal key encoder maps
+  PageUp/PageDown and punctuation from the portable SDL scancodes carried by
+  `Key.Unknown` (PageUp 75, PageDown 78, punctuation 45-56). Printable
+  punctuation already arrives through `TextCommitted`; the scancodes are needed
+  for Ctrl/Alt combinations and terminal scrolling.
 
 This is the only change to the shared input path. It is generic enough for a
 future code editor that wants raw keys, but it is introduced for the terminal.
@@ -1070,6 +1077,12 @@ T0 is a gate, not a demo. No terminal UI is written until it passes.
 
 The first shippable slice is T0-T4. T5 can follow without blocking daily use.
 T6 is not part of this design's approval.
+
+Implementation status (2026-11-17): T0-T3 are implemented, with Linux validated
+end to end by the terminal suite and the Studio integration test. The T4 parser,
+alt-screen, bracketed-paste, 256/truecolor and OSC features are present; the
+manual `vim`/`htop` matrix and Windows/macOS runtime smoke runs are still
+pending. T5 and T6 are not started.
 
 ## 12. Risks and open questions
 

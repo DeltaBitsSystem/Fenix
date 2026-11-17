@@ -551,7 +551,8 @@
 
 ## ADR-0022 — The embedded terminal is a VT emulator over a native PTY
 
-- Status: proposed; design complete 2026-11-16.
+- Status: accepted; implemented base 2026-11-17. Linux is validated end to end;
+  Windows and macOS are compile-verified and still need runtime smoke runs.
 - Context: Studio needs a terminal for interactive commands. `ProcessRunner`
   redirects pipes, which is correct for build/run logs but cannot provide a
   TTY, line discipline, job control, resize signals or full-screen programs.
@@ -564,7 +565,7 @@
      embed a browser or a native terminal widget.
   2. `Fenix.Terminal` owns the parser, screen buffer, scrollback, colors, key
      encoding and the `ITerminalHost`/`ITerminalSession` contract. It references
-     only `Fenix.Core`.
+     `Fenix.Core` and the input enums in `Fenix.Platform`.
   3. `Fenix.Terminal.Pty` implements the contract by launching a small Zig
      helper, `fenix-pty`, through a versioned stdin/stdout protocol. The helper
      owns POSIX PTYs on Linux/macOS and ConPTY on Windows. It is built with

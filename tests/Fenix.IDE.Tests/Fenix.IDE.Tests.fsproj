@@ -12,6 +12,9 @@
     <Compile Include="AiRuntimeTests.fs" />
     <Compile Include="InteractionSimulationTests.fs" />
     <Compile Include="TaskTests.fs" />
+    <Compile Include="TerminalShortcutsTests.fs" />
+    <Compile Include="TerminalRuntimeTests.fs" />
+    <Compile Include="TerminalIntegrationTests.fs" />
     <Compile Include="Tests.fs" />
   </ItemGroup>
   <ItemGroup>

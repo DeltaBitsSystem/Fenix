@@ -132,9 +132,12 @@ module Render =
                 }
                 |> ignore
 
+        let rawKeyRouting () =
+            focusedElement () |> Option.exists (fun element -> element.KeyRouting = Raw)
+
         let syncTextInput () =
             match focusedElement () with
-            | Some element when element.OnTextChanged.IsSome ->
+            | Some element when element.OnTextChanged.IsSome || element.OnTextCommitted.IsSome ->
                 window.TextInput.Start(element.Text |> Option.defaultValue "")
             | _ -> window.TextInput.Stop()
 
@@ -362,9 +365,10 @@ module Render =
             match evt with
             | Key keyEvent ->
                 let key, modifiers = keyEvent.Key, keyEvent.Modifiers
+                let raw = rawKeyRouting ()
                 let clipboardModifier = (modifiers.Ctrl || modifiers.Meta) && not modifiers.Alt
 
-                if clipboardModifier then
+                if clipboardModifier && not raw then
                     match focusedElement (), key with
                     | Some element, KeyC when element.OnCopy.IsSome ->
                         element.OnCopy |> Option.iter (fun f -> writeClipboard (f ()))
@@ -389,32 +393,36 @@ module Render =
                         else
                             currentElement
 
-                    match key with
-                    | F3 ->
-                        overlayConfig <-
-                            { overlayConfig with
-                                Enabled = not overlayConfig.Enabled }
+                    if not raw then
+                        match key with
+                        | F3 ->
+                            overlayConfig <-
+                                { overlayConfig with
+                                    Enabled = not overlayConfig.Enabled }
 
-                        Logger.info
-                            LogArea.Platform
-                            (obj ())
-                            (sprintf "Debug overlay: %s" (if overlayConfig.Enabled then "ON" else "OFF"))
-                    | Tab ->
-                        let scope = findModalRoot keyboardTree |> Option.defaultValue keyboardTree
+                            Logger.info
+                                LogArea.Platform
+                                (obj ())
+                                (sprintf "Debug overlay: %s" (if overlayConfig.Enabled then "ON" else "OFF"))
+                        | Tab ->
+                            let scope = findModalRoot keyboardTree |> Option.defaultValue keyboardTree
 
-                        let focusable = KeyboardNavigation.collectFocusable scope
+                            let focusable = KeyboardNavigation.collectFocusable scope
 
-                        let next =
-                            KeyboardNavigation.findNextFocusable focusable focusState.FocusedKey (not modifiers.Shift)
+                            let next =
+                                KeyboardNavigation.findNextFocusable
+                                    focusable
+                                    focusState.FocusedKey
+                                    (not modifiers.Shift)
 
-                        next |> Option.iter focusTarget
-                    | Enter
-                    | Space ->
-                        focusedElement ()
-                        |> Option.iter (fun element ->
-                            element.OnClick |> Option.iter (fun f -> f ())
-                            repaint <- element.OnClick.IsSome)
-                    | _ -> ()
+                            next |> Option.iter focusTarget
+                        | Enter
+                        | Space ->
+                            focusedElement ()
+                            |> Option.iter (fun element ->
+                                element.OnClick |> Option.iter (fun f -> f ())
+                                repaint <- element.OnClick.IsSome)
+                        | _ -> ()
 
                     match findModalRoot keyboardTree, key with
                     | Some modal, Escape ->
@@ -444,8 +452,13 @@ module Render =
             | TextCommitted text ->
                 match focusedElement () with
                 | Some element ->
-                    element.OnTextChanged |> Option.iter (fun f -> f text)
-                    repaint <- element.OnTextChanged.IsSome
+                    match element.OnTextCommitted with
+                    | Some commit ->
+                        commit text
+                        repaint <- true
+                    | None ->
+                        element.OnTextChanged |> Option.iter (fun f -> f text)
+                        repaint <- element.OnTextChanged.IsSome
                 | None -> ()
             | CompositionChanged composition ->
                 window.TextInput.Update composition

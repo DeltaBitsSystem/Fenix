@@ -658,4 +658,52 @@ let tests =
               Render.run window presenter Color.Black theme (fun _ -> None) view program
 
               Expect.equal (List.rev closed) [ "a" ] "The first close button reports its tab id"
+          }
+
+          test "raw key routing sends reserved-looking keys to the focused element" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable keys = []
+              let mutable committed = []
+              let mutable clicked = 0
+              let mutable copied = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(keyEvent Tab noModifiers)
+                              window.PublishInput(keyEvent KeyC { noModifiers with Ctrl = true })
+                              window.PublishInput(keyEvent Enter noModifiers)
+                              window.PublishInput(TextCommitted "x"))
+                  )
+
+              let view () _ =
+                  vstack
+                      [ requestFocus "raw" 1L ]
+                      [ text
+                            "raw"
+                            [ key "raw"
+                              width 200f
+                              height 40f
+                              keyRouting Raw
+                              onFocus ignore
+                              onBlur ignore
+                              onKeyDown (fun key _ -> keys <- key :: keys)
+                              onTextCommitted (fun value -> committed <- value :: committed)
+                              onCopy (fun () ->
+                                  copied <- copied + 1
+                                  "wrong")
+                              onClick (fun () -> clicked <- clicked + 1) ]
+                        button "next" [ width 120f; height 32f; onClick (fun () -> clicked <- clicked + 1) ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> (), Cmd.none) (fun () () -> (), Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal (List.rev keys) [ Tab; KeyC; Enter ] "Tab, Ctrl+C and Enter reach OnKeyDown"
+              Expect.equal committed [ "x" ] "Committed text reaches OnTextCommitted"
+              Expect.equal clicked 0 "Raw routing does not activate OnClick or move focus"
+              Expect.equal copied 0 "Raw routing does not use the global copy shortcut"
           } ]

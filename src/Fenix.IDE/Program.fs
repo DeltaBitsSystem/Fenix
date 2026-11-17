@@ -1,10 +1,15 @@
 namespace Fenix.IDE
 
 open Fenix.Core
+open System
+open System.Threading.Tasks
 open Fenix.Platform
 open Fenix.Platform.Sdl
 open Fenix.Presentation.WebGPU.Sdl
+open Fenix.Terminal
+open Fenix.Terminal.Pty
 open Fenix.Elmish
+open Fenix.Controls
 open Fenix.Designer
 open Fenix.Dsl
 
@@ -55,6 +60,117 @@ module Program =
     let private semantics (output: System.IO.TextWriter) project mode panel =
         output.WriteLine(StudioCapture.semanticsJson (prepareStudioState project mode panel))
         0
+
+    type private NoopClipboard() =
+        interface IClipboard with
+            member _.GetText _ = ValueTask<string option>(None)
+            member _.SetText(_, _) = ValueTask.CompletedTask
+
+    let private waitUntil (timeout: TimeSpan) (predicate: unit -> bool) =
+        let deadline = DateTime.UtcNow + timeout
+        let mutable found = false
+
+        while not found && DateTime.UtcNow < deadline do
+            if predicate () then
+                found <- true
+            else
+                System.Threading.Thread.Sleep 25
+
+        found
+
+    let private captureTerminal path project =
+        TerminalRuntime.shutdown ()
+        let clipboard = new NoopClipboard()
+        TerminalRuntime.initialize (PtyHost()) (clipboard :> IClipboard) ignore
+
+        let state = prepareStudioState project CodeView None
+
+        let workingDirectory =
+            if
+                not (String.IsNullOrWhiteSpace state.Project.RootPath)
+                && System.IO.Directory.Exists state.Project.RootPath
+            then
+                state.Project.RootPath
+            else
+                Environment.GetFolderPath Environment.SpecialFolder.UserProfile
+
+        let shell =
+            if OperatingSystem.IsWindows() then
+                Environment.GetEnvironmentVariable "COMSPEC"
+                |> Option.ofObj
+                |> Option.filter (fun value -> not (String.IsNullOrWhiteSpace value))
+                |> Option.defaultValue "cmd.exe"
+            else
+                let value = Environment.GetEnvironmentVariable "SHELL"
+
+                if String.IsNullOrWhiteSpace value then
+                    if OperatingSystem.IsMacOS() then
+                        "/bin/zsh"
+                    else
+                        "/bin/bash"
+                else
+                    value
+
+        let id = TerminalSessionId 1
+
+        let launch =
+            { Program = shell
+              Arguments = []
+              WorkingDirectory = workingDirectory
+              Environment =
+                Map.ofList
+                    [ "TERM", "xterm-256color"
+                      "COLORTERM", "truecolor"
+                      "TERM_PROGRAM", "Fenix"
+                      "FENIX_TERMINAL", "1" ]
+              Size = { Columns = 100; Rows = 24 } }
+
+        match TerminalRuntime.start id launch 5000 with
+        | Result.Error message ->
+            System.Console.Error.WriteLine message
+            1
+        | Ok started ->
+            try
+                let command =
+                    if OperatingSystem.IsWindows() then
+                        "echo fenix-terminal\r\n"
+                    else
+                        "echo fenix-terminal\n"
+
+                TerminalRuntime.write id (Keys.encodeText command)
+
+                waitUntil (TimeSpan.FromSeconds 5.0) (fun () ->
+                    match TerminalRuntime.snapshot id 0 with
+                    | Some snapshot ->
+                        snapshot.Lines
+                        |> Array.exists (fun line ->
+                            line.Cells
+                            |> Array.map (fun cell -> cell.Text)
+                            |> String.concat ""
+                            |> fun text -> text.Contains("fenix-terminal"))
+                    | None -> false)
+                |> ignore
+
+                let info = TerminalRuntime.info id |> Option.defaultValue started
+
+                let terminal =
+                    { TerminalPanelState.empty with
+                        Sessions = [ info ]
+                        Active = Some id
+                        Focused = true
+                        ViewStates = Map.ofList [ id, TerminalViewState.Empty ] }
+
+                let next =
+                    { state with
+                        BottomVisible = true
+                        BottomPanelTab = TerminalTab
+                        Terminal = terminal }
+
+                StudioCapture.write path next
+                0
+            finally
+                TerminalRuntime.close id
+                TerminalRuntime.shutdown ()
 
     let private studioView modeName =
         let mode =
@@ -130,6 +246,7 @@ module Program =
         use presenter = new WebGpuSdlPresenter(host, None)
 
         IdeRuntime.setDispatcher host.Dispatcher
+        TerminalRuntime.initialize (PtyHost()) host.Clipboard (fun message -> send message)
         let mutable confirmedClose = false
 
         IdeRuntime.setCloseWindow (fun () ->
@@ -161,6 +278,7 @@ module Program =
                 view
                 program
         finally
+            TerminalRuntime.shutdown ()
             StudioAiRuntime.cancel ()
             IdeRuntime.cancelRun () |> ignore
             IdeRuntime.cancelBackgroundWork ()
@@ -177,7 +295,7 @@ module Program =
             | Ok() ->
                 System.Console.WriteLine("Credencial DeepSeek guardada en el keyring.")
                 0
-            | Error error ->
+            | Result.Error error ->
                 System.Console.Error.WriteLine error
                 1
         | [| "--ai-key-status" |] ->
@@ -195,7 +313,7 @@ module Program =
             | Ok None ->
                 System.Console.WriteLine "missing"
                 0
-            | Error error ->
+            | Result.Error error ->
                 System.Console.Error.WriteLine error
                 1
         | [| "--ai-key-remove" |] ->
@@ -203,7 +321,7 @@ module Program =
             | Ok() ->
                 System.Console.WriteLine("Credencial DeepSeek eliminada del keyring.")
                 0
-            | Error error ->
+            | Result.Error error ->
                 System.Console.Error.WriteLine error
                 1
         | [| "--ai-test" |] ->
@@ -217,7 +335,7 @@ module Program =
 
                 System.Console.WriteLine(sprintf "Conexión DeepSeek OK (HTTP %d, %s)." status origin)
                 0
-            | Error error ->
+            | Result.Error error ->
                 System.Console.Error.WriteLine error
                 1
         | [| "--task-list"; workspace |] -> TaskCli.listTasks workspace
@@ -262,7 +380,7 @@ module Program =
         | [| "--ai-eval"; manifest; "--output"; output |] -> EvalCli.run manifest "deepseek-chat" output
         | [| "--ai-ping" |] ->
             match AiRuntime.resolve None with
-            | Error error ->
+            | Result.Error error ->
                 System.Console.Error.WriteLine error
                 1
             | Ok resolved ->
@@ -301,12 +419,14 @@ module Program =
             | Ok _ ->
                 System.Console.WriteLine output
                 0
-            | Error error ->
+            | Result.Error error ->
                 System.Console.Error.WriteLine error
                 1
         | [| "--verify-studio"; output |] -> StudioVerification.run output false
         | [| "--verify-studio"; output; "--with-nuget" |] -> StudioVerification.run output true
         | [||] -> runStudio None
+        | [| "--capture-terminal"; path |] -> captureTerminal path None
+        | [| "--capture-terminal"; path; project |] -> captureTerminal path (Some project)
         | [| "--capture-studio"; path |] -> capture path None CodeView None
         | [| "--capture-studio"; path; project; modeName |] ->
             let mode, panel = studioView modeName

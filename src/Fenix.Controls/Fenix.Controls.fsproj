@@ -29,6 +29,7 @@
     <Compile Include="SearchPanel.fs" />
     <Compile Include="ToolBar.fs" />
     <Compile Include="CodeEditor.fs" />
+    <Compile Include="TerminalView.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fenix.Core\Fenix.Core.fsproj" />
@@ -36,6 +37,7 @@
     <ProjectReference Include="..\Fenix.Layout\Fenix.Layout.fsproj" />
     <ProjectReference Include="..\Fenix.Dsl\Fenix.Dsl.fsproj" />
     <ProjectReference Include="..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+    <ProjectReference Include="..\Fenix.Terminal\Fenix.Terminal.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\..\assets\icons\*.png" LogicalName="Fenix.Controls.Icons.%(Filename)%(Extension)" />

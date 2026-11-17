@@ -18,5 +18,8 @@ let main args =
                   StudioAiTests.tests
                   AiRuntimeTests.tests
                   InteractionSimulationTests.tests
-                  TaskTests.tests ]
+                  TaskTests.tests
+                  TerminalShortcutsTests.tests
+                  TerminalRuntimeTests.tests
+                  TerminalIntegrationTests.tests ]
         ))

@@ -467,6 +467,7 @@ type StudioLayout =
       Editor: float32
       Agent: float32
       BottomVisible: bool
+      AgentVisible: bool
       FontSize: float32
       ThemeVariant: string
       ThemeAccent: string
@@ -490,6 +491,7 @@ module StudioLayout =
           Editor = 0.5f
           Agent = 0.45f
           BottomVisible = true
+          AgentVisible = true
           FontSize = 14f
           ThemeVariant = "Dark"
           ThemeAccent = "#2563EB"
@@ -521,6 +523,11 @@ module StudioLayout =
                 match document.RootElement.TryGetProperty "ShowGrid" with
                 | true, _ -> layout
                 | _ -> { layout with ShowGrid = true }
+
+            let layout =
+                match document.RootElement.TryGetProperty "AgentVisible" with
+                | true, _ -> layout
+                | _ -> { layout with AgentVisible = true }
 
             let layout =
                 { layout with

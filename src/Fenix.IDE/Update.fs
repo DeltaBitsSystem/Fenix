@@ -10,6 +10,7 @@ open Fenix.Controls.Editor
 open Fenix.Designer
 open Fenix.Elmish
 open Fenix.Platform
+open Fenix.Terminal
 
 module Ide =
     let private taskById id (state: IdeState) =
@@ -58,6 +59,82 @@ module Ide =
         @ loadRecentProjects
         @ [ fun dispatch -> dispatch (StudioLayoutLoaded(StudioLayout.load state.Project.RootPath)) ]
         @ [ fun dispatch -> dispatch (TasksLoaded(TaskStore.load state.Project.RootPath)) ]
+
+    let private terminalShell (settings: TerminalSettings) =
+        match TerminalSettings.shell settings with
+        | Some value -> value
+        | None when OperatingSystem.IsWindows() ->
+            Environment.GetEnvironmentVariable "COMSPEC"
+            |> Option.ofObj
+            |> Option.filter (fun value -> not (String.IsNullOrWhiteSpace value))
+            |> Option.defaultValue "cmd.exe"
+        | None ->
+            let shell = Environment.GetEnvironmentVariable "SHELL"
+
+            if not (String.IsNullOrWhiteSpace shell) then shell
+            elif OperatingSystem.IsMacOS() then "/bin/zsh"
+            else "/bin/bash"
+
+    let private terminalWorkingDirectory (state: IdeState) =
+        if
+            not (String.IsNullOrWhiteSpace state.Project.RootPath)
+            && Directory.Exists state.Project.RootPath
+        then
+            state.Project.RootPath
+        else
+            Environment.GetFolderPath Environment.SpecialFolder.UserProfile
+
+    let private terminalLaunch (state: IdeState) =
+        { Program = terminalShell state.TerminalSettings
+          Arguments = state.TerminalSettings.Arguments
+          WorkingDirectory = terminalWorkingDirectory state
+          Environment =
+            Map.ofList
+                [ "TERM", "xterm-256color"
+                  "COLORTERM", "truecolor"
+                  "TERM_PROGRAM", "Fenix"
+                  "FENIX_TERMINAL", "1" ]
+          Size = { Columns = 80; Rows = 24 } }
+
+    let private startTerminal (id: TerminalSessionId) (state: IdeState) : Cmd<IdeMsg> =
+        [ fun dispatch ->
+              let launch = terminalLaunch state
+              let scrollback = state.TerminalSettings.ScrollbackLines
+
+              System.Threading.Tasks.Task.Run(fun () ->
+                  let result = TerminalRuntime.start id launch scrollback
+                  dispatch (TerminalStarted(id, result)))
+              |> ignore ]
+
+    let private createTerminal (state: IdeState) =
+        let id = TerminalSessionId state.Terminal.NextId
+
+        let info =
+            { Id = id
+              Title = "Terminal"
+              Status = TerminalSessionStarting
+              ProcessId = None
+              Size = { Columns = 80; Rows = 24 }
+              Revision = 0L
+              WorkingDirectory = terminalWorkingDirectory state }
+
+        let terminal =
+            { state.Terminal with
+                Sessions = state.Terminal.Sessions @ [ info ]
+                Active = Some id
+                Focused = true
+                ScrollOffset = 0
+                Selection = None
+                NextId = state.Terminal.NextId + 1
+                ViewStates = state.Terminal.ViewStates.Add(id, TerminalViewState.Empty) }
+
+        let next =
+            { state with
+                BottomVisible = true
+                BottomPanelTab = TerminalTab
+                Terminal = terminal }
+
+        IdeModel.requestFocus (TerminalSessionId.key id) next, startTerminal id next
 
     let private closeDocument fileId (state: IdeState) =
         let files =
@@ -1996,6 +2073,7 @@ module Ide =
                     EditorRatio = layout.Editor
                     AgentRatio = layout.Agent
                     BottomVisible = layout.BottomVisible
+                    AgentVisible = layout.AgentVisible
                     TestProject = if isNull layout.TestProject then "" else layout.TestProject
                     Mode = state.PendingModeAfterReload |> Option.defaultValue mode
                     PendingMode = None
@@ -2043,12 +2121,26 @@ module Ide =
             IdeModel.requestFocus "studio.palette" { state with PaletteQuery = Some query }, Cmd.none
         | CloseCommandPalette -> IdeModel.focusWorkspace { state with PaletteQuery = None }, Cmd.none
         | SelectStudioPanel panel ->
-            let next = { state with StudioPanel = panel }
+            let next =
+                { state with
+                    StudioPanel = panel
+                    AgentVisible = if panel = TasksPanel then true else state.AgentVisible }
+
             next, persistWorkspace next
         | ToggleBottomPanel ->
             let next =
                 { state with
                     BottomVisible = not state.BottomVisible }
+
+            next, persistWorkspace next
+        | ToggleAgentPanel ->
+            let next =
+                if state.StudioPanel = TasksPanel && state.AgentVisible then
+                    { state with AgentVisible = false }
+                else
+                    { state with
+                        StudioPanel = TasksPanel
+                        AgentVisible = true }
 
             next, persistWorkspace next
         | ResizeStudioPanel(name, ratio) ->
@@ -2306,6 +2398,7 @@ module Ide =
             let next = IdeModel.focusWorkspace { state with Mode = mode }
             next, persistWorkspace next
 
+        | SwitchBottomPanel TerminalTab when state.Terminal.Sessions.IsEmpty -> createTerminal state
         | SwitchBottomPanel tab ->
             let next =
                 { state with
@@ -2317,11 +2410,226 @@ module Ide =
                             state.SearchState
                     BottomVisible = true }
 
-            (if tab = SearchTab then
-                 IdeModel.requestFocus "search.query" next
-             else
-                 next),
+            let next =
+                if tab = SearchTab then
+                    IdeModel.requestFocus "search.query" next
+                elif tab = TerminalTab then
+                    match next.Terminal.Active with
+                    | Some id -> IdeModel.requestFocus (TerminalSessionId.key id) next
+                    | None -> next
+                else
+                    next
+
+            next, Cmd.none
+
+        | ToggleTerminal ->
+            if state.BottomVisible && state.BottomPanelTab = TerminalTab then
+                { state with
+                    BottomVisible = false
+                    Terminal = { state.Terminal with Focused = false } },
+                Cmd.none
+            elif state.Terminal.Sessions.IsEmpty then
+                createTerminal state
+            else
+                let active =
+                    state.Terminal.Active
+                    |> Option.orElse (state.Terminal.Sessions |> List.tryHead |> Option.map (fun item -> item.Id))
+
+                let next =
+                    { state with
+                        BottomVisible = true
+                        BottomPanelTab = TerminalTab
+                        Terminal =
+                            { state.Terminal with
+                                Active = active
+                                Focused = true } }
+
+                active
+                |> Option.map (fun id -> IdeModel.requestFocus (TerminalSessionId.key id) next)
+                |> Option.defaultValue next,
+                Cmd.none
+
+        | NewTerminal -> createTerminal state
+
+        | TerminalClose id ->
+            { state with
+                Terminal = TerminalPanelState.remove id state.Terminal },
+            [ fun _ -> System.Threading.Tasks.Task.Run(fun () -> TerminalRuntime.close id) |> ignore ]
+
+        | TerminalSelect id ->
+            let next =
+                { state with
+                    BottomVisible = true
+                    BottomPanelTab = TerminalTab
+                    Terminal =
+                        { state.Terminal with
+                            Active = Some id
+                            Focused = true
+                            ScrollOffset = 0
+                            Selection = None } }
+
+            IdeModel.requestFocus (TerminalSessionId.key id) next, Cmd.none
+
+        | TerminalRestart id ->
+            let without =
+                { state with
+                    Terminal = TerminalPanelState.remove id state.Terminal }
+
+            let next, command = createTerminal without
+
+            next,
+            command
+            @ [ fun _ -> System.Threading.Tasks.Task.Run(fun () -> TerminalRuntime.close id) |> ignore ]
+
+        | TerminalStarted(id, result) ->
+            match result with
+            | Result.Error message ->
+                { state with
+                    Terminal =
+                        TerminalPanelState.update
+                            id
+                            (fun session ->
+                                { session with
+                                    Status = TerminalSessionFailed message })
+                            state.Terminal
+                    StatusMessage = message },
+                Cmd.none
+            | Ok started ->
+                let session = TerminalRuntime.info id |> Option.defaultValue started
+
+                { state with
+                    Terminal = TerminalPanelState.update id (fun _ -> session) state.Terminal
+                    StatusMessage = "Terminal iniciado" },
+                Cmd.none
+
+        | TerminalUpdated(id, revision) ->
+            match TerminalPanelState.session id state.Terminal with
+            | Some session when revision > session.Revision ->
+                let status =
+                    if session.Status = TerminalSessionStarting then
+                        TerminalSessionRunning
+                    else
+                        session.Status
+
+                { state with
+                    Terminal =
+                        TerminalPanelState.update
+                            id
+                            (fun item ->
+                                { item with
+                                    Revision = revision
+                                    Status = status })
+                            state.Terminal },
+                Cmd.none
+            | _ -> state, Cmd.none
+
+        | TerminalExited(id, exit) ->
+            { state with
+                Terminal =
+                    TerminalPanelState.update
+                        id
+                        (fun session ->
+                            { session with
+                                Status = TerminalSessionExited exit })
+                        state.Terminal
+                StatusMessage = sprintf "Terminal finalizado (codigo %d)" exit.ExitCode },
             Cmd.none
+
+        | TerminalFailed(id, message) ->
+            { state with
+                Terminal =
+                    TerminalPanelState.update
+                        id
+                        (fun session ->
+                            { session with
+                                Status = TerminalSessionFailed message })
+                        state.Terminal
+                StatusMessage = message },
+            Cmd.none
+
+        | TerminalGridChanged(id, size) ->
+            match TerminalPanelState.session id state.Terminal with
+            | Some session when session.Size <> size && state.Terminal.PendingSize <> Some size ->
+                { state with
+                    Terminal =
+                        { state.Terminal with
+                            PendingSize = Some size } },
+                [ fun dispatch ->
+                      async {
+                          do! Async.Sleep 50
+                          dispatch (TerminalResizeApplied(id, size))
+                      }
+                      |> Async.Start ]
+            | _ -> state, Cmd.none
+
+        | TerminalResizeApplied(id, size) ->
+            match state.Terminal.PendingSize with
+            | Some pending when pending = size ->
+                { state with
+                    Terminal =
+                        { state.Terminal with
+                            PendingSize = None }
+                        |> TerminalPanelState.update id (fun session -> { session with Size = size }) },
+                [ fun _ -> TerminalRuntime.resize id size ]
+            | _ -> state, Cmd.none
+
+        | TerminalScrolled(id, delta) ->
+            if state.Terminal.Active = Some id then
+                let maximum = TerminalRuntime.maxScrollOffset id
+
+                { state with
+                    Terminal =
+                        { state.Terminal with
+                            ScrollOffset = max 0 (min maximum (state.Terminal.ScrollOffset + int delta)) } },
+                Cmd.none
+            else
+                state, Cmd.none
+
+        | TerminalSelectionChanged(id, selection) ->
+            { state with
+                Terminal =
+                    { state.Terminal with
+                        Selection = selection } },
+            [ fun _ -> TerminalRuntime.setSelection id selection ]
+
+        | TerminalInput(id, payload) -> state, [ fun _ -> TerminalRuntime.write id payload ]
+
+        | TerminalPaste id ->
+            state,
+            [ fun dispatch ->
+                  System.Threading.Tasks.Task.Run(fun () ->
+                      let result =
+                          try
+                              TerminalRuntime.pasteFromClipboard id
+                              |> fun operation -> operation.GetAwaiter().GetResult()
+                          with error ->
+                              Result.Error error.Message
+
+                      dispatch (TerminalClipboardCompleted("pegar", result)))
+                  |> ignore ]
+
+        | TerminalCopy id ->
+            state,
+            [ fun dispatch ->
+                  System.Threading.Tasks.Task.Run(fun () ->
+                      let result = TerminalRuntime.copy id
+                      dispatch (TerminalClipboardCompleted("copiar", result)))
+                  |> ignore ]
+
+        | TerminalFocusChanged focused ->
+            { state with
+                Terminal =
+                    { state.Terminal with
+                        Focused = focused } },
+            Cmd.none
+
+        | TerminalClipboardCompleted(action, result) ->
+            let message =
+                match result with
+                | Ok() -> sprintf "Terminal: %s completado" action
+                | Result.Error error -> error
+
+            { state with StatusMessage = message }, Cmd.none
 
         | ToggleFileMenu ->
             { state with

@@ -18,12 +18,20 @@ module StudioShortcuts =
 
         match event with
         | Key _ when modalOpen -> None
+        | Key event when
+            state
+            |> Option.exists (fun state -> state.Terminal.Focused && state.Terminal.Active.IsSome)
+            && not (TerminalShortcuts.isReserved event)
+            ->
+            None
         | Key event ->
             let modifiers =
                 { event.Modifiers with
                     Ctrl = event.Modifiers.Ctrl || event.Modifiers.Meta }
 
             match event.Key with
+            | Unknown 53 when modifiers.Ctrl && modifiers.Shift -> Some NewTerminal
+            | Unknown 53 when modifiers.Ctrl -> Some ToggleTerminal
             | Escape when state |> Option.exists (fun state -> state.OpenMenu.IsSome) -> Some CloseMenu
             | Escape when
                 state
@@ -35,6 +43,7 @@ module StudioShortcuts =
             | ArrowLeft when modifiers.Alt -> Some NavigateBack
             | KeyG when modifiers.Ctrl && modifiers.Shift -> Some(SelectStudioPanel ChangesPanel)
             | KeyT when modifiers.Ctrl && modifiers.Shift -> Some(SelectStudioPanel TasksPanel)
+            | KeyA when modifiers.Ctrl && modifiers.Shift -> Some ToggleAgentPanel
             | KeyG when modifiers.Ctrl -> Some(PaletteQueryChanged ":")
             | KeyO when modifiers.Ctrl && modifiers.Shift -> Some(PaletteQueryChanged "@")
             | KeyE when modifiers.Ctrl && modifiers.Shift -> Some(SelectStudioPanel ExplorerPanel)

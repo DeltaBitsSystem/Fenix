@@ -25,7 +25,9 @@
     <Compile Include="FSharpCompiler.fs" />
     <Compile Include="ErrorList.fs" />
     <Compile Include="Model.fs" />
+    <Compile Include="TerminalRuntime.fs" />
     <Compile Include="TaskPanel.fs" />
+    <Compile Include="TerminalShortcuts.fs" />
     <Compile Include="StudioShortcuts.fs" />
     <Compile Include="Update.fs" />
     <Compile Include="View.fs" />
@@ -44,6 +46,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Fenix.Core\Fenix.Core.fsproj" />
     <ProjectReference Include="..\Fenix.Ai\Fenix.Ai.fsproj" />
+    <ProjectReference Include="..\Fenix.Terminal\Fenix.Terminal.fsproj" />
+    <ProjectReference Include="..\Fenix.Terminal.Pty\Fenix.Terminal.Pty.fsproj" />
     <ProjectReference Include="..\Rendering\Fenix.Render\Fenix.Render.fsproj" />
     <ProjectReference Include="..\Rendering\Fenix.Render.WebGPU\Fenix.Render.WebGPU.fsproj" />
     <ProjectReference Include="..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />

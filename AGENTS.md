@@ -111,7 +111,7 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 - Prefer F# for all first-party code. F# is the default, the public surface and the language users interact with.
 - A non-F# complement is allowed only for a bounded OS or toolchain boundary where F# is unsafe or impractical. It must have no public API, ship with Fenix so the user installs nothing extra, stay behind an F# contract, and be recorded in an ADR with tests and packaging.
 - Do not add C#, JavaScript or native code to product logic, controls, DSL, samples or public APIs. A complement must not become a second platform.
-- The terminal PTY helper is the current design candidate; see `docs/terminal.md`.
+- The terminal PTY helper is the current implemented example; see `docs/terminal.md`.
 
 ### F# style
 - Use **records** over classes. Use **DUs** over enums. Use **modules** over static classes.

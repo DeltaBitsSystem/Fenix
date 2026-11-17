@@ -260,6 +260,11 @@ module Props =
     let onTextChanged (v: string -> unit) : Prop =
         fun e -> { e with OnTextChanged = Some v }
 
+    let onTextCommitted (v: string -> unit) : Prop =
+        fun e -> { e with OnTextCommitted = Some v }
+
+    let keyRouting (value: KeyRouting) : Prop = fun e -> { e with KeyRouting = value }
+
     let onValueChanged (v: float32 -> unit) : Prop =
         fun e -> { e with OnValueChanged = Some v }
 

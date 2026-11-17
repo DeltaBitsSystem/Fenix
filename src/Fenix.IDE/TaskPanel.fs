@@ -1189,7 +1189,16 @@ module TaskPanel =
                             { toTextStyle theme.Text.Secondary with
                                 Size = 10.5f }
                         textWrap true
-                        shrink 1f ] ]
+                        shrink 1f ]
+                  { button
+                        ""
+                        [ width 20f
+                          height 20f
+                          padding 0f
+                          accessibleName "Ocultar chat"
+                          onClick (fun () -> dispatch ToggleAgentPanel) ] with
+                      Text = None
+                      Children = [ StudioIcon.create CloseIcon theme.Text.Muted.Color [ width 11f; height 11f ] ] } ]
 
         let empty =
             vstack

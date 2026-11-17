@@ -1,5 +1,6 @@
 namespace Fenix.IDE
 
+open System
 open Fenix.Core
 open Fenix.Layout
 open Fenix.Dsl
@@ -8,6 +9,8 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Controls.Editor
 open Fenix.Designer
+open Fenix.Platform
+open Fenix.Terminal
 
 module IdeView =
     let private editModifiers shift : Fenix.Platform.KeyModifiers =
@@ -737,6 +740,20 @@ module IdeView =
               iconAction theme ExternalIcon "Ver generado" theme.Text.Secondary.Color true (fun () ->
                   dispatch ExportFSharpCode)
               errorBadge
+              toolButton
+                  theme
+                  AssistantIcon
+                  (if state.StudioPanel = TasksPanel && state.AgentVisible then
+                       "Ocultar chat"
+                   else
+                       "Mostrar chat")
+                  (if state.StudioPanel = TasksPanel && state.AgentVisible then
+                       theme.Accent.Primary
+                   else
+                       theme.Text.Secondary.Color)
+                  true
+                  false
+                  (fun () -> dispatch ToggleAgentPanel)
               iconAction theme SettingsIcon "Ajustes" theme.Text.Secondary.Color true (fun () ->
                   dispatch (SelectStudioPanel SettingsPanel)) ]
 
@@ -1004,6 +1021,166 @@ module IdeView =
                 designerView
                 codeView
 
+    let private terminalStatusText (status: TerminalStatus) =
+        match status with
+        | TerminalSessionStarting -> "iniciando"
+        | TerminalSessionRunning -> ""
+        | TerminalSessionExited exit -> sprintf "salida %d" exit.ExitCode
+        | TerminalSessionFailed _ -> "error"
+
+    let private terminalExited (status: TerminalStatus) =
+        match status with
+        | TerminalSessionExited _ -> true
+        | _ -> false
+
+    let private terminalPanel (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
+        let theme = state.Theme
+
+        let sessionTab (session: TerminalSessionInfo) =
+            let active = state.Terminal.Active = Some session.Id
+            let status = terminalStatusText session.Status
+
+            hstack
+                [ gap 2f; shrink 0f ]
+                [ button
+                      (if String.IsNullOrEmpty status then
+                           session.Title
+                       else
+                           sprintf "%s  %s" session.Title status)
+                      ([ height 26f
+                         paddingHorizontal 8f
+                         textStyle
+                             { toTextStyle theme.Text.Secondary with
+                                 Size = 11f
+                                 Color =
+                                     if active then
+                                         theme.Text.Primary.Color
+                                     else
+                                         theme.Text.Muted.Color }
+                         background { Color = if active then theme.SurfaceRaised else theme.Surface }
+                         onClick (fun () -> dispatch (TerminalSelect session.Id)) ])
+                  button
+                      "x"
+                      [ width 20f
+                        height 26f
+                        paddingHorizontal 0f
+                        textStyle (toTextStyle theme.Text.Muted)
+                        onClick (fun () -> dispatch (TerminalClose session.Id)) ] ]
+
+        let sessionBar =
+            hstack
+                [ height 28f
+                  shrink 0f
+                  gap 4f
+                  paddingHorizontal 6f
+                  background { Color = theme.Chrome.Toolbar } ]
+                ([ for session in state.Terminal.Sessions do
+                       sessionTab session
+                   button
+                       "+"
+                       [ width 24f
+                         height 26f
+                         paddingHorizontal 0f
+                         textStyle (toTextStyle theme.Text.Secondary)
+                         onClick (fun () -> dispatch NewTerminal) ]
+                   vstack [ grow 1f; height 1f; shrink 1f ] [] ]
+                 @ (match state.Terminal.Active with
+                    | Some id ->
+                        match TerminalPanelState.session id state.Terminal with
+                        | Some session when terminalExited session.Status ->
+                            [ button
+                                  "Reiniciar"
+                                  [ height 24f
+                                    textStyle (toTextStyle theme.Text.Secondary)
+                                    onClick (fun () -> dispatch (TerminalRestart id)) ] ]
+                        | _ -> []
+                    | None -> []))
+
+        let content =
+            match state.Terminal.Active with
+            | None ->
+                vstack
+                    [ grow 1f; heightFill; align Align.Center; justify Justify.Center; gap 6f ]
+                    [ text "Sin terminal" [ textStyle (toTextStyle theme.Text.Muted) ]
+                      button
+                          "Nueva terminal"
+                          [ height 28f
+                            textStyle (toTextStyle theme.Text.Secondary)
+                            onClick (fun () -> dispatch NewTerminal) ] ]
+            | Some id ->
+                match TerminalPanelState.session id state.Terminal with
+                | None -> text "La terminal ya no existe" [ textStyle (toTextStyle theme.Text.Muted) ]
+                | Some session ->
+                    match TerminalRuntime.snapshot id state.Terminal.ScrollOffset with
+                    | None ->
+                        vstack
+                            [ grow 1f; heightFill; align Align.Center; justify Justify.Center; gap 6f ]
+                            [ text
+                                  (match session.Status with
+                                   | TerminalSessionStarting -> "Iniciando terminal..."
+                                   | TerminalSessionFailed message -> message
+                                   | _ -> "Terminal sin salida")
+                                  [ textStyle (toTextStyle theme.Text.Muted) ]
+                              button
+                                  "Reintentar"
+                                  [ height 28f
+                                    textStyle (toTextStyle theme.Text.Secondary)
+                                    onClick (fun () -> dispatch (TerminalRestart id)) ] ]
+                    | Some snapshot ->
+                        let viewState =
+                            state.Terminal.ViewStates
+                            |> Map.tryFind id
+                            |> Option.defaultValue TerminalViewState.Empty
+
+                        let handlers =
+                            { OnKey =
+                                fun key modifiers ->
+                                    if not (TerminalShortcuts.isReservedKey key modifiers) then
+                                        if key = Unknown 75 && modifiers.Shift then
+                                            dispatch (TerminalScrolled(id, float32 snapshot.Size.Rows))
+                                        elif key = Unknown 78 && modifiers.Shift then
+                                            dispatch (TerminalScrolled(id, float32 -snapshot.Size.Rows))
+                                        elif key = Home && modifiers.Ctrl then
+                                            dispatch (TerminalScrolled(id, float32 snapshot.ScrollbackCount))
+                                        elif key = End && modifiers.Ctrl then
+                                            dispatch (TerminalScrolled(id, float32 -snapshot.ScrollbackCount))
+                                        else
+                                            let context =
+                                                { ApplicationCursorKeys = snapshot.Modes.ApplicationCursorKeys
+                                                  BracketedPaste = snapshot.Modes.BracketedPaste }
+
+                                            let payload = Keys.encodeKey context modifiers key
+
+                                            if payload.Length > 0 then
+                                                dispatch (TerminalInput(id, payload))
+                              OnText =
+                                fun text ->
+                                    let payload = Keys.encodeText text
+
+                                    if payload.Length > 0 then
+                                        dispatch (TerminalInput(id, payload))
+                              OnScroll = fun delta -> dispatch (TerminalScrolled(id, float32 delta))
+                              OnSelectionChanged = fun selection -> dispatch (TerminalSelectionChanged(id, selection))
+                              OnGridChanged =
+                                fun size -> IdeRuntime.post (fun () -> dispatch (TerminalGridChanged(id, size)))
+                              OnCopy = fun () -> dispatch (TerminalCopy id)
+                              OnPaste = fun () -> dispatch (TerminalPaste id) }
+
+                        TerminalView.create
+                            theme
+                            snapshot
+                            viewState
+                            state.Terminal.Focused
+                            (Some state.TerminalSettings.FontSize)
+                            handlers
+                            [ key (TerminalSessionId.key id)
+                              grow 1f
+                              heightFill
+                              onFocus (fun () -> dispatch (TerminalFocusChanged true))
+                              onBlur (fun () -> dispatch (TerminalFocusChanged false)) ]
+
+        vstack [ grow 1f; heightFill; overflow Overflow.Hidden ] [ sessionBar; content ]
+
     let private bottomPanel (state: IdeState) (dispatch: IdeMsg -> unit) : Element =
         let theme = state.Theme
 
@@ -1108,6 +1285,7 @@ module IdeView =
                               [ height 24f
                                 textStyle (toTextStyle theme.Text.Secondary)
                                 onClick (fun () -> dispatch (NavigateTo(result.Path, result.Line, result.Column))) ] ]
+            | TerminalTab -> terminalPanel state dispatch
 
         vstack
             [ background { Color = theme.Surface }
@@ -1132,6 +1310,8 @@ module IdeView =
                         dispatch (SwitchBottomPanel ErrorsTab))
                     tabBtn SearchIcon "Buscar" (state.BottomPanelTab = SearchTab) (fun () ->
                         dispatch (SwitchBottomPanel SearchTab))
+                    tabBtn TerminalIcon "Terminal" (state.BottomPanelTab = TerminalTab) (fun () ->
+                        dispatch (SwitchBottomPanel TerminalTab))
                     vstack [ grow 1f; height 1f; shrink 1f ] []
                     tabBtn PanelBottomIcon "Ocultar  Ctrl+J" false (fun () -> dispatch ToggleBottomPanel) ]
               content ]
@@ -2043,9 +2223,27 @@ module IdeView =
                   else
                       mainWorkspace state dispatch previewSlots ]
 
+        let showChatButton =
+            button
+                "Mostrar chat"
+                [ height 30f
+                  paddingHorizontal 12f
+                  background { Color = theme.Accent.Primary }
+                  textStyle
+                      { toTextStyle theme.Text.OnAccent with
+                          Size = 11.5f }
+                  onClick (fun () -> dispatch ToggleAgentPanel) ]
+
         let workspace =
-            if state.StudioPanel = TasksPanel then
+            if state.StudioPanel = TasksPanel && state.AgentVisible then
                 split "agent" Horizontal state.AgentRatio center (TaskPanel.chat state dispatch)
+            elif state.StudioPanel = TasksPanel && not state.AgentVisible then
+                overlay
+                    [ widthFill; heightFill ]
+                    [ center
+                      vstack
+                          [ widthFill; heightFill; align Align.End; justify Justify.Center; padding 10f ]
+                          [ showChatButton ] ]
             elif state.Mode = CodeView || state.Mode = ReviewView then
                 center
             else

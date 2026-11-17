@@ -25,6 +25,28 @@ let tests =
               Expect.equal Themes.light.Chrome.Canvas Themes.light.Background "Canvas follows the background"
           }
 
+          test "terminal palettes follow the theme variant" {
+              Expect.isFalse
+                  (Themes.light.Terminal.Background = Themes.dark.Terminal.Background)
+                  "Terminal background differs"
+
+              Expect.isFalse
+                  (Themes.light.Terminal.Foreground = Themes.dark.Terminal.Foreground)
+                  "Terminal foreground differs"
+
+              let colors =
+                  [ Themes.dark.Terminal.Black
+                    Themes.dark.Terminal.Red
+                    Themes.dark.Terminal.Green
+                    Themes.dark.Terminal.Yellow
+                    Themes.dark.Terminal.Blue
+                    Themes.dark.Terminal.Magenta
+                    Themes.dark.Terminal.Cyan
+                    Themes.dark.Terminal.White ]
+
+              Expect.equal (List.distinct colors |> List.length) 8 "ANSI base colors are distinct"
+          }
+
           test "resolved settings select variant accent and density" {
               let settings =
                   { Variant = Light

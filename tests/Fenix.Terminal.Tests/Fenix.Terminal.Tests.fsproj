@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="WidthTests.fs" />
+    <Compile Include="ScreenTests.fs" />
+    <Compile Include="ParserTests.fs" />
+    <Compile Include="KeysTests.fs" />
+    <Compile Include="PropertyTests.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FsCheck" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Terminal\Fenix.Terminal.fsproj" />
+  </ItemGroup>
+</Project>

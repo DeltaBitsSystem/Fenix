@@ -6,6 +6,7 @@ open Fenix.Controls
 open Fenix.Controls.Editor
 open Fenix.Designer
 open Fenix.Dsl
+open Fenix.Terminal
 
 type WorkspaceMode =
     | DesignerView
@@ -17,6 +18,7 @@ type BottomPanelTab =
     | OutputTab
     | ErrorsTab
     | SearchTab
+    | TerminalTab
 
 type ProcessStatus =
     | ProcessIdle
@@ -79,6 +81,102 @@ module ProcessState =
         | ProcessStopped -> "Proceso detenido"
         | ProcessFailed error -> "Error: " + error
 
+type TerminalSessionId = TerminalSessionId of int
+
+type TerminalStatus =
+    | TerminalSessionStarting
+    | TerminalSessionRunning
+    | TerminalSessionExited of TerminalExit
+    | TerminalSessionFailed of string
+
+type TerminalSessionInfo =
+    { Id: TerminalSessionId
+      Title: string
+      Status: TerminalStatus
+      ProcessId: int option
+      Size: TerminalSize
+      Revision: int64
+      WorkingDirectory: string }
+
+type TerminalPanelState =
+    { Sessions: TerminalSessionInfo list
+      Active: TerminalSessionId option
+      Focused: bool
+      ScrollOffset: int
+      Selection: TerminalSelection option
+      PendingSize: TerminalSize option
+      NextId: int
+      ViewStates: Map<TerminalSessionId, TerminalViewState> }
+
+module TerminalPanelState =
+    let empty =
+        { Sessions = []
+          Active = None
+          Focused = false
+          ScrollOffset = 0
+          Selection = None
+          PendingSize = None
+          NextId = 1
+          ViewStates = Map.empty }
+
+    let session (id: TerminalSessionId) (state: TerminalPanelState) =
+        state.Sessions |> List.tryFind (fun session -> session.Id = id)
+
+    let update
+        (id: TerminalSessionId)
+        (change: TerminalSessionInfo -> TerminalSessionInfo)
+        (state: TerminalPanelState)
+        =
+        { state with
+            Sessions =
+                state.Sessions
+                |> List.map (fun session -> if session.Id = id then change session else session) }
+
+    let remove (id: TerminalSessionId) (state: TerminalPanelState) =
+        let sessions = state.Sessions |> List.filter (fun session -> session.Id <> id)
+
+        { state with
+            Sessions = sessions
+            Active =
+                match state.Active with
+                | Some active when active = id -> sessions |> List.tryHead |> Option.map (fun session -> session.Id)
+                | other -> other
+            Selection = None
+            ScrollOffset = 0
+            ViewStates = state.ViewStates.Remove id }
+
+module TerminalSessionId =
+    let key (TerminalSessionId id) = sprintf "terminal.%d" id
+
+type TerminalSettings =
+    { Shell: string option
+      Arguments: string list
+      FontSize: float32
+      ScrollbackLines: int
+      CopyOnSelect: bool
+      MiddleClickPaste: bool
+      ConfirmMultilinePaste: bool }
+
+module TerminalSettings =
+    let defaults =
+        { Shell = None
+          Arguments = []
+          FontSize = 13f
+          ScrollbackLines = TerminalLimits.DefaultScrollbackLines
+          CopyOnSelect = false
+          MiddleClickPaste = false
+          ConfirmMultilinePaste = true }
+
+    let shell (settings: TerminalSettings) =
+        match settings.Shell with
+        | Some value when not (System.String.IsNullOrWhiteSpace value) -> Some value
+        | _ ->
+            let overrideValue = System.Environment.GetEnvironmentVariable "FENIX_SHELL"
+
+            if System.String.IsNullOrWhiteSpace overrideValue then
+                None
+            else
+                Some overrideValue
 
 type ProjectDialogMode =
     | CreateProject
@@ -183,6 +281,8 @@ type IdeState =
       CursorLine: int
       CursorCol: int
       Process: ProcessState
+      Terminal: TerminalPanelState
+      TerminalSettings: TerminalSettings
       DesignDocumentPath: string
       OpenMenu: StudioMenu option
       RecentProjects: string list
@@ -191,6 +291,7 @@ type IdeState =
       PendingClose: PendingClose option
       StudioPanel: StudioPanel
       BottomVisible: bool
+      AgentVisible: bool
       SidebarRatio: float32
       InspectorRatio: float32
       BottomRatio: float32
@@ -299,6 +400,7 @@ type IdeMsg =
     | TaskPersistFailed of string
     | SelectStudioPanel of StudioPanel
     | ToggleBottomPanel
+    | ToggleAgentPanel
     | ResizeStudioPanel of string * float32
     | PackageQueryChanged of string
     | PackageVersionChanged of string
@@ -354,6 +456,24 @@ type IdeMsg =
     | DesignerLoaded of Result<string option, string>
     | SwitchMode of mode: WorkspaceMode
     | SwitchBottomPanel of tab: BottomPanelTab
+    | ToggleTerminal
+    | NewTerminal
+    | TerminalClose of TerminalSessionId
+    | TerminalSelect of TerminalSessionId
+    | TerminalRestart of TerminalSessionId
+    | TerminalStarted of TerminalSessionId * Result<TerminalSessionInfo, string>
+    | TerminalUpdated of TerminalSessionId * int64
+    | TerminalExited of TerminalSessionId * TerminalExit
+    | TerminalFailed of TerminalSessionId * string
+    | TerminalGridChanged of TerminalSessionId * TerminalSize
+    | TerminalResizeApplied of TerminalSessionId * TerminalSize
+    | TerminalScrolled of TerminalSessionId * float32
+    | TerminalSelectionChanged of TerminalSessionId * TerminalSelection option
+    | TerminalInput of TerminalSessionId * byte[]
+    | TerminalPaste of TerminalSessionId
+    | TerminalCopy of TerminalSessionId
+    | TerminalFocusChanged of bool
+    | TerminalClipboardCompleted of string * Result<unit, string>
     | OpenFile of path: string
     | InitialDocumentLoaded of path: string * result: Result<string, string>
     | DocumentLoaded of path: string * result: Result<string, string>
@@ -423,6 +543,7 @@ module internal IdeModel =
           Editor = state.EditorRatio
           Agent = state.AgentRatio
           BottomVisible = state.BottomVisible
+          AgentVisible = state.AgentVisible
           FontSize = state.EditorFontSize
           ThemeVariant =
             match state.ThemeSettings.Variant with
@@ -667,6 +788,8 @@ module internal IdeModel =
           CursorLine = 1
           CursorCol = 1
           Process = ProcessState.initial
+          Terminal = TerminalPanelState.empty
+          TerminalSettings = TerminalSettings.defaults
           DesignDocumentPath = designerDocumentPath
           OpenMenu = None
           RecentProjects = []
@@ -675,6 +798,7 @@ module internal IdeModel =
           PendingClose = None
           StudioPanel = TasksPanel
           BottomVisible = true
+          AgentVisible = true
           SidebarRatio = 0.21f
           InspectorRatio = 0.75f
           BottomRatio = 0.72f

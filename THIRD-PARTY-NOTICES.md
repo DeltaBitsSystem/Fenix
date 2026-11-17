@@ -20,6 +20,7 @@ metadata are authoritative; see the package page on NuGet.org.
 | FSharp.Core | 10.1.403 | MIT | F# runtime library. |
 | FSharp.Compiler.Service | 43.12.403 | MIT | F# compiler services. |
 | BenchmarkDotNet | 0.14.0 | MIT | Benchmark project only (`benchmarks/`). |
+| Vezel.Zig.Sdk | 7.0.115 | 0BSD | Build-time MSBuild SDK for the terminal PTY helper. The Zig toolset is restored at build time and is not shipped as a runtime package. |
 
 Transitive packages are not enumerated here. They are listed by
 `dotnet list package --include-transitive`.

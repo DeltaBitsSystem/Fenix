@@ -34,6 +34,7 @@ type StudioIcon =
     | ChevronRightIcon
     | ChevronDownIcon
     | PanelBottomIcon
+    | TerminalIcon
     | SunIcon
     | MoonIcon
     | RefreshIcon
@@ -122,6 +123,14 @@ module StudioIcon =
               (10f, 13f, 3f, 11f)
               (10f, 13f, 21f, 3f) ]
         | PauseIcon -> [ (8f, 4f, 8f, 20f); (16f, 4f, 16f, 20f) ]
+        | TerminalIcon ->
+            [ (3f, 4f, 21f, 4f)
+              (21f, 4f, 21f, 20f)
+              (21f, 20f, 3f, 20f)
+              (3f, 20f, 3f, 4f)
+              (7f, 9f, 10f, 12f)
+              (10f, 12f, 7f, 15f)
+              (12f, 15f, 17f, 15f) ]
         | _ -> []
 
     let private resourceName icon =
@@ -151,6 +160,7 @@ module StudioIcon =
             | ChevronRightIcon -> "chevron-right"
             | ChevronDownIcon -> "chevron-down"
             | PanelBottomIcon -> "panel-bottom"
+            | TerminalIcon -> "terminal"
             | SunIcon -> "sun"
             | MoonIcon -> "moon"
             | RefreshIcon -> "refresh"

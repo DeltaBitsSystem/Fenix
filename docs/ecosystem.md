@@ -69,6 +69,7 @@ exceptions.
 | `.NET SDK` | Packaging | `core` | Version 10.0.300 pinned by `global.json`; MSBuild and NuGet remain the build and package systems. |
 | `NuGet` | Packaging | `core` | Only package source; versions are central in `Directory.Packages.props`, never in a project file. |
 | `Fantomas` | Tooling | `core` | Version 6.0.4 local tool; formatting is required before commit. |
+| `Vezel.Zig.Sdk` | Native tooling | `core` | Version 7.0.115 MSBuild SDK; builds the terminal PTY helper from Zig and ships no runtime package. Linux is validated; Windows/macOS are compile-verified. |
 
 No row is `sample` yet. P6.T3 (SQLite), P6.T4 (web), P6.T5 (serialization and
 configuration) and P6.T6 (logging) add the first sample-level integrations.

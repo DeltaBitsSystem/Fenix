@@ -304,6 +304,34 @@ type ThemeOutput =
       Text: Color
       Background: Color }
 
+type ThemeTerminal =
+    { Background: Color
+      Foreground: Color
+      Cursor: Color
+      CursorText: Color
+      Selection: Color
+      SelectionText: Color
+      Black: Color
+      Red: Color
+      Green: Color
+      Yellow: Color
+      Blue: Color
+      Magenta: Color
+      Cyan: Color
+      White: Color
+      BrightBlack: Color
+      BrightRed: Color
+      BrightGreen: Color
+      BrightYellow: Color
+      BrightBlue: Color
+      BrightMagenta: Color
+      BrightCyan: Color
+      BrightWhite: Color
+      FontFamily: string
+      FontSize: float32
+      LineHeight: float32
+      Padding: float32 }
+
 type ThemeIcons =
     { Tint: Color
       HoverTint: Color
@@ -355,6 +383,7 @@ type Theme =
       Syntax: ThemeSyntax
       Diff: ThemeDiff
       Output: ThemeOutput
+      Terminal: ThemeTerminal
       Icons: ThemeIcons
       Focus: ThemeFocus
       Overlay: Color
@@ -404,6 +433,34 @@ type Theme =
               Code = ts "JetBrains Mono" 13f textPrimary.Color false false
               UiFamily = "Inter"
               MonoFamily = "JetBrains Mono" }
+
+        let terminal =
+            { Background = background
+              Foreground = textPrimary.Color
+              Cursor = accent
+              CursorText = Color.White
+              Selection = Color.rgba 37uy 99uy 235uy 80uy
+              SelectionText = textPrimary.Color
+              Black = Color.rgb 30uy 34uy 42uy
+              Red = Color.rgb 224uy 108uy 117uy
+              Green = Color.rgb 152uy 195uy 121uy
+              Yellow = Color.rgb 229uy 192uy 123uy
+              Blue = Color.rgb 97uy 175uy 239uy
+              Magenta = Color.rgb 198uy 120uy 221uy
+              Cyan = Color.rgb 86uy 182uy 194uy
+              White = Color.rgb 171uy 178uy 191uy
+              BrightBlack = Color.rgb 92uy 99uy 112uy
+              BrightRed = Color.rgb 255uy 121uy 128uy
+              BrightGreen = Color.rgb 186uy 230uy 150uy
+              BrightYellow = Color.rgb 255uy 224uy 138uy
+              BrightBlue = Color.rgb 130uy 200uy 255uy
+              BrightMagenta = Color.rgb 220uy 150uy 255uy
+              BrightCyan = Color.rgb 120uy 220uy 232uy
+              BrightWhite = Color.rgb 255uy 255uy 255uy
+              FontFamily = "JetBrains Mono"
+              FontSize = 13f
+              LineHeight = 1.3f
+              Padding = 8f }
 
         let button =
             ThemeControl.create
@@ -671,6 +728,7 @@ type Theme =
               Error = Color.rgb 239uy 68uy 68uy
               Text = textPrimary.Color
               Background = background }
+          Terminal = terminal
           Icons =
             { Tint = textSecondary.Color
               HoverTint = textPrimary.Color
@@ -769,6 +827,10 @@ type Semantics =
           Headers = []
           Items = [] }
 
+type KeyRouting =
+    | Standard
+    | Raw
+
 type ElementKind =
     | Box
     | Text
@@ -802,6 +864,7 @@ type Element =
       CornerRadius: float32 option
       OnClick: (unit -> unit) option
       OnTextChanged: (string -> unit) option
+      OnTextCommitted: (string -> unit) option
       OnValueChanged: (float32 -> unit) option
       OnCheckedChanged: (bool -> unit) option
       OnFocus: (unit -> unit) option
@@ -814,6 +877,7 @@ type Element =
       OnPointerMove: (Point -> unit) option
       OnPointerUp: (Point -> unit) option
       OnKeyDown: (Fenix.Platform.Key -> Fenix.Platform.KeyModifiers -> unit) option
+      KeyRouting: KeyRouting
       OnCopy: (unit -> string) option
       OnCut: (unit -> string) option
       OnPaste: (string -> unit) option
@@ -840,6 +904,7 @@ type Element =
           CornerRadius = None
           OnClick = None
           OnTextChanged = None
+          OnTextCommitted = None
           OnValueChanged = None
           OnCheckedChanged = None
           OnFocus = None
@@ -852,6 +917,7 @@ type Element =
           OnPointerMove = None
           OnPointerUp = None
           OnKeyDown = None
+          KeyRouting = Standard
           OnCopy = None
           OnCut = None
           OnPaste = None
