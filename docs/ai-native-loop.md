@@ -23,8 +23,8 @@
   acceptance; it is manual because it consumes tokens and needs the user key.
 - Studio has one agent surface: sessions on the left, the editor in the centre
   and the chat/harness on the right. There is no separate chat-only assistant.
-  The chat can be collapsed with the toolbar button, its header close button or
-  Ctrl+Shift+A and restored the same way; the terminal bottom panel is separate.
+  The chat can be collapsed with the toolbar button or Ctrl+Shift+A and
+  restored the same way; the terminal bottom panel is separate.
 - The composer sends with Enter or the send icon; while a session runs it turns
   into pause/stop. The agent defaults to live mode, applies edits to the
   workspace and opens the modified file in the editor as patches arrive.

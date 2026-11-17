@@ -98,8 +98,8 @@ Embedded terminal (2026-11-17, implemented base): a real PTY terminal component
 inside the Studio bottom panel, with an F# VT emulator and a bundled Zig PTY
 helper built through Vezel.Zig.Sdk. Linux is validated end to end; Windows and
 macOS are compile-verified but still need runtime smoke runs. The agent chat is
-a separate right panel and can be collapsed with the toolbar button, its header
-button or Ctrl+Shift+A without affecting the terminal. Design and gates:
+a separate right panel and can be collapsed with the toolbar button or
+Ctrl+Shift+A without affecting the terminal. Design and gates:
 [docs/terminal.md](docs/terminal.md); decisions ADR-0021 and ADR-0022.
 
 | Milestone | Exit condition |

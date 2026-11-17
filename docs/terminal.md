@@ -97,8 +97,7 @@ Errores and Buscar:
 - `Terminal` opens the panel if it is hidden. If no session exists, it creates
   one. The first session starts in the active project root.
 - The agent chat is a separate right panel. Collapsing it with the toolbar
-  button, the chat header close button or Ctrl+Shift+A does not hide or stop
-  the terminal.
+  button or Ctrl+Shift+A does not hide or stop the terminal.
 - Hiding the panel does not stop a session. Closing the window or quitting
   Fenix terminates every session.
 - A session may be started from the command palette or a shortcut; the tab is
