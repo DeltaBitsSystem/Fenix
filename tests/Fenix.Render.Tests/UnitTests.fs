@@ -104,6 +104,29 @@ let tests =
     testList
         "Fenix.Render.Unit"
         [ testList
+              "Png encode"
+              [ test "encoded pixels decode back unchanged" {
+                    let width, height = 37, 23
+                    let random = Random(7)
+
+                    let pixels =
+                        Array.init (width * height * 4) (fun index ->
+                            if index % 97 = 0 then
+                                byte (random.Next 256)
+                            else
+                                byte ((index / 4 / width) * 11))
+
+                    match Png.decode (Png.encode width height pixels) with
+                    | Ok image ->
+                        Expect.equal (image.Width, image.Height) (width, height) "Size"
+                        Expect.equal image.Pixels pixels "Pixels survive the round trip"
+                    | Error message -> failtest message
+                }
+
+                test "encode rejects incomplete frames" {
+                    Expect.throws (fun () -> Png.encode 2 2 [| 0uy |] |> ignore) "Short buffer"
+                } ]
+          testList
               "RenderStats"
               [ testCase "Empty stats satisfy the documented invariants" (fun _ ->
                     let stats = RenderStats.Empty

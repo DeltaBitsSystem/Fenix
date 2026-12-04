@@ -249,3 +249,105 @@ module Png =
                 decode (File.ReadAllBytes path)
         with error ->
             Error error.Message
+
+    let private crcTable =
+        Array.init 256 (fun n ->
+            let mutable c = uint32 n
+
+            for _ in 0..7 do
+                c <-
+                    if c &&& 1u <> 0u then
+                        0xEDB88320u ^^^ (c >>> 1)
+                    else
+                        c >>> 1
+
+            c)
+
+    let private crc32 (data: byte[]) (offset: int) (count: int) =
+        let mutable c = 0xFFFFFFFFu
+
+        for i in offset .. offset + count - 1 do
+            c <- crcTable.[int ((c ^^^ uint32 data.[i]) &&& 0xFFu)] ^^^ (c >>> 8)
+
+        c ^^^ 0xFFFFFFFFu
+
+    let private writeUInt32 (output: Stream) (value: uint32) =
+        output.WriteByte(byte (value >>> 24))
+        output.WriteByte(byte (value >>> 16))
+        output.WriteByte(byte (value >>> 8))
+        output.WriteByte(byte value)
+
+    let private writeChunk (output: Stream) (kind: string) (data: byte[]) =
+        writeUInt32 output (uint32 data.Length)
+        let chunk = Array.append (Text.Encoding.ASCII.GetBytes kind) data
+        output.Write(chunk, 0, chunk.Length)
+        writeUInt32 output (crc32 chunk 0 chunk.Length)
+
+    /// Encodes tightly packed RGBA8 pixels as a PNG. Each row uses the Up or
+    /// None filter, whichever is cheaper, which compresses UI captures well.
+    let encode (width: int) (height: int) (pixels: byte[]) : byte[] =
+        if
+            width <= 0
+            || height <= 0
+            || int64 pixels.Length <> int64 width * int64 height * 4L
+        then
+            invalidArg "pixels" "Expected a complete RGBA8 image."
+
+        let stride = width * 4
+        let filtered = Array.zeroCreate<byte> ((stride + 1) * height)
+
+        for row in 0 .. height - 1 do
+            let source = row * stride
+            let target = row * (stride + 1)
+
+            let upCost, noneCost =
+                if row = 0 then
+                    1, 0
+                else
+                    let mutable up = 0
+                    let mutable none = 0
+
+                    for column in 0 .. stride - 1 do
+                        let value = int pixels.[source + column]
+                        let delta = (value - int pixels.[source - stride + column]) &&& 0xFF
+                        up <- up + min delta (256 - delta)
+                        none <- none + min value (256 - value)
+
+                    up, none
+
+            if upCost < noneCost then
+                filtered.[target] <- 2uy
+
+                for column in 0 .. stride - 1 do
+                    filtered.[target + 1 + column] <- pixels.[source + column] - pixels.[source - stride + column]
+            else
+                filtered.[target] <- 0uy
+                Buffer.BlockCopy(pixels, source, filtered, target + 1, stride)
+
+        use compressed = new MemoryStream()
+
+        do
+            use zlib = new ZLibStream(compressed, CompressionLevel.Optimal, true)
+            zlib.Write(filtered, 0, filtered.Length)
+
+        use output = new MemoryStream()
+        output.Write(signature, 0, signature.Length)
+        let header = Array.zeroCreate<byte> 13
+
+        let put offset (value: int) =
+            header.[offset] <- byte (value >>> 24)
+            header.[offset + 1] <- byte (value >>> 16)
+            header.[offset + 2] <- byte (value >>> 8)
+            header.[offset + 3] <- byte value
+
+        put 0 width
+        put 4 height
+        header.[8] <- 8uy
+        header.[9] <- 6uy
+        writeChunk output "IHDR" header
+        writeChunk output "IDAT" (compressed.ToArray())
+        writeChunk output "IEND" [||]
+        output.ToArray()
+
+    let encodeFile (path: string) (image: ImageData) =
+        File.WriteAllBytes(path, encode image.Width image.Height image.Pixels)

@@ -54,6 +54,21 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - Packages declare FSharp.Core 10.1.300 so new apps restore without downgrade
   errors; `Fenix.Terminal` is published because `Fenix.Controls` uses it.
 
+### Developer tools
+
+- `Fenix.Desktop.App.run` replaces the window/presenter boilerplate and adds
+  scenes: `--fenix-snapshots DIR` renders every scene offscreen to PNG at 2x
+  with its semantic tree, `--fenix-check` compares against stored PNGs and
+  writes diff images, F12 captures the live window (`docs/devtools.md`).
+- Elmish subscriptions (`Program.withSubscription`, `Sub.every`, `Sub.ofAsync`)
+  and thread-safe dispatch; `Cmd.perform` needs no dispatcher.
+- Frame profiler: `FENIX_PROFILE=trace.json` writes a Perfetto trace and prints
+  p50/p95/max per phase and the slowest messages; `FENIX_QUIT_AFTER` and
+  `FENIX_LOG` control scripted runs and logging.
+- PNG encoding in `Fenix.Render.Png.encode`; captures write PNG unless the path
+  ends in `.ppm`.
+- Studio's desktop template uses `App.run` and the project name as title.
+
 ### Renderer
 
 - Added the WebGPU UI stack and the first engine slice (`70d4d10`).

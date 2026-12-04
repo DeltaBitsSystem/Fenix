@@ -256,9 +256,7 @@ module ProjectSystem =
             )
 
             let references =
-                [ "src/Fenix.Elmish/Fenix.Elmish.fsproj"
-                  "src/Platform/Fenix.Platform.Sdl/Fenix.Platform.Sdl.fsproj"
-                  "src/Presentation/Fenix.Presentation.WebGPU.Sdl/Fenix.Presentation.WebGPU.Sdl.fsproj" ]
+                [ "src/Packages/Fenix.Desktop/Fenix.Desktop.fsproj" ]
                 |> List.map (fun path ->
                     XElement(
                         XName.Get "ProjectReference",

@@ -21,5 +21,6 @@
     <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Controls\Fenix.Controls.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Designer\Fenix.Designer.fsproj" />
+    <ProjectReference Include="..\..\src\Packages\Fenix.Desktop\Fenix.Desktop.fsproj" />
   </ItemGroup>
 </Project>

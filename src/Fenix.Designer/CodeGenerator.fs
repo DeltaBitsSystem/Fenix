@@ -420,17 +420,13 @@ module CodeGenerator =
                           "" ]
                 ))
 
-    let applicationModule =
+    let applicationModuleFor (title: string) =
         String.concat
             "\n"
             [ "module MainForm"
               ""
-              "open Fenix.Core"
-              "open Fenix.Dsl"
-              "open Fenix.Platform"
-              "open Fenix.Platform.Sdl"
-              "open Fenix.Presentation.WebGPU.Sdl"
               "open Fenix.Elmish"
+              "open Fenix.Desktop"
               ""
               "let init () = MainFormView.initial, Cmd.none"
               "let update msg model = MainFormView.update msg model, Cmd.none"
@@ -438,10 +434,9 @@ module CodeGenerator =
               ""
               "[<EntryPoint>]"
               "let main _ ="
-              "    let program = Program.mkProgram init update view"
-              "    use application = new SdlApplicationHost()"
-              "    let host = (application :> IApplicationHost).CreateWindow(\"Fenix App\", { Width = 800f; Height = 600f })"
-              "    use presenter = new WebGpuSdlPresenter(host, None)"
-              "    Render.run host presenter Themes.dark.Background Themes.dark (fun _ -> None) view program"
-              "    0"
+              "    Program.mkProgram init update view"
+              sprintf "    |> App.create %s" (literal title)
+              "    |> App.run"
               "" ]
+
+    let applicationModule = applicationModuleFor "Fenix App"

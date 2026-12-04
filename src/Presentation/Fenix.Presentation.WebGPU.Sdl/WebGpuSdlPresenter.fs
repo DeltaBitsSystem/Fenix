@@ -289,7 +289,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                                     pixels.[offset + 2] <- pixels.[offset]
                                     pixels.[offset] <- red
 
-                            CanvasCapture.writePixelsPpm path width height pixels
+                            CanvasCapture.writePixels path width height pixels
                         | _ -> ()
                 finally
                     captureTarget |> Option.iter (fun target -> (target :> IDisposable).Dispose())

@@ -102,8 +102,8 @@ let tests =
 
                   Expect.stringContains
                       (File.ReadAllText(Path.Combine(root, "Program.fs")))
-                      "WebGpuSdlPresenter"
-                      "Real native entrypoint, not a console stub"
+                      "|> App.create \"DesktopFixture\""
+                      "Real native entrypoint titled after the project, not a console stub"
 
                   Expect.equal opened.Snapshot.Files.Head "MainFormView.Generated.fs" "F# dependency order"
                   Expect.isError (DesktopWorkspace.create root (Some "Again")) "Never overwrite existing code")

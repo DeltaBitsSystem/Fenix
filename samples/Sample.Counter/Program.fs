@@ -3,16 +3,13 @@ module Sample.Counter.Program
 open System.IO
 open Fenix.Core
 open Fenix.Render
-open Fenix.Render.WebGPU
 open Fenix.Platform
-open Fenix.Platform.Sdl
-open Fenix.Presentation.WebGPU.Sdl
-open Fenix.Layout
 open Fenix.Elmish
 open Fenix.Dsl
 open Fenix.Dsl.Leaves
 open Fenix.Dsl.Props
 open Fenix.Designer
+open Fenix.Desktop
 
 type Model =
     { Theme: Theme
@@ -96,37 +93,17 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
 
 let mapInputToMsg (_evt: InputEvent) : Msg option = None
 
-let private capture (path: string) =
-    let model = init () |> fst
-    let element = view model ignore |> Render.injectTheme model.Theme
-
-    CanvasCapture.writePpm path 420 400 model.Theme.Background (fun canvas ->
-        let measure text style = canvas.MeasureText(text, style)
-
-        let layout =
-            ToLayout.toLayoutNode measure element
-            |> LayoutCompute.compute { Width = 420f; Height = 400f }
-
-        Paint.paint measure canvas element layout)
-
-let private run () =
-    Logger.setSink (StdErrSink(LogLevel.Information, []) :> ILogSink)
-    Logger.info LogArea.Platform (obj ()) "Counter sample starting"
-    let program = Program.mkProgram init update view
-    use application = new SdlApplicationHost()
-
-    let host =
-        (application :> IApplicationHost)
-            .CreateWindow("Fenix Counter", { Width = 420f; Height = 400f })
-
-    use presenter = new WebGpuSdlPresenter(host, None)
-    Render.runWithTheme host presenter Themes.dark.Background (fun model -> model.Theme) mapInputToMsg view program
-    0
+let scenes =
+    [ Scene.afterMessages "initial" []
+      Scene.afterMessages "counted" [ Increment; Increment; Increment ]
+      Scene.afterMessages "light" [ Increment; ToggleTheme ] ]
 
 [<EntryPoint>]
-let main args =
-    match args with
-    | [| "--capture"; path |] ->
-        capture path
-        0
-    | _ -> run ()
+let main _ =
+    Program.mkProgram init update view
+    |> App.create "Fenix Counter"
+    |> App.withSize 420f 400f
+    |> App.withTheme (fun model -> model.Theme)
+    |> App.withInput mapInputToMsg
+    |> App.withScenes scenes
+    |> App.run

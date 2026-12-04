@@ -1,12 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <IncludeBuildOutput>false</IncludeBuildOutput>
-    <IncludeSymbols>false</IncludeSymbols>
-    <NoWarn>$(NoWarn);NU5128</NoWarn>
-    <Description>Fenix desktop meta-package: Elmish runtime, controls, design runtime and the SDL3 + WebGPU backends.</Description>
+    <Description>Fenix desktop entry point: App.run, offscreen scene snapshots with visual checks, live F12 capture, and the Elmish, controls, design runtime and SDL3 + WebGPU stack.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Package.fs" />
+    <Compile Include="Snapshot.fs" />
+    <Compile Include="App.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Fenix.Elmish\Fenix.Elmish.fsproj" />

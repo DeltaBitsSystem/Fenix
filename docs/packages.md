@@ -44,7 +44,7 @@ restore. Re-run `scripts/pack-local.sh` after changing Fenix, then build the app
 
 | Package | Contents |
 |---|---|
-| `Fenix.Desktop` | No code. Depends on Elmish, Designer (design runtime), SDL3 platform and the WebGPU/SDL presenter |
+| `Fenix.Desktop` | `App.run`, scenes, offscreen snapshots and visual checks ([devtools.md](devtools.md)); depends on Elmish, Designer (design runtime), SDL3 platform and the WebGPU/SDL presenter |
 | `Fenix.Core`, `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Elmish`, `Fenix.Designer` | Toolkit layers |
 | `Fenix.Render`, `Fenix.Render.WebGPU`, `Fenix.Gpu` | Renderer contract, WebGPU canvas with embedded fonts, GPU context |
 | `Fenix.Platform`, `Fenix.Platform.Sdl`, `Fenix.Platform.Headless` | Platform contracts, SDL3 backend, test fakes |

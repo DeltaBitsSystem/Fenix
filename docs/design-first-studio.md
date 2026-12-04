@@ -87,7 +87,7 @@ for a missing or invalid document. There is no second view implementation.
 Verify the runtime view without a window:
 
 ```bash
-dotnet run --project samples/Sample.Counter -- --capture /tmp/opencode/counter.ppm
+dotnet run --project samples/Sample.Counter -- --fenix-snapshots /tmp/opencode/counter
 ```
 
 ## Studio self-hosting
