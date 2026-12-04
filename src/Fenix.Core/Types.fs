@@ -144,6 +144,16 @@ type Color =
 
         Color.rgba this.R this.G this.B alpha
 
+    /// This color composited over `background` (sRGB "source over"), as an
+    /// opaque color: `accent.WithOpacity(0.13f).Over surface`.
+    member this.Over(background: Color) =
+        let alpha = float32 this.A / 255f
+
+        let channel (top: byte) (bottom: byte) =
+            byte (System.MathF.Round(float32 top * alpha + float32 bottom * (1f - alpha)))
+
+        Color.rgb (channel this.R background.R) (channel this.G background.G) (channel this.B background.B)
+
 // ════════════════════════════════════════════════════════════
 // STYLES
 // ════════════════════════════════════════════════════════════

@@ -90,6 +90,12 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - Added `SvgPath.parse` (full SVG path syntax, arcs as cubics) and `SvgPath.fit`.
 - Added `Fenix.Render.Testing.RecordingCanvas` for GPU-free painter tests.
 
+- UI windows and offscreen snapshots now blend alpha in sRGB space, like CSS,
+  Skia and design tools. Translucent colors used to come out brighter (danger
+  at 16% over a dark card: R=108 instead of 56). Windows that composite a 3D
+  scene keep the linear pipeline (`GpuSurface.PreferSrgb`).
+- Added `Color.Over` to flatten a translucent color onto a background.
+
 ### Layout
 
 - Fixed layout invalidation and cache semantics (`dd80b4e`).
@@ -131,6 +137,8 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   `textColor`, `foreground`, `fontSize`, `fontFamily`, `bold`, `italic`, `mono`
   and the general `themed`.
 - Added `Sample.Gallery`, a control catalog with dark and light scenes.
+- Fixed clicks on overlays: hit testing now picks the topmost sibling, so a
+  toast over content receives its own clicks.
 - Added `IconButton.create` (icon and/or label; children follow the button's
   text props and theme foreground).
 - Buttons use the theme button radius unless `cornerRadius` is set.

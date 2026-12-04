@@ -129,6 +129,13 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
         SdlWindowProperties.surfaceSource nativeWindow
         |> Option.map device.CreateSurface
 
+    // UI-only windows blend alpha in sRGB space, like CSS and design tools,
+    // so translucent design tokens look the same. Windows that composite a
+    // 3D scene keep the linear (sRGB surface) pipeline.
+    do
+        if createSceneRenderer.IsNone then
+            surface |> Option.iter (fun surface -> surface.PreferSrgb <- false)
+
     let sceneRenderer = createSceneRenderer |> Option.map (fun create -> create device)
     let mutable width = 0
     let mutable height = 0
@@ -164,7 +171,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
             let format =
                 surface
                 |> Option.map (fun surface -> surface.Format)
-                |> Option.defaultValue TextureFormat.Rgba8UnormSrgb
+                |> Option.defaultValue TextureFormat.Rgba8Unorm
 
             match uiRenderer with
             | Some renderer when renderer.TargetFormat = format -> ()
@@ -259,7 +266,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                                 height,
                                 (surface
                                  |> Option.map (fun surface -> surface.Format)
-                                 |> Option.defaultValue TextureFormat.Rgba8UnormSrgb),
+                                 |> Option.defaultValue TextureFormat.Rgba8Unorm),
                                 TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
                                 "window frame capture"
                             ))
@@ -281,7 +288,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                             let format =
                                 surface
                                 |> Option.map (fun surface -> surface.Format)
-                                |> Option.defaultValue TextureFormat.Rgba8UnormSrgb
+                                |> Option.defaultValue TextureFormat.Rgba8Unorm
 
                             if format = TextureFormat.Bgra8Unorm || format = TextureFormat.Bgra8UnormSrgb then
                                 for offset in 0..4 .. pixels.Length - 4 do

@@ -21,6 +21,12 @@ let tests =
               Expect.equal (Color.White.WithOpacity 2f).A 255uy "clamped"
           }
 
+          test "Color.Over composites to an opaque color" {
+              let tinted = (Color.hex "#f43f5e").WithOpacity(0.16f).Over(Color.hex "#141a2e")
+              Expect.equal tinted (Color.rgb 56uy 32uy 54uy) "matches CSS source-over"
+              Expect.equal (Color.White.Over Color.Black) Color.White "opaque top wins"
+          }
+
           test "Rect Contains returns true for point inside" {
               let rect =
                   { X = 0f

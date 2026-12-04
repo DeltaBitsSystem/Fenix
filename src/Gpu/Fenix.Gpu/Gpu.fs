@@ -262,6 +262,11 @@ type GpuSurface
     do tracker.Add("surface", 0L)
 
     member _.Handle = handle
+
+    /// sRGB surfaces blend in linear light (right for 3D). UI surfaces set
+    /// this to false so alpha blends in sRGB space like CSS and design tools.
+    member val PreferSrgb = true with get, set
+
     member _.Format = format
     member _.IsSrgb = isSrgb
     member _.Width = width
@@ -271,7 +276,7 @@ type GpuSurface
     member internal _.DeviceHandle = device
     member internal _.Api = api
 
-    member _.Configure(requestedWidth: int, requestedHeight: int) =
+    member this.Configure(requestedWidth: int, requestedHeight: int) =
         if requestedWidth > 0 && requestedHeight > 0 then
             let mutable capabilities = SurfaceCapabilities()
             api.SurfaceGetCapabilities(handle, adapter, &capabilities)
@@ -298,19 +303,19 @@ type GpuSurface
                         Array.init (int capabilities.AlphaModeCount) (fun index ->
                             NativePtr.get capabilities.AlphaModes index)
 
+                let preference =
+                    let srgb = [ TextureFormat.Bgra8UnormSrgb; TextureFormat.Rgba8UnormSrgb ]
+                    let unorm = [ TextureFormat.Bgra8Unorm; TextureFormat.Rgba8Unorm ]
+                    if this.PreferSrgb then srgb @ unorm else unorm @ srgb
+
                 let chosenFormat =
-                    if formats |> Array.contains TextureFormat.Bgra8UnormSrgb then
-                        TextureFormat.Bgra8UnormSrgb
-                    elif formats |> Array.contains TextureFormat.Rgba8UnormSrgb then
-                        TextureFormat.Rgba8UnormSrgb
-                    elif formats |> Array.contains TextureFormat.Bgra8Unorm then
-                        TextureFormat.Bgra8Unorm
-                    elif formats |> Array.contains TextureFormat.Rgba8Unorm then
-                        TextureFormat.Rgba8Unorm
-                    elif formats.Length > 0 then
-                        formats[0]
-                    else
-                        invalidOp "The WebGPU surface reports no supported texture formats."
+                    match
+                        preference
+                        |> List.tryFind (fun candidate -> formats |> Array.contains candidate)
+                    with
+                    | Some candidate -> candidate
+                    | None when formats.Length > 0 -> formats[0]
+                    | None -> invalidOp "The WebGPU surface reports no supported texture formats."
 
                 let chosenPresentMode =
                     if presentModes |> Array.contains PresentMode.Fifo then

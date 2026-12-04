@@ -48,12 +48,12 @@ module CanvasCapture =
             gpu.CreateTexture(
                 pixelWidth,
                 pixelHeight,
-                TextureFormat.Rgba8UnormSrgb,
+                TextureFormat.Rgba8Unorm,
                 TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
                 "Offscreen capture"
             )
 
-        use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8UnormSrgb)
+        use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
 
         renderer.Supersample <-
             if int64 pixelWidth * int64 pixelHeight <= 4_000_000L then
@@ -97,12 +97,12 @@ module CanvasCapture =
             gpu.CreateTexture(
                 width,
                 height,
-                TextureFormat.Rgba8UnormSrgb,
+                TextureFormat.Rgba8Unorm,
                 TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
                 "Studio capture"
             )
 
-        use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8UnormSrgb)
+        use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
         renderer.Supersample <- if int64 width * int64 height <= 4_000_000L then 2f else 1f
         let mutable descriptor = CommandEncoderDescriptor()
         let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.DeviceHandle, &descriptor)
