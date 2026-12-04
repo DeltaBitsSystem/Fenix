@@ -2,12 +2,14 @@
   <ItemGroup>
     <Compile Include="RenderStats.fs" />
     <Compile Include="Path.fs" />
+    <Compile Include="SvgPath.fs" />
     <Compile Include="Layers.fs" />
     <Compile Include="ImageOptions.fs" />
     <Compile Include="Png.fs" />
     <Compile Include="ImageCache.fs" />
     <Compile Include="PathTessellator.fs" />
     <Compile Include="ICanvas.fs" />
+    <Compile Include="RecordingCanvas.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />

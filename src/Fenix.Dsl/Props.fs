@@ -249,6 +249,69 @@ module Props =
             { e with
                 Extra = e.Extra.Add(ElementKeys.Ghost, box true) }
 
+    let private adjustText (adjust: Theme -> TextStyle -> TextStyle) : Prop =
+        fun e ->
+            let combined =
+                match e.Extra.TryFind ElementKeys.TextAdjust with
+                | Some(:? (Theme -> TextStyle -> TextStyle) as previous) ->
+                    fun theme style -> adjust theme (previous theme style)
+                | _ -> adjust
+
+            { e with
+                Extra = e.Extra.Add(ElementKeys.TextAdjust, box combined) }
+
+    let private ofThemeText (t: ThemeTextStyle) : TextStyle =
+        { FontFamily = t.FontFamily
+          Size = t.Size
+          Color = t.Color
+          Bold = t.Bold
+          Italic = t.Italic }
+
+    /// Starts from a theme typography role, e.g. `typography _.Title`.
+    let typography (role: ThemeTypography -> ThemeTextStyle) : Prop =
+        adjustText (fun theme _ -> ofThemeText (role theme.Typography))
+
+    /// Takes the color of a theme text role, e.g. `textColor _.Muted`.
+    let textColor (role: ThemeText -> ThemeTextStyle) : Prop =
+        adjustText (fun theme style ->
+            { style with
+                Color = (role theme.Text).Color })
+
+    let foreground (color: Color) : Prop =
+        adjustText (fun _ style -> { style with Color = color })
+
+    let fontSize (size: float32) : Prop =
+        adjustText (fun _ style -> { style with Size = size })
+
+    let fontFamily (family: string) : Prop =
+        adjustText (fun _ style -> { style with FontFamily = family })
+
+    let bold: Prop = adjustText (fun _ style -> { style with Bold = true })
+
+    let italic: Prop = adjustText (fun _ style -> { style with Italic = true })
+
+    let mono: Prop =
+        adjustText (fun theme style ->
+            { style with
+                FontFamily = theme.Typography.MonoFamily })
+
+    /// Props that need the theme, resolved when the theme is injected:
+    /// `themed (fun t -> [ background { Color = t.SurfaceRaised } ])`.
+    /// The view stays theme-free and follows live theme switches.
+    let themed (props: Theme -> Prop list) : Prop =
+        fun e ->
+            let apply theme element =
+                List.fold (fun element prop -> prop element) element (props theme)
+
+            let combined =
+                match e.Extra.TryFind ElementKeys.Themed with
+                | Some(:? (Theme -> Element -> Element) as previous) ->
+                    fun theme element -> apply theme (previous theme element)
+                | _ -> apply
+
+            { e with
+                Extra = e.Extra.Add(ElementKeys.Themed, box combined) }
+
     let tooltip (text: string) : Prop =
         fun e ->
             { e with

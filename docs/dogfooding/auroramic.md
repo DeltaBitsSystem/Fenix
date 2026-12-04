@@ -34,6 +34,23 @@ fixed yet stays in **Open**.
   `Fenix.IDE command project.createDesktop`; it builds in ~3 s and its window
   reaches a healthy event loop from packages (SDL3, wgpu, FreeType, fonts).
 
+### 2026-12-04 — Controls AuroraMic needs
+
+- Elmish had no subscriptions or timers; added `Sub` and `Program.withSubscription`
+  (docs/async.md). Runtime dispatch is now thread-safe.
+- Added snapshot scenes, `--fenix-check`, F12 capture and `FENIX_PROFILE`
+  traces (docs/devtools.md) to iterate on the UI without clicking around.
+- Added `Toggle`, `LevelMeter`, vector `Icon`s and SVG path parsing.
+- Writing the gallery exposed three gaps, now fixed:
+  - Styling text meant building a whole `TextStyle` record. Added partial,
+    theme-aware text props.
+  - Theme colors in `background`/`border` required the theme in the model.
+    Added `themed`.
+  - Custom controls could not size themselves (only built-in kinds were
+    special-cased in layout). Added `Drawing.withMeasure`.
+- Every control test file had its own fake canvas; added `RecordingCanvas`.
+- Fantomas 6 could not parse `_.Member`; updated to 7.0.3.
+
 ## Open
 
 - `project.create` makes a bare console project without Fenix, while
@@ -44,5 +61,10 @@ fixed yet stays in **Open**.
 - The generated `Program.fs` hardcodes the title "Fenix App" and 800x600.
 - The template writes a minimal `.gitignore` and no git repository.
 - SDL3 is a system dependency on Linux and not packaged for Windows/macOS.
-- Missing for AuroraMic (expected): Elmish subscriptions/timers, toggle switch,
-  progress bar/level meter, general-purpose icon set, tray icon.
+- `borderTop`/`borderBottom`/`borderLeft`/`borderRight` set the whole border;
+  per-side borders are not supported by paint.
+- Built-in controls (`Checkbox`, `Slider`, ...) take the theme as a parameter
+  instead of reading the injected one, unlike `Toggle`/`LevelMeter`/`Icon`.
+- `Checkbox` draws its mark as an "x" glyph; it should use the check icon.
+- Studio icons (`StudioIcon`) are bitmaps; they could move to `Icons`.
+- Tray icon is still missing.

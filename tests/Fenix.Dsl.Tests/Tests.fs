@@ -12,6 +12,7 @@ let main argv =
             [ ElementTests.tests
               BuilderTests.tests
               PropsTests.tests
+              TextPropsTests.tests
               ToLayoutTests.tests
               HitTestTests.tests
               PaintTests.tests

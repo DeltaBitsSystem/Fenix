@@ -210,6 +210,18 @@ module ToLayout =
                     Overflow = Overflow.Scroll }
             | _ -> element.Style
 
+        let style =
+            match element.Extra.TryFind ElementKeys.IntrinsicSize with
+            | Some(:? (Theme -> (string -> TextStyle -> TextMetrics) -> Element -> Size) as intrinsic) when
+                style.Width.IsNone || style.Height.IsNone
+                ->
+                let size = intrinsic theme measureText element
+
+                { style with
+                    Width = style.Width |> Option.orElse (Some(Dim.Px size.Width))
+                    Height = style.Height |> Option.orElse (Some(Dim.Px size.Height)) }
+            | _ -> style
+
         let children =
             element.Children |> List.map (toLayoutNode measureText) |> List.toArray
 

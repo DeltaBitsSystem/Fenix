@@ -16,6 +16,9 @@
     <Compile Include="ScrollContainer.fs" />
     <Compile Include="DiffViewer.fs" />
     <Compile Include="Checkbox.fs" />
+    <Compile Include="Icon.fs" />
+    <Compile Include="Toggle.fs" />
+    <Compile Include="LevelMeter.fs" />
     <Compile Include="RadioButton.fs" />
     <Compile Include="Slider.fs" />
     <Compile Include="ComboBox.fs" />

@@ -631,6 +631,15 @@ module ElementKeys =
     [<Literal>]
     let Ghost = "button.ghost"
 
+    [<Literal>]
+    let TextAdjust = "text.adjust"
+
+    [<Literal>]
+    let IntrinsicSize = "element.intrinsicSize"
+
+    [<Literal>]
+    let Themed = "element.themed"
+
 [<RequireQualifiedAccess>]
 type Node =
     | Node of Element

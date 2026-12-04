@@ -3,6 +3,7 @@
     <Compile Include="ElementTests.fs" />
     <Compile Include="BuilderTests.fs" />
     <Compile Include="PropsTests.fs" />
+    <Compile Include="TextPropsTests.fs" />
     <Compile Include="ToLayoutTests.fs" />
     <Compile Include="HitTestTests.fs" />
     <Compile Include="PaintTests.fs" />

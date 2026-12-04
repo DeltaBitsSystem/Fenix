@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="CheckboxTests.fs" />
+    <Compile Include="IndicatorTests.fs" />
     <Compile Include="ComboBoxTests.fs" />
     <Compile Include="RadioButtonTests.fs" />
     <Compile Include="SliderTests.fs" />

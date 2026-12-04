@@ -56,6 +56,8 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 
 ### Developer tools
 
+- Updated Fantomas to 7.0.3 so F# 8 shorthand lambdas (`_.Heading`) format.
+
 - `Fenix.Desktop.App.run` replaces the window/presenter boilerplate and adds
   scenes: `--fenix-snapshots DIR` renders every scene offscreen to PNG at 2x
   with its semantic tree, `--fenix-check` compares against stored PNGs and
@@ -75,6 +77,9 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - Rendered all surfaces through WebGPU after removing Skia (`4abc29e`).
 - Checkpointed renderer P10 work (`2323df7`).
 - Earlier Skia-over-SDL presentation work (`aedd092`, `7ed9e93`, `19a4bbf`) was superseded by the WebGPU path.
+
+- Added `SvgPath.parse` (full SVG path syntax, arcs as cubics) and `SvgPath.fit`.
+- Added `Fenix.Render.Testing.RecordingCanvas` for GPU-free painter tests.
 
 ### Layout
 
@@ -108,6 +113,15 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - Added `OutputPanel.createWithLabels`; the panel uses the theme mono family.
 - The toolbox palette uses English default labels and accepts a translation function.
 - Fixed `CodeEditor` click tracking under concurrent use.
+- Added `Toggle` (switch with label, checkbox semantics), `LevelMeter`
+  (segmented, theme status colors, peak marker, `fromDecibels`) and `Icon` with
+  a base set of 30 original vector line icons (`Icons.all`).
+- Added `Drawing.create`/`withPainter`/`withMeasure` for custom controls with a
+  `DrawContext` and intrinsic size (docs/custom-controls.md).
+- Added theme-aware props resolved at theme injection: `typography`,
+  `textColor`, `foreground`, `fontSize`, `fontFamily`, `bold`, `italic`, `mono`
+  and the general `themed`.
+- Added `Sample.Gallery`, a control catalog with dark and light scenes.
 
 ### Designer
 

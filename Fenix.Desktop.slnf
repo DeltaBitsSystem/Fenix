@@ -20,6 +20,7 @@
       "src/Presentation/Fenix.Presentation.WebGPU.Sdl/Fenix.Presentation.WebGPU.Sdl.fsproj",
       "samples/Sample.HelloWorld/Sample.HelloWorld.fsproj",
       "samples/Sample.Counter/Sample.Counter.fsproj",
+      "samples/Sample.Gallery/Sample.Gallery.fsproj",
       "samples/Sample.TodoApp/Sample.TodoApp.fsproj",
       "samples/Sample.TaskTracker/Sample.TaskTracker.fsproj",
       "samples/Sample.Dashboard/Sample.Dashboard.fsproj",

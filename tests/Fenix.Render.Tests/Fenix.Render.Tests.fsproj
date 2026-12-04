@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <Compile Include="UnitTests.fs" />
+    <Compile Include="SvgPathTests.fs" />
     <Compile Include="RenderTests.fs" />
     <Compile Include="Golden.fs" />
     <Compile Include="GpuRendererTests.fs" />

@@ -4,10 +4,12 @@ open Fenix.Dsl
 
 module ElementTree =
     let rec injectTheme (theme: Theme) (element: Element) : Element =
-        let element =
+        let withTheme =
             match element.Theme with
             | Some _ -> element
             | None -> { element with Theme = Some theme }
+
+        let element = applyThemeAdjustments withTheme
 
         { element with
             Children = element.Children |> List.map (injectTheme theme) }

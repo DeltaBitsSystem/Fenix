@@ -11,6 +11,7 @@ let main argv =
             "Fenix.Controls"
             [ AccessibilityTests.tests
               CheckboxTests.tests
+              IndicatorTests.tests
               ComboBoxTests.tests
               RadioButtonTests.tests
               SliderTests.tests

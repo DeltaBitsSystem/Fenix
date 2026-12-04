@@ -10,6 +10,7 @@ let main argv =
         (testList
             "Fenix.Render.Tests"
             [ UnitTests.tests
+              SvgPathTests.tests
               RenderTests.tests
               GpuRendererTests.tests
               RendererDefectTests.tests

@@ -9,6 +9,7 @@ display at all.
 | Sample | Demonstrates | Run |
 |---|---|---|
 | `Sample.HelloWorld` | Minimal SDL3 + Skia window with the DSL | `dotnet run --project samples/Sample.HelloWorld` |
+| `Sample.Gallery` | Control catalog: icons, toggles, level meters, text props | `dotnet run --project samples/Sample.Gallery` |
 | `Sample.Counter` | Elmish counter, gradients, shadows and theme toggle | `dotnet run --project samples/Sample.Counter` |
 | `Sample.TodoApp` | Real `TextInput` with caret, selection, clipboard and Enter to add | `dotnet run --project samples/Sample.TodoApp` |
 | `Sample.TaskTracker` | Full controls showcase: TextInput, ComboBox, Slider, TabControl, ListView, Checkbox rows | `dotnet run --project samples/Sample.TaskTracker` |
@@ -22,6 +23,15 @@ display at all.
 
 The shortest complete app: a window, one `view`, and no messages. Use it to
 check that the SDL3/Skia path starts on a new machine.
+
+## Sample.Gallery
+
+![Gallery sample](../screenshots/sample-gallery.png)
+
+A catalog of controls built for custom-control authors: the icon set,
+`Toggle`, `LevelMeter` (driven by a `Sub.every` timer) and the theme-aware
+text props. Its two scenes (`gallery-dark`, `gallery-light`) render with
+`--fenix-snapshots`. See [custom-controls.md](custom-controls.md).
 
 ## Sample.Counter
 
