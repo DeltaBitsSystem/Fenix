@@ -55,9 +55,9 @@ module Ide =
                   |> fun projects -> dispatch (RecentProjectsLoaded projects) ]
 
         state,
-        loadInitialDocument
+        [ fun dispatch -> dispatch (StudioLayoutLoaded(StudioLayout.load state.Project.RootPath)) ]
+        @ loadInitialDocument
         @ loadRecentProjects
-        @ [ fun dispatch -> dispatch (StudioLayoutLoaded(StudioLayout.load state.Project.RootPath)) ]
         @ [ fun dispatch -> dispatch (TasksLoaded(TaskStore.load state.Project.RootPath)) ]
 
     let private terminalShell (settings: TerminalSettings) =
@@ -111,7 +111,7 @@ module Ide =
 
         let info =
             { Id = id
-              Title = "Terminal"
+              Title = (Loc.t "Terminal")
               Status = TerminalSessionStarting
               ProcessId = None
               Size = { Columns = 80; Rows = 24 }
@@ -161,7 +161,7 @@ module Ide =
                 { state.Project with
                     Files = files
                     ActiveFile = activeFile }
-            StatusMessage = sprintf "Archivo '%s' cerrado" (System.IO.Path.GetFileName fileId) }
+            StatusMessage = sprintf (Loc.fmt "Archivo '%s' cerrado") (System.IO.Path.GetFileName fileId) }
         |> IdeModel.focusWorkspace
 
     let private persistWorkspace (state: IdeState) : Cmd<IdeMsg> =
@@ -215,11 +215,11 @@ module Ide =
         if state.Project.Files |> List.exists (fun file -> file.IsDirty) then
             { state with
                 StatusMessage =
-                    "Guarda todos los cambios (Ctrl+Shift+S) antes de compilar o ejecutar. No se inicio ningun proceso." },
+                    "Guardá todos los cambios (Ctrl+Shift+S) antes de compilar o ejecutar. No se inicio ningun proceso." },
             Cmd.none
         elif ProcessState.isActive state.Process then
             { state with
-                StatusMessage = "Hay un proceso en ejecucion; detenlo antes de continuar." },
+                StatusMessage = (Loc.t "Hay un proceso en ejecución; detenelo antes de continuar.") },
             Cmd.none
         elif IdeModel.designExportError state |> Option.isSome then
             { state with
@@ -361,7 +361,7 @@ module Ide =
 
             if String.IsNullOrWhiteSpace objective then
                 { state with
-                    TaskError = Some "La tarea necesita un objetivo." },
+                    TaskError = Some(Loc.t "La tarea necesita un objetivo.") },
                 Cmd.none
             else
                 let workspace = state.Project.RootPath
@@ -464,7 +464,7 @@ module Ide =
                     if TaskTypes.isActive task.Status then
                         { task with
                             Status = TaskStatus.Cancelled
-                            Error = Some "La tarea quedó interrumpida al cerrar Studio."
+                            Error = Some(Loc.t "La tarea quedó interrumpida al cerrar Studio.")
                             UpdatedAt = DateTimeOffset.Now }
                     else
                         task)
@@ -541,7 +541,7 @@ module Ide =
             match taskById id state with
             | None ->
                 { state with
-                    TaskError = Some "La tarea no existe." },
+                    TaskError = Some(Loc.t "La tarea no existe.") },
                 Cmd.none
             | Some task when not (TaskTypes.canStart task.Status) ->
                 { state with
@@ -927,7 +927,7 @@ module Ide =
                             if result.ExitCode = 0 then
                                 None
                             else
-                                Some "La candidata terminó con error." }
+                                Some(Loc.t "La candidata terminó con error.") }
 
                 next, persistTasks next
         | RunTaskCandidate id when state.TaskBusy ->
@@ -1073,7 +1073,7 @@ module Ide =
                 match task.Patches |> List.tryFind (fun patch -> patch.Id = patchId) with
                 | None ->
                     { state with
-                        TaskError = Some "El patch no existe." },
+                        TaskError = Some(Loc.t "El patch no existe.") },
                     Cmd.none
                 | Some patch when patch.Applied ->
                     { state with
@@ -1324,7 +1324,7 @@ module Ide =
             { state with
                 Assistant =
                     { state.Assistant with
-                        KeyStatus = Some "Guardando en el keyring…" } },
+                        KeyStatus = Some(Loc.t "Guardando en el keyring…") } },
             [ fun dispatch ->
                   System.Threading.Tasks.Task.Run(
                       System.Action(fun () ->
@@ -1341,7 +1341,7 @@ module Ide =
             { state with
                 Assistant =
                     { state.Assistant with
-                        KeyStatus = Some "Borrando credencial…" } },
+                        KeyStatus = Some(Loc.t "Borrando credencial…") } },
             [ fun dispatch ->
                   System.Threading.Tasks.Task.Run(
                       System.Action(fun () ->
@@ -1354,28 +1354,11 @@ module Ide =
                           IdeRuntime.post (fun () -> dispatch (AssistantKeyRemoved result)))
                   )
                   |> ignore ]
-        | CheckAssistantKey ->
-            { state with
-                Assistant =
-                    { state.Assistant with
-                        KeyStatus = Some "Comprobando credencial…" } },
-            [ fun dispatch ->
-                  System.Threading.Tasks.Task.Run(
-                      System.Action(fun () ->
-                          let result =
-                              try
-                                  StudioAi.checkKey ()
-                              with _ ->
-                                  Result.Error "No se pudo consultar el keyring del sistema."
-
-                          IdeRuntime.post (fun () -> dispatch (AssistantKeyChecked result)))
-                  )
-                  |> ignore ]
         | TestAssistantConnection ->
             { state with
                 Assistant =
                     { state.Assistant with
-                        KeyStatus = Some "Probando autenticación con DeepSeek…" } },
+                        KeyStatus = Some(Loc.t "Probando autenticación con DeepSeek…") } },
             [ fun dispatch ->
                   System.Threading.Tasks.Task.Run(
                       System.Action(fun () ->
@@ -1411,7 +1394,7 @@ module Ide =
                 { state with
                     Assistant =
                         { state.Assistant with
-                            KeyStatus = Some "Credencial borrada del keyring." } },
+                            KeyStatus = Some(Loc.t "Credencial borrada del keyring.") } },
                 Cmd.none
             | Result.Error error ->
                 { state with
@@ -1419,21 +1402,6 @@ module Ide =
                         { state.Assistant with
                             KeyStatus = Some error } },
                 Cmd.none
-        | AssistantKeyChecked result ->
-            let status =
-                match result with
-                | Ok(Some Fenix.Ai.KeySource.Keyring) -> "Credencial presente en el keyring del sistema."
-                | Ok(Some Fenix.Ai.KeySource.Environment) -> "Usando DEEPSEEK_API_KEY del entorno."
-                | Ok(Some Fenix.Ai.KeySource.LocalFile) -> "Usando el archivo local aprobado."
-                | Ok(Some Fenix.Ai.KeySource.NoKey) -> "No hay credencial configurada."
-                | Ok None -> "No hay credencial configurada."
-                | Result.Error error -> error
-
-            { state with
-                Assistant =
-                    { state.Assistant with
-                        KeyStatus = Some status } },
-            Cmd.none
         | AssistantConnectionTested result ->
             let message, error =
                 match result with
@@ -1464,7 +1432,7 @@ module Ide =
                 Assistant =
                     { StudioAi.initial with
                         RunId = state.Assistant.RunId + 1 }
-                StatusMessage = "Nueva sesión IA. Las propuestas anteriores ya no están disponibles." },
+                StatusMessage = (Loc.t "Nueva sesión IA. Las propuestas anteriores ya no están disponibles.") },
             [ fun _ -> StudioAiRuntime.cancel () ]
         | CancelAssistant ->
             { state with
@@ -1472,21 +1440,21 @@ module Ide =
                     { state.Assistant with
                         Busy = false
                         RunId = state.Assistant.RunId + 1
-                        Error = Some "Tarea detenida. Las propuestas siguen pendientes de revisión." } },
+                        Error = Some(Loc.t "Tarea detenida. Las propuestas siguen pendientes de revisión.") } },
             [ fun _ -> StudioAiRuntime.cancel () ]
         | SendAssistantPrompt when state.Assistant.Busy -> state, Cmd.none
         | SendAssistantPrompt when state.Project.ProjectFilePath.IsNone ->
             { state with
-                StatusMessage = "Abrí un proyecto antes de usar el agente." },
+                StatusMessage = (Loc.t "Abrí un proyecto antes de usar el agente.") },
             Cmd.none
         | SendAssistantPrompt when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
             { state with
-                StatusMessage = "Guardá los cambios antes de enviar contexto a la IA." },
+                StatusMessage = (Loc.t "Guardá los cambios antes de enviar contexto a la IA.") },
             Cmd.none
         | SendAssistantPrompt when System.String.IsNullOrWhiteSpace state.Assistant.Prompt -> state, Cmd.none
         | SendAssistantPrompt when state.Assistant.Prompt.Length > 8000 ->
             { state with
-                StatusMessage = "La petición supera el límite de 8000 caracteres." },
+                StatusMessage = (Loc.t "La petición supera el límite de 8000 caracteres.") },
             Cmd.none
         | SendAssistantPrompt ->
             let root = StudioAi.workspaceRoot state.Project.RootPath
@@ -1622,7 +1590,8 @@ module Ide =
 
             { state with
                 Assistant = assistant
-                StatusMessage = "IA finalizada. Revisá las propuestas; no se aplicó ningún cambio automáticamente." },
+                StatusMessage =
+                    (Loc.t "IA finalizada. Revisá las propuestas; no se aplicó ningún cambio automáticamente.") },
             Cmd.none
         | ReviewAssistantProposal id ->
             match state.Assistant.Proposals |> List.tryFind (fun proposal -> proposal.Id = id) with
@@ -1639,7 +1608,7 @@ module Ide =
             match state.Assistant.Proposals |> List.tryFind (fun proposal -> proposal.Id = id) with
             | Some proposal when proposal.Applied ->
                 { state with
-                    StatusMessage = "Ese cambio ya está aplicado; usá Deshacer para revertirlo." },
+                    StatusMessage = (Loc.t "Ese cambio ya está aplicado; usá Deshacer para revertirlo.") },
                 Cmd.none
             | _ ->
                 { state with
@@ -1651,11 +1620,11 @@ module Ide =
                 Cmd.none
         | ApplyAssistantProposal _ when state.Assistant.Busy || ProcessState.isActive state.Process ->
             { state with
-                StatusMessage = "Detené la IA y los procesos antes de aplicar o deshacer una propuesta." },
+                StatusMessage = (Loc.t "Detené la IA y los procesos antes de aplicar o deshacer una propuesta.") },
             Cmd.none
         | ApplyAssistantProposal _ when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
             { state with
-                StatusMessage = "Hay buffers modificados: guardalos antes de aplicar o deshacer la propuesta." },
+                StatusMessage = (Loc.t "Hay buffers modificados: guardalos antes de aplicar o deshacer la propuesta.") },
             Cmd.none
         | ApplyAssistantProposal(id, undo) ->
             match
@@ -1712,7 +1681,7 @@ module Ide =
         | CancelDesignerGesture ->
             { state with
                 DesignerInteractionRevision = state.DesignerInteractionRevision + 1
-                StatusMessage = "Gesto cancelado." },
+                StatusMessage = (Loc.t "Gesto cancelado.") },
             [ fun _ -> DesignerSurface.cancel DesignerSurface.defaultKey ]
         | SetDesignerZoom zoom ->
             let next =
@@ -1734,7 +1703,8 @@ module Ide =
             Cmd.none
         | ApplyDesignerGesture(root, _) when root <> state.Designer.RootNode ->
             { state with
-                StatusMessage = "El documento cambio durante el gesto; operacion cancelada sin sobrescribir cambios." },
+                StatusMessage =
+                    (Loc.t "El documento cambió durante el gesto; operación cancelada sin sobrescribir cambios.") },
             Cmd.none
         | ApplyDesignerGesture(_, operations) -> updateWith executeCommand (ApplyDesignerOperations operations) state
         | DeleteDesignerSelection ->
@@ -1779,7 +1749,7 @@ module Ide =
         | KeepExternalBuffers ->
             { state with
                 ExternalChanges = []
-                StatusMessage = "Buffers conservados. Guardar sigue protegido contra conflictos externos." },
+                StatusMessage = (Loc.t "Buffers conservados. Guardar sigue protegido contra conflictos externos.") },
             Cmd.none
         | ReloadExternalBuffers ->
             { state with ExternalChanges = [] },
@@ -1795,7 +1765,7 @@ module Ide =
             with
             | None ->
                 { state with
-                    StatusMessage = "No hay documento activo." },
+                    StatusMessage = (Loc.t "No hay documento activo.") },
                 Cmd.none
             | Some(path, _) when path = IdeModel.generatedDocumentPath -> updateWith executeCommand SaveProject state
             | Some(path, editor) ->
@@ -1814,15 +1784,15 @@ module Ide =
                 next, persistWorkspace next
             else
                 { state with
-                    StatusMessage = "Configuracion no valida." },
+                    StatusMessage = (Loc.t "Configuración no válida.") },
                 Cmd.none
         | SaveProject when state.Project.Files.IsEmpty ->
             { state with
-                StatusMessage = "Abri o crea un proyecto primero." },
+                StatusMessage = (Loc.t "Abrí o creá un proyecto primero.") },
             Cmd.none
         | ShowFilePrompt _ when state.Project.Files.IsEmpty ->
             { state with
-                StatusMessage = "Abri o crea un proyecto primero." },
+                StatusMessage = (Loc.t "Abrí o creá un proyecto primero.") },
             Cmd.none
         | CreateDesignerDocument ->
             match state.PendingMode with
@@ -1833,7 +1803,7 @@ module Ide =
                 if dirty then
                     { state with
                         PendingMode = None
-                        StatusMessage = "Guarda todos los cambios antes de crear un documento de diseño." },
+                        StatusMessage = (Loc.t "Guardá todos los cambios antes de crear un documento de diseño.") },
                     Cmd.none
                 else
                     { state with
@@ -1848,7 +1818,7 @@ module Ide =
         | AddDesignerDocument ->
             if state.Project.Files |> List.exists (fun file -> file.IsDirty) then
                 { state with
-                    StatusMessage = "Guarda todos los cambios antes de agregar un documento de diseño." },
+                    StatusMessage = (Loc.t "Guardá todos los cambios antes de agregar un documento de diseño.") },
                 Cmd.none
             else
                 state,
@@ -1869,6 +1839,10 @@ module Ide =
         | RequestQuit -> { state with PendingQuit = true }, Cmd.none
         | CancelQuit -> IdeModel.focusWorkspace { state with PendingQuit = false }, Cmd.none
         | ConfirmQuit -> state, [ fun _ -> IdeRuntime.close () ]
+        | SetLanguage language ->
+            let next = { state with Language = language }
+            Loc.set language
+            next, [ fun _ -> StudioLayout.save next.Project.RootPath (IdeModel.studioLayout next) |> ignore ]
         | SetThemeSettings settings ->
             let next =
                 { state with
@@ -1913,13 +1887,13 @@ module Ide =
             | None -> state, Cmd.none
             | Some(path, _) when path = IdeModel.generatedDocumentPath ->
                 { state with
-                    StatusMessage = "La vista generada es de solo lectura." },
+                    StatusMessage = (Loc.t "La vista generada es de solo lectura.") },
                 Cmd.none
             | Some(path, editor) ->
                 let original = CodeEditorState.text editor
 
                 { state with
-                    StatusMessage = "Formateando con Fantomas local..." },
+                    StatusMessage = (Loc.t "Formateando con Fantomas local…") },
                 [ fun dispatch ->
                       let work, cancellation =
                           IdeRuntime.beginBackgroundWork (System.TimeSpan.FromSeconds 30.0)
@@ -1953,11 +1927,12 @@ module Ide =
                 let next, commands = updateWith executeCommand (EditorChanged(path, changed)) state
 
                 { next with
-                    StatusMessage = "Formato F# completado; guarda el buffer para compilar." },
+                    StatusMessage = (Loc.t "Formato F# completado; guardá el buffer para compilar.") },
                 commands
             | _ ->
                 { state with
-                    StatusMessage = "El documento cambio durante el formato; resultado descartado sin perder cambios." },
+                    StatusMessage =
+                        (Loc.t "El documento cambió durante el formato; resultado descartado sin perder cambios.") },
                 Cmd.none
         | SearchWorkspace ->
             let state = IdeModel.requestFocus "search.query" state
@@ -1992,7 +1967,7 @@ module Ide =
             | Ok matches ->
                 { state with
                     WorkspaceMatches = matches
-                    StatusMessage = sprintf "%d coincidencias en proyecto (maximo 1000)." matches.Length },
+                    StatusMessage = sprintf (Loc.fmt "%d coincidencias en proyecto (máximo 1000).") matches.Length },
                 Cmd.none
             | Result.Error message -> { state with StatusMessage = message }, Cmd.none
         | NavigateTo(path, line, column) ->
@@ -2045,6 +2020,8 @@ module Ide =
                 state, Cmd.none
         | LocalFailure message -> { state with StatusMessage = message }, Cmd.none
         | StudioLayoutLoaded layout ->
+            Loc.set (Loc.ofCode layout.Language)
+
             let hasDesign =
                 state.Project.Files |> List.exists (fun file -> file.Kind = Designer)
 
@@ -2067,11 +2044,10 @@ module Ide =
 
             let next =
                 { state with
-                    SidebarRatio = layout.Sidebar
-                    InspectorRatio = layout.Inspector
-                    BottomRatio = layout.Bottom
+                    SidebarWidth = layout.SidebarWidth
+                    RightPanelWidth = layout.RightPanelWidth
+                    BottomHeight = layout.BottomHeight
                     EditorRatio = layout.Editor
-                    AgentRatio = layout.Agent
                     BottomVisible = layout.BottomVisible
                     AgentVisible = layout.AgentVisible
                     TestProject = if isNull layout.TestProject then "" else layout.TestProject
@@ -2102,6 +2078,7 @@ module Ide =
                         else
                             14f
                     ThemeSettings = themeSettings
+                    Language = Loc.ofCode layout.Language
                     Theme = Fenix.Dsl.Themes.resolve themeSettings
                     TaskLimits =
                         TaskLimits.normalize
@@ -2121,10 +2098,7 @@ module Ide =
             IdeModel.requestFocus "studio.palette" { state with PaletteQuery = Some query }, Cmd.none
         | CloseCommandPalette -> IdeModel.focusWorkspace { state with PaletteQuery = None }, Cmd.none
         | SelectStudioPanel panel ->
-            let next =
-                { state with
-                    StudioPanel = panel
-                    AgentVisible = if panel = TasksPanel then true else state.AgentVisible }
+            let next = { state with StudioPanel = panel }
 
             next, persistWorkspace next
         | ToggleBottomPanel ->
@@ -2135,26 +2109,24 @@ module Ide =
             next, persistWorkspace next
         | ToggleAgentPanel ->
             let next =
-                if state.StudioPanel = TasksPanel && state.AgentVisible then
-                    { state with AgentVisible = false }
-                else
-                    { state with
-                        StudioPanel = TasksPanel
-                        AgentVisible = true }
-
-            next, persistWorkspace next
-        | ResizeStudioPanel(name, ratio) ->
-            let ratio = max 0.1f (min 0.9f ratio)
-
-            let next =
                 { state with
-                    SidebarRatio = if name = "sidebar" then ratio else state.SidebarRatio
-                    InspectorRatio = if name = "inspector" then ratio else state.InspectorRatio
-                    BottomRatio = if name = "bottom" then ratio else state.BottomRatio
-                    EditorRatio = if name = "editor" then ratio else state.EditorRatio
-                    AgentRatio = if name = "agent" then ratio else state.AgentRatio }
+                    AgentVisible = not state.AgentVisible
+                    RightPanelTab = AgentTab }
 
             next, persistWorkspace next
+        | ResizeStudioPanel(name, value) ->
+            let next =
+                match name with
+                | "sidebar" -> { state with SidebarWidth = value }
+                | "right" -> { state with RightPanelWidth = value }
+                | "bottom" -> { state with BottomHeight = value }
+                | "editor" ->
+                    { state with
+                        EditorRatio = max 0.1f (min 0.9f value) }
+                | _ -> state
+
+            next, persistWorkspace next
+        | SelectRightPanelTab tab -> { state with RightPanelTab = tab }, Cmd.none
         | PackageQueryChanged value -> { state with PackageQuery = value }, Cmd.none
         | PackageVersionChanged value -> { state with PackageVersion = value }, Cmd.none
         | CancelLocalRequest ->
@@ -2179,7 +2151,7 @@ module Ide =
                 startRequest runId request
             | Some _ ->
                 { state with
-                    StatusMessage = "Detene el proceso activo antes de continuar." },
+                    StatusMessage = (Loc.t "Detené el proceso activo antes de continuar.") },
                 Cmd.none
         | LocalRequestPrepared(root, _) when root <> state.Project.RootPath -> state, Cmd.none
         | LocalRequestPrepared(_, result) ->
@@ -2194,7 +2166,7 @@ module Ide =
                         LocalTask = Some LocalTests }
             | Ok _ ->
                 { state with
-                    StatusMessage = "La preparacion del runner se cancelo porque hay otro proceso activo." },
+                    StatusMessage = (Loc.t "La preparación del runner se canceló porque hay otro proceso activo.") },
                 Cmd.none
         | ExecuteLocalAction LocalTests when
             not (ProcessState.isActive state.Process)
@@ -2212,7 +2184,7 @@ module Ide =
                     )
 
             { state with
-                StatusMessage = "Detectando runner local..." },
+                StatusMessage = (Loc.t "Detectando runner local…") },
             [ fun dispatch ->
                   let result =
                       path
@@ -2229,11 +2201,11 @@ module Ide =
 
             if needsSaved && (state.Project.Files |> List.exists (fun file -> file.IsDirty)) then
                 { state with
-                    StatusMessage = "Guarda todos los cambios antes de ejecutar tests o modificar dependencias." },
+                    StatusMessage = (Loc.t "Guardá todos los cambios antes de ejecutar tests o modificar dependencias.") },
                 Cmd.none
             elif ProcessState.isActive state.Process then
                 { state with
-                    StatusMessage = "Detene el proceso activo antes de continuar." },
+                    StatusMessage = (Loc.t "Detené el proceso activo antes de continuar.") },
                 Cmd.none
             else
                 let request =
@@ -2278,25 +2250,8 @@ module Ide =
 
             { state with
                 Designer = newDesigner
-                StatusMessage = sprintf "Seleccionado: %s" id },
+                StatusMessage = sprintf (Loc.fmt "Seleccionado: %s") id },
             Cmd.none
-
-        | UpdateProperty(nodeId, key, value) ->
-            let operation =
-                if key = "Name" then
-                    RenameNode(nodeId, value)
-                else
-                    SetProperty(nodeId, key, value)
-
-            let operations =
-                if key <> "Name" && List.contains nodeId state.Designer.Selection.MultiSelectedIds then
-                    DesignerEditing.selected state.Designer
-                    |> List.filter (fun node -> DesignerProperties.supports node.Kind key)
-                    |> List.map (fun node -> SetProperty(node.Id, key, value))
-                else
-                    [ operation ]
-
-            updateWith executeCommand (ApplyDesignerOperations operations) state
 
         | AddControl kind ->
             let rec nextId index =
@@ -2347,7 +2302,7 @@ module Ide =
                 |> IdeModel.setDesignerHistory history
                 |> fun state ->
                     { state with
-                        StatusMessage = "Diseño actualizado." }
+                        StatusMessage = (Loc.t "Diseño actualizado.") }
                     |> IdeModel.refreshGenerated,
                     Cmd.none
 
@@ -2386,7 +2341,7 @@ module Ide =
                 | Result.Error message ->
                     { state with
                         DesignerLoadError = Some message
-                        StatusMessage = "No se restauro el diseño; guardado bloqueado: " + message },
+                        StatusMessage = sprintf (Loc.fmt "No se restauró el diseño; guardado bloqueado: %s") message },
                     Cmd.none
 
         | SwitchMode mode when
@@ -2499,7 +2454,7 @@ module Ide =
 
                 { state with
                     Terminal = TerminalPanelState.update id (fun _ -> session) state.Terminal
-                    StatusMessage = "Terminal iniciado" },
+                    StatusMessage = (Loc.t "Terminal iniciado") },
                 Cmd.none
 
         | TerminalUpdated(id, revision) ->
@@ -2532,7 +2487,7 @@ module Ide =
                             { session with
                                 Status = TerminalSessionExited exit })
                         state.Terminal
-                StatusMessage = sprintf "Terminal finalizado (codigo %d)" exit.ExitCode },
+                StatusMessage = sprintf (Loc.fmt "Terminal finalizado (código %d)") exit.ExitCode },
             Cmd.none
 
         | TerminalFailed(id, message) ->
@@ -2649,7 +2604,7 @@ module Ide =
 
         | ShowProjectDialog _ when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
             { state with
-                StatusMessage = "Guarda o cierra los documentos modificados antes de cambiar de proyecto." },
+                StatusMessage = (Loc.t "Guardá o cerrá los documentos modificados antes de cambiar de proyecto.") },
             Cmd.none
 
         | ShowProjectDialog mode ->
@@ -2708,7 +2663,7 @@ module Ide =
                     ProjectDialog =
                         Some
                             { dialog with
-                                Error = Some "La ruta del proyecto no puede estar vacia." } },
+                                Error = Some(Loc.t "La ruta del proyecto no puede estar vacía.") } },
                 Cmd.none
             | Some dialog ->
                 let path = dialog.Path.Trim()
@@ -2839,11 +2794,11 @@ module Ide =
                             project.RootPath :: state.RecentProjects
                             |> List.distinct
                             |> List.truncate ProjectSystem.maxRecentProjects
-                        StatusMessage = sprintf "Proyecto '%s' abierto." project.Name }
+                        StatusMessage = sprintf (Loc.fmt "Proyecto '%s' abierto.") project.Name }
 
                 next,
-                loadTabs
-                @ [ fun dispatch -> dispatch (StudioLayoutLoaded(StudioLayout.load project.RootPath)) ]
+                [ fun dispatch -> dispatch (StudioLayoutLoaded(StudioLayout.load project.RootPath)) ]
+                @ loadTabs
                 @ [ fun dispatch -> dispatch (TasksLoaded(TaskStore.load project.RootPath)) ]
                 @ cancelProcess
                 @ [ fun _ -> StudioAiRuntime.cancel () ]
@@ -2851,24 +2806,25 @@ module Ide =
 
         | OpenStudioProject when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
             { state with
-                StatusMessage = "Guarda o cierra los documentos modificados antes de abrir el proyecto de Studio." },
+                StatusMessage =
+                    (Loc.t "Guardá o cerrá los documentos modificados antes de abrir el proyecto de Studio.") },
             Cmd.none
 
         | OpenStudioProject ->
             { state with
                 PendingModeAfterReload = Some DesignerView
-                StatusMessage = "Abriendo el proyecto de Fenix Studio..." },
+                StatusMessage = (Loc.t "Abriendo el proyecto de Fenix Studio…") },
             [ fun dispatch -> dispatch (OpenProjectPath StudioDesign.projectPath) ]
 
         | OpenProjectPath _ when state.Project.Files |> List.exists (fun file -> file.IsDirty) ->
             { state with
-                StatusMessage = "Guarda o cierra los documentos modificados antes de cambiar de proyecto." },
+                StatusMessage = (Loc.t "Guardá o cerrá los documentos modificados antes de cambiar de proyecto.") },
             Cmd.none
 
         | OpenProjectPath path ->
             { state with
                 OpenMenu = None
-                StatusMessage = sprintf "Abriendo %s..." path },
+                StatusMessage = sprintf (Loc.fmt "Abriendo %s…") path },
             [ fun dispatch ->
                   Commands.ProjectActions.openProject path
                   |> fun result -> dispatch (ProjectDialogCompleted result) ]
@@ -2932,7 +2888,8 @@ module Ide =
                     FilePrompt =
                         Some
                             { prompt with
-                                Error = Some "Guarda o cierra los cambios del archivo antes de renombrar o borrar." } },
+                                Error =
+                                    Some(Loc.t "Guardá o cerrá los cambios del archivo antes de renombrar o borrar.") } },
                 Cmd.none
             | Some prompt, Some activeFile ->
                 let operation =
@@ -2943,7 +2900,7 @@ module Ide =
 
                 { state with
                     FilePrompt = None
-                    StatusMessage = "Aplicando cambios en el proyecto..." },
+                    StatusMessage = (Loc.t "Aplicando cambios en el proyecto…") },
                 [ fun dispatch ->
                       Commands.ProjectActions.applyFileOperation state.Project.RootPath operation
                       |> fun result -> dispatch (FileOperationCompleted(operation, result)) ]
@@ -2952,7 +2909,7 @@ module Ide =
 
                 { state with
                     FilePrompt = None
-                    StatusMessage = "Creando archivo..." },
+                    StatusMessage = (Loc.t "Creando archivo…") },
                 [ fun dispatch ->
                       Commands.ProjectActions.applyFileOperation state.Project.RootPath operation
                       |> fun result -> dispatch (FileOperationCompleted(operation, result)) ]
@@ -2961,7 +2918,7 @@ module Ide =
                     FilePrompt =
                         Some
                             { prompt with
-                                Error = Some "Selecciona un archivo del explorador." } },
+                                Error = Some(Loc.t "Seleccioná un archivo del explorador.") } },
                 Cmd.none
             | None, _ -> state, Cmd.none
 
@@ -2985,7 +2942,7 @@ module Ide =
                     { state with
                         Project = project
                         DesignDocumentPath = designDocumentPath
-                        StatusMessage = "Proyecto actualizado." }
+                        StatusMessage = (Loc.t "Proyecto actualizado.") }
 
                 match operation with
                 | FileOperation.CreateFile path -> updateWith executeCommand (OpenFile path) next
@@ -3048,7 +3005,7 @@ module Ide =
                 let saving, command = updateWith executeCommand SaveProject state
 
                 { saving with
-                    StatusMessage = sprintf "Guardando %s antes de cerrar..." pending.FileId },
+                    StatusMessage = sprintf (Loc.fmt "Guardando %s antes de cerrar…") pending.FileId },
                 command
 
         | PendingCloseDiscard ->
@@ -3064,7 +3021,7 @@ module Ide =
 
             { state with
                 PendingClose = None
-                StatusMessage = "Cierre cancelado." },
+                StatusMessage = (Loc.t "Cierre cancelado.") },
             Cmd.none
 
         | OpenFile path when path = state.DesignDocumentPath ->
@@ -3088,7 +3045,7 @@ module Ide =
                                 ActiveFile = Some path }
                         ActiveDocumentId = Some path
                         Mode = CodeView
-                        StatusMessage = sprintf "Archivo '%s' abierto" (System.IO.Path.GetFileName path) }
+                        StatusMessage = sprintf (Loc.fmt "Archivo '%s' abierto") (System.IO.Path.GetFileName path) }
 
                 let opened = IdeModel.focusWorkspace opened
                 opened, persistWorkspace opened
@@ -3099,7 +3056,7 @@ module Ide =
                           |> fun result -> dispatch (DocumentLoaded(path, result)) ]
 
                 { state with
-                    StatusMessage = sprintf "Abriendo %s..." (System.IO.Path.GetFileName path) },
+                    StatusMessage = sprintf (Loc.fmt "Abriendo %s…") (System.IO.Path.GetFileName path) },
                 loadCmd
 
         | InitialDocumentLoaded(path, result) ->
@@ -3125,12 +3082,14 @@ module Ide =
                 { state with
                     Documents = documents
                     Project = { state.Project with Files = files }
-                    StatusMessage = sprintf "%s restaurado." (System.IO.Path.GetFileName path) },
+                    StatusMessage = sprintf (Loc.fmt "%s restaurado.") (System.IO.Path.GetFileName path) },
                 Cmd.none
             | Result.Error _ ->
                 { state with
                     StatusMessage =
-                        sprintf "Proyecto nuevo: guarda %s para conservarlo." (System.IO.Path.GetFileName path) },
+                        sprintf
+                            (Loc.fmt "Proyecto nuevo: guardá %s para conservarlo.")
+                            (System.IO.Path.GetFileName path) },
                 Cmd.none
 
         | RestoredDocumentLoaded(path, result) ->
@@ -3174,7 +3133,7 @@ module Ide =
                             { state.Project with
                                 Files = files
                                 ActiveFile = Some path }
-                        StatusMessage = sprintf "Archivo '%s' abierto" (System.IO.Path.GetFileName path) }
+                        StatusMessage = sprintf (Loc.fmt "Archivo '%s' abierto") (System.IO.Path.GetFileName path) }
 
                 let loaded = IdeModel.focusWorkspace loaded
 
@@ -3184,7 +3143,8 @@ module Ide =
                 | _ -> loaded, persistWorkspace loaded
             | Result.Error message ->
                 { state with
-                    StatusMessage = sprintf "No se pudo abrir %s: %s" (System.IO.Path.GetFileName path) message },
+                    StatusMessage =
+                        sprintf (Loc.fmt "No se pudo abrir %s: %s") (System.IO.Path.GetFileName path) message },
                 Cmd.none
 
         | CloseFile fileId ->
@@ -3196,7 +3156,7 @@ module Ide =
             if isDirty then
                 { state with
                     PendingClose = Some { FileId = fileId }
-                    StatusMessage = sprintf "Guarda %s antes de cerrarlo." fileId },
+                    StatusMessage = sprintf (Loc.fmt "Guardá %s antes de cerrarlo.") fileId },
                 Cmd.none
             else
                 let closed = closeDocument fileId state
@@ -3209,7 +3169,8 @@ module Ide =
                <> Some(CodeEditorState.text editorState)
             ->
             { state with
-                StatusMessage = "La vista generada se edita desde el diseñador; escribe tu logica en MainForm.fs." },
+                StatusMessage =
+                    (Loc.t "La vista generada se edita desde el diseñador; escribí tu lógica en MainForm.fs.") },
             Cmd.none
 
         | EditorChanged(fileId, editorState) ->
@@ -3292,7 +3253,7 @@ module Ide =
                     Process =
                         { state.Process with
                             Status = ProcessStopping }
-                    StatusMessage = "Deteniendo proceso..." },
+                    StatusMessage = (Loc.t "Deteniendo proceso…") },
                 [ fun _ -> IdeRuntime.cancelRun () |> ignore ]
             else
                 state, Cmd.none
@@ -3373,14 +3334,14 @@ module Ide =
                     { state.Process with
                         Status = ProcessFinished 0 },
                     kind,
-                    "exit | codigo 0",
-                    "Finalizado (codigo 0)."
+                    "exit | código 0",
+                    "Finalizado (código 0)."
                 | None ->
                     { state.Process with
                         Status = ProcessFinished exitCode },
                     Error,
-                    sprintf "exit | codigo %d" exitCode,
-                    sprintf "Fallo con codigo %d." exitCode
+                    sprintf "exit | código %d" exitCode,
+                    sprintf "Falló con código %d." exitCode
 
             let message =
                 { Timestamp = timestamp
@@ -3431,7 +3392,7 @@ module Ide =
             match result with
             | Result.Error message ->
                 { state with
-                    StatusMessage = "No se guardaron los documentos: " + message },
+                    StatusMessage = sprintf (Loc.fmt "No se guardaron los documentos: %s") message },
                 Cmd.none
             | Ok() ->
                 let saved =
@@ -3507,14 +3468,14 @@ module Ide =
                           dispatch (WorkspaceSaved(documents, state.Designer.RootNode, result)) ]
 
                 { state with
-                    StatusMessage = "Guardando proyecto y diseño..." },
+                    StatusMessage = (Loc.t "Guardando proyecto y diseño…") },
                 command
 
         | WorkspaceSaved(documents, savedDesign, result) ->
             match result with
             | Result.Error message ->
                 { state with
-                    StatusMessage = "No se pudo guardar el proyecto: " + message },
+                    StatusMessage = sprintf (Loc.fmt "No se pudo guardar el proyecto: %s") message },
                 Cmd.none
             | Ok() ->
                 let saved =
@@ -3539,7 +3500,7 @@ module Ide =
                                             )
                                         )
                                     ) }
-                        StatusMessage = "Proyecto y diseño guardados." }
+                        StatusMessage = (Loc.t "Proyecto y diseño guardados.") }
 
                 let saved =
                     saved
@@ -3591,7 +3552,8 @@ module Ide =
                 Cmd.none
             | Result.Error message ->
                 { state with
-                    StatusMessage = sprintf "No se pudo guardar %s: %s" (System.IO.Path.GetFileName fileId) message
+                    StatusMessage =
+                        sprintf (Loc.fmt "No se pudo guardar %s: %s") (System.IO.Path.GetFileName fileId) message
                     OutputMessages =
                         state.OutputMessages
                         @ [ { Timestamp = ""
@@ -3620,11 +3582,11 @@ module Ide =
                                     ActiveFile = Some IdeModel.generatedDocumentPath }
                             ActiveDocumentId = Some IdeModel.generatedDocumentPath
                             Mode = CodeView
-                            StatusMessage = "Vista F# generada; MainForm.fs conserva tu logica." },
+                            StatusMessage = (Loc.t "Vista F# generada; MainForm.fs conserva tu lógica.") },
                         Cmd.none
                     | _ ->
                         { state with
-                            StatusMessage = "El comando de exportacion no devolvio codigo." },
+                            StatusMessage = (Loc.t "El comando de exportación no devolvió código.") },
                         Cmd.none
 
         | ToggleErrorList ->

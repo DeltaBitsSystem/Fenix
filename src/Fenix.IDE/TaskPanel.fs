@@ -58,7 +58,7 @@ module TaskPanel =
                   [ textStyle
                         { toTextStyle theme.Text.Secondary with
                             Color = color
-                            Size = 9.5f
+                            Size = StudioType.caption
                             Bold = true }
                     shrink 0f ] ]
 
@@ -77,7 +77,7 @@ module TaskPanel =
                   [ textStyle
                         { toTextStyle theme.Text.Secondary with
                             Color = statusColor theme status
-                            Size = 10f
+                            Size = StudioType.caption
                             Bold = true }
                     shrink 0f ] ]
 
@@ -93,7 +93,7 @@ module TaskPanel =
                   (TaskTypes.modeText mode)
                   [ textStyle
                         { toTextStyle theme.Text.Secondary with
-                            Size = 10f }
+                            Size = StudioType.caption }
                     shrink 0f ] ]
 
     let private sectionHeader (theme: Theme) (title: string) detail =
@@ -103,7 +103,7 @@ module TaskPanel =
                   (title.ToUpperInvariant())
                   [ textStyle
                         { toTextStyle theme.Text.Muted with
-                            Size = 10f
+                            Size = StudioType.caption
                             Bold = true }
                     shrink 0f ]
               vstack [ grow 1f; height 1f; shrink 1f; background { Color = theme.Chrome.Border } ] []
@@ -113,7 +113,7 @@ module TaskPanel =
                       value
                       [ textStyle
                             { toTextStyle theme.Text.Muted with
-                                Size = 9.5f }
+                                Size = StudioType.caption }
                         shrink 0f ]
               | None -> () ]
 
@@ -138,12 +138,12 @@ module TaskPanel =
                   (caption.ToUpperInvariant())
                   [ textStyle
                         { toTextStyle theme.Text.Muted with
-                            Size = 9.5f
+                            Size = StudioType.caption
                             Bold = true }
                     shrink 0f ]
               text
                   (if String.IsNullOrWhiteSpace value then
-                       "Sin definir."
+                       (Loc.t "Sin definir.")
                    else
                        value)
                   [ textStyle (
@@ -172,7 +172,7 @@ module TaskPanel =
             [ widthFill
               textStyle
                   { toTextStyle theme.Text.Muted with
-                      Size = 9.5f }
+                      Size = StudioType.caption }
               textWrap true
               textAlign TextAlign.Left
               shrink 0f ]
@@ -243,8 +243,8 @@ module TaskPanel =
               enabled available
               textStyle
                   { toTextStyle theme.Text.Secondary with
-                      Size = 10.5f
-                      Color = theme.Accent.Primary }
+                      Size = StudioType.caption
+                      Color = theme.Text.Primary.Color }
               onClick (fun () ->
                   if available then
                       action ()) ]
@@ -263,7 +263,7 @@ module TaskPanel =
               textStyle
                   { toTextStyle theme.Text.Secondary with
                       Color = color
-                      Size = 10.5f }
+                      Size = StudioType.caption }
               textWrap true
               textAlign TextAlign.Left ]
 
@@ -277,7 +277,7 @@ module TaskPanel =
               background { Color = theme.SurfaceRaised }
               textStyle
                   { toTextStyle theme.Text.Secondary with
-                      Size = 10.5f }
+                      Size = StudioType.caption }
               textWrap true
               textAlign TextAlign.Left ]
 
@@ -286,7 +286,7 @@ module TaskPanel =
             value
             [ textStyle
                   { toTextStyle theme.Text.Muted with
-                      Size = 9.5f
+                      Size = StudioType.caption
                       Bold = true }
               shrink 0f ]
 
@@ -327,11 +327,11 @@ module TaskPanel =
                 [ text
                       (sprintf
                           "%s · %s"
-                          (countLabel task.Validations.Length "validación" "validaciones")
+                          (countLabel task.Validations.Length (Loc.t "validación") "validaciones")
                           (countLabel evidenceCount "evidencia" "evidencias"))
                       [ textStyle
                             { toTextStyle theme.Text.Muted with
-                                Size = 9.5f }
+                                Size = StudioType.caption }
                         shrink 0f ] ]
 
         let content =
@@ -341,7 +341,7 @@ module TaskPanel =
                       task.Title
                       [ textStyle
                             { toTextStyle theme.Text.Primary with
-                                Size = 12.5f
+                                Size = StudioType.body
                                 Bold = true }
                         textWrap true
                         textAlign TextAlign.Left
@@ -354,19 +354,19 @@ module TaskPanel =
                             [ textStyle
                                   { toTextStyle theme.Text.Secondary with
                                       Color = statusColor theme task.Status
-                                      Size = 10f }
+                                      Size = StudioType.caption }
                               shrink 0f ]
                         text
                             (TaskTypes.modeText task.Mode)
                             [ textStyle
                                   { toTextStyle theme.Text.Muted with
-                                      Size = 9.5f }
+                                      Size = StudioType.caption }
                               shrink 0f ]
                         text
                             (task.UpdatedAt.ToLocalTime().ToString("dd/MM HH:mm"))
                             [ textStyle
                                   { toTextStyle theme.Text.Muted with
-                                      Size = 9.5f }
+                                      Size = StudioType.caption }
                               shrink 0f ] ]
                   yield! counts ]
 
@@ -380,26 +380,29 @@ module TaskPanel =
                 accessibleName task.Title
                 background { Color = if selected then theme.SurfaceRaised else theme.Surface }
                 border
-                    { Width = if selected then theme.Focus.Width else theme.BorderWidth
+                    { Width = theme.BorderWidth
                       Color =
                         if selected then
-                            theme.Accent.Primary
+                            theme.Text.Muted.Color
                         else
                             theme.Chrome.Border }
                 onClick (fun () -> dispatch (SelectTask task.Id)) ] with
             Text = None
             Children = [ content ] }
 
-    let private aiStatusCard (state: IdeState) dispatch =
+    let providerSettings (state: IdeState) dispatch =
         let theme = state.Theme
         let status = state.Assistant.KeyStatus
 
         let detail =
             status
-            |> Option.defaultValue "Sin verificar. Guardá la API key acá o definí DEEPSEEK_API_KEY."
+            |> Option.defaultValue (
+                Loc.t
+                    "Sin verificar. La clave se guarda en el keyring del sistema o se toma de DEEPSEEK_API_KEY; nunca en el proyecto."
+            )
 
-        card
-            theme
+        vstack
+            [ widthFill; shrink 0f; gap 6f ]
             [ hstack
                   [ gap 6f; widthFill; align Align.Center; shrink 0f ]
                   [ dot (credentialColor theme status)
@@ -407,34 +410,68 @@ module TaskPanel =
                         ("DeepSeek · " + modelName state.TaskDraft.Model)
                         [ textStyle
                               { toTextStyle theme.Text.Secondary with
-                                  Size = 10.5f }
-                          shrink 0f ]
-                    vstack [ grow 1f; height 1f; shrink 1f ] []
-                    textButton theme "Comprobar" true (fun () -> dispatch CheckAssistantKey) ]
-              TextInput.create
+                                  Size = StudioType.label }
+                          shrink 0f ] ]
+              StudioUi.field
                   theme
-                  state.Assistant.KeyDraft
-                  "API key de DeepSeek"
-                  [ key "task.key"; height 26f; masked true; enabled (not state.TaskBusy) ]
-                  (AssistantKeyChanged >> dispatch)
-              hstack
-                  [ gap 4f; wrap Wrap.Wrap; shrink 0f ]
-                  [ textButton theme "Guardar" (not state.TaskBusy && state.Assistant.KeyDraft.Trim() <> "") (fun () ->
-                        dispatch SaveAssistantKey)
-                    textButton theme "Probar" (not state.TaskBusy) (fun () -> dispatch TestAssistantConnection)
-                    textButton theme "Borrar" (not state.TaskBusy) (fun () -> dispatch RemoveAssistantKey) ]
-              captionText theme detail ]
+                  (Loc.t "API key")
+                  (hstack
+                      [ widthFill; shrink 0f; gap 4f; align Align.Center ]
+                      [ StudioUi.input
+                            theme
+                            state.Assistant.KeyDraft
+                            "sk-…"
+                            [ key "task.key"
+                              grow 1f
+                              minWidth 0f
+                              masked true
+                              enabled (not state.TaskBusy) ]
+                            (AssistantKeyChanged >> dispatch)
+                        StudioUi.iconButton
+                            theme
+                            TrashIcon
+                            (Loc.t "Borrar la clave guardada")
+                            theme.Text.Secondary.Color
+                            (not state.TaskBusy)
+                            (fun () -> dispatch RemoveAssistantKey) ])
+              StudioUi.actions
+                  [ StudioUi.action
+                        theme
+                        (Loc.t "Guardar")
+                        (not state.TaskBusy && state.Assistant.KeyDraft.Trim() <> "")
+                        (fun () -> dispatch SaveAssistantKey)
+                    StudioUi.action theme (Loc.t "Probar conexión") (not state.TaskBusy) (fun () ->
+                        dispatch TestAssistantConnection) ]
+              StudioUi.note theme detail ]
+
+    let private providerStatus (state: IdeState) dispatch =
+        let theme = state.Theme
+        let status = state.Assistant.KeyStatus
+
+        hstack
+            [ gap 6f; widthFill; align Align.Center; shrink 0f ]
+            [ dot (credentialColor theme status)
+              text
+                  ("DeepSeek · " + modelName state.TaskDraft.Model)
+                  [ grow 1f
+                    minWidth 0f
+                    textMaxLines 1
+                    textAlign TextAlign.Left
+                    textStyle
+                        { toTextStyle theme.Text.Secondary with
+                            Size = StudioType.label } ]
+              textButton theme (Loc.t "Ajustes") true (fun () -> dispatch (SelectStudioPanel SettingsPanel)) ]
 
     let private draftForm (state: IdeState) dispatch =
         let theme = state.Theme
 
         let selectedStyle selected =
             if selected then
-                { toTextStyle theme.Text.OnAccent with
-                    Size = 10.5f }
+                { toTextStyle theme.Text.Primary with
+                    Size = StudioType.caption }
             else
                 { toTextStyle theme.Text.Secondary with
-                    Size = 10.5f }
+                    Size = StudioType.caption }
 
         let modeButton caption mode =
             let selected = state.TaskDraft.Mode = mode
@@ -445,12 +482,12 @@ module TaskPanel =
                   shrink 0f
                   paddingHorizontal 8f
                   cornerRadius theme.CornerRadius
-                  background { Color = if selected then theme.Accent.Primary else theme.Surface }
+                  background { Color = if selected then theme.SurfaceRaised else theme.Surface }
                   border
                       { Width = theme.BorderWidth
                         Color =
                           if selected then
-                              theme.Accent.Primary
+                              theme.Text.Muted.Color
                           else
                               theme.Chrome.Border }
                   textStyle (selectedStyle selected)
@@ -458,11 +495,13 @@ module TaskPanel =
 
         let description =
             match state.TaskDraft.Mode with
-            | WorktreeTask -> "Worktree aislado. El workspace principal no se toca hasta aplicar el resultado."
+            | WorktreeTask -> (Loc.t "Worktree aislado. El workspace principal no se toca hasta aplicar el resultado.")
             | LiveTask ->
-                "En vivo. El agente edita el workspace actual; cada archivo modificado se abre en el editor para revisar las líneas."
+                (Loc.t
+                    "En vivo. El agente edita el workspace actual; cada archivo modificado se abre en el editor para revisar las líneas.")
             | QuickEditTask ->
-                "Edición rápida. Propone archivos en el workspace actual; cada archivo se aplica con confirmación."
+                (Loc.t
+                    "Edición rápida. Propone archivos en el workspace actual; cada archivo se aplica con confirmación.")
 
         vstack
             [ widthFill
@@ -476,71 +515,71 @@ module TaskPanel =
                     Color = theme.Chrome.Border }
               align Align.Start ]
             [ text
-                  "Nueva tarea"
+                  (Loc.t "Nueva tarea")
                   [ textStyle
                         { toTextStyle theme.Text.Primary with
-                            Size = 13f
+                            Size = StudioType.body
                             Bold = true }
                     shrink 0f ]
-              captionText theme "El agente recibe objetivo y aceptación, usa herramientas y deja evidencia."
-              inputLabel theme "Título"
-              TextInput.create
+              captionText theme (Loc.t "El agente recibe objetivo y aceptación, usa herramientas y deja evidencia.")
+              inputLabel theme (Loc.t "Título")
+              StudioUi.input
                   theme
                   state.TaskDraft.Title
-                  "Título"
+                  (Loc.t "Título")
                   [ key "task.title"; height 28f; shrink 0f ]
                   (TaskDraftTitleChanged >> dispatch)
-              inputLabel theme "Objetivo"
-              TextInput.create
+              inputLabel theme (Loc.t "Objetivo")
+              StudioUi.input
                   theme
                   state.TaskDraft.Objective
-                  "Objetivo"
+                  (Loc.t "Objetivo")
                   [ key "task.objective"; height 28f; shrink 0f ]
                   (TaskDraftObjectiveChanged >> dispatch)
-              inputLabel theme "Criterio de aceptación"
-              TextInput.create
+              inputLabel theme (Loc.t "Criterio de aceptación")
+              StudioUi.input
                   theme
                   state.TaskDraft.Acceptance
-                  "Criterio de aceptación"
+                  (Loc.t "Criterio de aceptación")
                   [ key "task.acceptance"; height 28f; shrink 0f ]
                   (TaskDraftAcceptanceChanged >> dispatch)
-              inputLabel theme "Modo"
+              inputLabel theme (Loc.t "Modo")
               hstack
                   [ gap 4f; shrink 0f; wrap Wrap.Wrap ]
-                  [ modeButton "Worktree" WorktreeTask
-                    modeButton "Edición rápida" QuickEditTask ]
+                  [ modeButton (Loc.t "Worktree") WorktreeTask
+                    modeButton (Loc.t "Edición rápida") QuickEditTask ]
               captionText theme description
               divider theme
-              inputLabel theme "Modelo (DeepSeek)"
-              TextInput.create
+              inputLabel theme (Loc.t "Modelo (DeepSeek)")
+              StudioUi.input
                   theme
                   state.TaskDraft.Model
-                  "Modelo"
+                  (Loc.t "Modelo")
                   [ key "task.model"; height 28f; shrink 0f ]
                   (TaskDraftModelChanged >> dispatch)
-              inputLabel theme "Candidata (opcional)"
-              TextInput.create
+              inputLabel theme (Loc.t "Candidata (opcional)")
+              StudioUi.input
                   theme
                   state.TaskDraft.CandidateProject
-                  "Proyecto candidato (vacío = automático)"
+                  (Loc.t "Proyecto candidato (vacío = automático)")
                   [ key "task.candidate"; height 28f; shrink 0f ]
                   (TaskDraftCandidateChanged >> dispatch)
-              TextInput.create
+              StudioUi.input
                   theme
                   state.TaskDraft.CandidateArguments
-                  "Argumentos de la candidata"
+                  (Loc.t "Argumentos de la candidata")
                   [ key "task.arguments"; height 28f; shrink 0f ]
                   (TaskDraftArgumentsChanged >> dispatch)
               hstack
                   [ gap 4f; shrink 0f; wrap Wrap.Wrap ]
                   [ primaryButton
                         theme
-                        "Crear"
+                        (Loc.t "Crear")
                         (not state.TaskBusy
                          && not (String.IsNullOrWhiteSpace state.TaskDraft.Title)
                          && not (String.IsNullOrWhiteSpace state.TaskDraft.Objective))
                         (fun () -> dispatch CreateTask)
-                    actionButton theme "Cancelar" (not state.TaskBusy) (fun () -> dispatch CloseTaskDraft) ] ]
+                    actionButton theme (Loc.t "Cancelar") (not state.TaskBusy) (fun () -> dispatch CloseTaskDraft) ] ]
 
     let private designCard (state: IdeState) dispatch =
         let theme = state.Theme
@@ -556,19 +595,19 @@ module TaskPanel =
 
             let selectedText =
                 if selected.Id = root.Id then
-                    "raíz seleccionada"
+                    (Loc.t "raíz seleccionada")
                 else
                     sprintf "%s · %s" name (ControlKind.name selected.Kind)
 
             let prefill () =
                 dispatch OpenTaskDraft
 
-                dispatch (TaskDraftTitleChanged("Mejorar " + name))
+                dispatch (TaskDraftTitleChanged(sprintf (Loc.fmt "Mejorar %s") name))
 
                 dispatch (
                     TaskDraftObjectiveChanged(
                         sprintf
-                            "Ajustar %s (%s) en %s y verificar el resultado con fenix_inspect_app."
+                            (Loc.fmt "Ajustar %s (%s) en %s y verificar el resultado con fenix_inspect_app.")
                             name
                             (ControlKind.name selected.Kind)
                             state.DesignDocumentPath
@@ -577,7 +616,8 @@ module TaskPanel =
 
                 dispatch (
                     TaskDraftAcceptanceChanged(
-                        "El documento de diseño valida, build y tests pasan, y la inspección semántica muestra el cambio."
+                        (Loc.t
+                            "El documento de diseño valida, build y tests pasan, y la inspección semántica muestra el cambio.")
                     )
                 )
 
@@ -585,18 +625,18 @@ module TaskPanel =
                   theme
                   [ hstack
                         [ gap 6f; widthFill; align Align.Center; shrink 0f ]
-                        [ inputLabel theme "Diseño actual"
+                        [ inputLabel theme (Loc.t "Diseño actual")
                           vstack [ grow 1f; height 1f; shrink 1f ] []
-                          textButton theme "Ver diseño" true (fun () -> dispatch (SwitchMode DesignerView)) ]
-                    monoText theme 10f theme.Text.Secondary.Color state.DesignDocumentPath
+                          textButton theme (Loc.t "Ver diseño") true (fun () -> dispatch (SwitchMode DesignerView)) ]
+                    monoText theme StudioType.caption theme.Text.Secondary.Color state.DesignDocumentPath
                     text
                         (sprintf "%s · %s" (countLabel (countNodes root) "nodo" "nodos") selectedText)
                         [ textStyle
                               { toTextStyle theme.Text.Muted with
-                                  Size = 10f }
+                                  Size = StudioType.caption }
                           textWrap true
                           textAlign TextAlign.Left ]
-                    textButton theme "Nueva tarea desde el diseño" (not state.TaskBusy) prefill ] ]
+                    textButton theme (Loc.t "Nueva tarea desde el diseño") (not state.TaskBusy) prefill ] ]
 
     let private taskList (state: IdeState) dispatch =
         let theme = state.Theme
@@ -605,31 +645,21 @@ module TaskPanel =
             if state.TaskDraftOpen then
                 draftForm state dispatch
             else
-                primaryButton theme "Nueva tarea" (not state.TaskBusy) (fun () -> dispatch OpenTaskDraft)
+                primaryButton theme (Loc.t "Nueva tarea") (not state.TaskBusy) (fun () -> dispatch OpenTaskDraft)
 
         vstack
-            [ width 320f
-              shrink 0f
+            [ widthFill
               heightFill
               gap 8f
-              padding 10f
-              background { Color = theme.Surface }
-              border
-                  { Width = theme.BorderWidth
-                    Color = theme.Chrome.Border } ]
-            [ hstack
-                  [ gap 6f; widthFill; align Align.Center; shrink 0f ]
-                  [ text
-                        "SESIONES"
-                        [ textStyle
-                              { toTextStyle theme.Text.Primary with
-                                  Size = 11f
-                                  Bold = true }
-                          shrink 0f ]
-                    pill theme (string state.Tasks.Length) theme.Text.Secondary.Color theme.SurfaceRaised
-                    vstack [ grow 1f; height 1f; shrink 1f ] []
-                    textButton theme "Agente" true (fun () -> dispatch (SelectStudioPanel TasksPanel)) ]
-              aiStatusCard state dispatch
+              paddingHorizontal 12f
+              paddingBottom 12f
+              background { Color = theme.Chrome.Sidebar } ]
+            [ StudioUi.header
+                  theme
+                  (Loc.t "Sesiones")
+                  [ pill theme (string state.Tasks.Length) theme.Text.Secondary.Color theme.SurfaceRaised ]
+              |> paddingLeft 0f
+              providerStatus state dispatch
               draft
               yield! designCard state dispatch
               match state.TaskError with
@@ -648,7 +678,7 @@ module TaskPanel =
                     if state.Tasks.IsEmpty && not state.TaskDraftOpen then
                         captionText
                             theme
-                            "Todavía no hay sesiones. El agente edita en vivo y abre los archivos modificados." ] ]
+                            (Loc.t "Todavía no hay sesiones. El agente edita en vivo y abre los archivos modificados.") ] ]
 
     let private patchCard (theme: Theme) (task: StudioTask) (patch: TaskPatch) dispatch =
         vstack
@@ -658,7 +688,7 @@ module TaskPanel =
               padding 8f
               cornerRadius theme.CornerRadius
               background { Color = theme.Surface } ]
-            [ monoText theme 10.5f theme.Text.Primary.Color patch.Path
+            [ monoText theme StudioType.caption theme.Text.Primary.Color patch.Path
               bodyText theme patch.Reason
               hstack
                   [ gap 6f; wrap Wrap.Wrap; align Align.Center; shrink 0f ]
@@ -668,7 +698,7 @@ module TaskPanel =
                         (if patch.Applied then theme.Success else theme.Warning)
                         theme.SurfaceRaised
                     if task.Mode = QuickEditTask && not patch.Applied then
-                        textButton theme "Aplicar archivo" (not task.Candidate.Running) (fun () ->
+                        textButton theme (Loc.t "Aplicar archivo") (not task.Candidate.Running) (fun () ->
                             dispatch (ApplyTaskPatch(task.Id, patch.Id))) ] ]
 
     let private activityColor (theme: Theme) kind =
@@ -699,7 +729,7 @@ module TaskPanel =
                         [ textStyle
                               { toTextStyle theme.Text.Secondary with
                                   Color = activityColor theme info.Kind
-                                  Size = 10f
+                                  Size = StudioType.caption
                                   Bold = true }
                           shrink 0f ]
                     if not (String.IsNullOrWhiteSpace info.Detail) then
@@ -707,7 +737,7 @@ module TaskPanel =
                             info.Detail
                             [ textStyle
                                   { toTextStyle theme.Text.Secondary with
-                                      Size = 10.5f }
+                                      Size = StudioType.caption }
                               textWrap true
                               textAlign TextAlign.Left
                               shrink 0f ] ] ]
@@ -734,12 +764,12 @@ module TaskPanel =
             Children =
                 [ vstack
                       [ gap 1f; widthFill; align Align.Start; shrink 0f ]
-                      [ monoText theme 9.5f theme.Accent.Primary location
+                      [ monoText theme StudioType.caption theme.Accent.Primary location
                         text
                             (diagnostic.Code + " · " + diagnostic.Message)
                             [ textStyle
                                   { toTextStyle theme.Text.Secondary with
-                                      Size = 10f }
+                                      Size = StudioType.caption }
                               textWrap true
                               textAlign TextAlign.Left
                               shrink 0f ] ] ] }
@@ -763,7 +793,7 @@ module TaskPanel =
                         validation.Kind
                         [ textStyle
                               { toTextStyle theme.Text.Primary with
-                                  Size = 11f
+                                  Size = StudioType.caption
                                   Bold = true }
                           shrink 0f ]
                     vstack [ grow 1f; height 1f; shrink 1f ] []
@@ -771,11 +801,11 @@ module TaskPanel =
                         (TaskTypes.formatDuration validation.DurationMs)
                         [ textStyle
                               { toTextStyle theme.Text.Muted with
-                                  Size = 9.5f }
+                                  Size = StudioType.caption }
                           shrink 0f ] ]
               bodyText theme validation.Summary
               if not (String.IsNullOrWhiteSpace validation.Command) then
-                  monoText theme 9.5f theme.Text.Muted.Color validation.Command
+                  monoText theme StudioType.caption theme.Text.Muted.Color validation.Command
               for diagnostic in validation.Diagnostics |> List.truncate 5 do
                   diagnosticRow theme task diagnostic dispatch ]
 
@@ -795,7 +825,7 @@ module TaskPanel =
             [ pill theme (TaskTypes.evidenceText kind) tone theme.Surface
               vstack
                   [ grow 1f; gap 1f; align Align.Start; shrink 0f ]
-                  [ monoText theme 10f theme.Text.Primary.Color (Path.GetFileName path)
+                  [ monoText theme StudioType.caption theme.Text.Primary.Color (Path.GetFileName path)
                     if not (String.IsNullOrWhiteSpace directory) then
                         captionText theme directory ] ]
 
@@ -804,9 +834,9 @@ module TaskPanel =
         let evidence = task.Evidence |> List.distinct
 
         let groups =
-            [ SemanticReport, "Reportes semánticos"
-              UiCapture, "Capturas"
-              OtherEvidence, "Otros archivos" ]
+            [ SemanticReport, (Loc.t "Reportes semánticos")
+              UiCapture, (Loc.t "Capturas")
+              OtherEvidence, (Loc.t "Otros archivos") ]
 
         vstack
             [ widthFill
@@ -818,7 +848,8 @@ module TaskPanel =
             [ if evidence.IsEmpty then
                   captionText
                       theme
-                      "Sin evidencia todavía. La inspección semántica y las capturas de la candidata aparecen acá."
+                      (Loc.t
+                          "Sin evidencia todavía. La inspección semántica y las capturas de la candidata aparecen acá.")
               for kind, title in groups do
                   let items = evidence |> List.filter (fun path -> TaskTypes.evidenceKind path = kind)
 
@@ -827,7 +858,7 @@ module TaskPanel =
                           title
                           [ textStyle
                                 { toTextStyle theme.Text.Muted with
-                                    Size = 9.5f
+                                    Size = StudioType.caption
                                     Bold = true }
                             shrink 0f ]
 
@@ -836,7 +867,7 @@ module TaskPanel =
               if task.TaskRoot <> "" then
                   hstack
                       [ gap 4f; shrink 0f ]
-                      [ textButton theme "Capturar UI" (not task.Candidate.Running) (fun () ->
+                      [ textButton theme (Loc.t "Capturar UI") (not task.Candidate.Running) (fun () ->
                             dispatch (CaptureTask task.Id)) ] ]
 
     let private candidateCard (state: IdeState) (task: StudioTask) dispatch =
@@ -845,18 +876,18 @@ module TaskPanel =
 
         let projectName =
             if String.IsNullOrWhiteSpace candidate.Project then
-                "Candidata sin configurar"
+                (Loc.t "Candidata sin configurar")
             else
                 Path.GetFileName candidate.Project
 
         let status =
             if candidate.Running then
-                pill theme "en ejecución" theme.Warning theme.Surface
+                pill theme (Loc.t "en ejecución") theme.Warning theme.Surface
             else
                 match candidate.LastExitCode with
                 | Some 0 -> pill theme "OK" theme.Success theme.Surface
-                | Some code -> pill theme (sprintf "código %d" code) theme.Danger theme.Surface
-                | None -> pill theme "sin ejecutar" theme.Text.Muted.Color theme.Surface
+                | Some code -> pill theme (sprintf (Loc.fmt "código %d") code) theme.Danger theme.Surface
+                | None -> pill theme (Loc.t "sin ejecutar") theme.Text.Muted.Color theme.Surface
 
         card
             theme
@@ -866,21 +897,22 @@ module TaskPanel =
                         projectName
                         [ textStyle
                               { toTextStyle theme.Text.Primary with
-                                  Size = 11.5f
+                                  Size = StudioType.label
                                   Bold = true }
                           shrink 0f ]
                     status ]
               match Path.GetDirectoryName candidate.Project |> Option.ofObj with
               | Some directory when not (String.IsNullOrWhiteSpace directory) ->
-                  monoText theme 9.5f theme.Text.Muted.Color directory
+                  monoText theme StudioType.caption theme.Text.Muted.Color directory
               | _ -> ()
 
               hstack
                   [ gap 4f; wrap Wrap.Wrap; shrink 0f ]
                   [ if candidate.Running then
-                        dangerButton theme "Detener candidata" true (fun () -> dispatch (StopTaskCandidate task.Id))
+                        dangerButton theme (Loc.t "Detener candidata") true (fun () ->
+                            dispatch (StopTaskCandidate task.Id))
                     else
-                        actionButton theme "Iniciar candidata" (task.TaskRoot <> "") (fun () ->
+                        actionButton theme (Loc.t "Iniciar candidata") (task.TaskRoot <> "") (fun () ->
                             dispatch (RunTaskCandidate task.Id)) ] ]
 
     let private metricCard (theme: Theme) (caption: string) value detail =
@@ -896,14 +928,14 @@ module TaskPanel =
                   (caption.ToUpperInvariant())
                   [ textStyle
                         { toTextStyle theme.Text.Muted with
-                            Size = 9f
+                            Size = StudioType.caption
                             Bold = true }
                     shrink 0f ]
               text
                   value
                   [ textStyle
                         { toTextStyle theme.Text.Primary with
-                            Size = 14f
+                            Size = StudioType.body
                             Bold = true }
                     shrink 0f ]
               captionText theme detail ]
@@ -913,9 +945,13 @@ module TaskPanel =
 
         let credential =
             state.Assistant.KeyStatus
-            |> Option.defaultValue "sin verificar: guardá la API key arriba"
+            |> Option.defaultValue "sin verificar: configurá la API key en Ajustes"
 
-        let workspaceLabel = if task.Branch = "" then "Workspace" else "Worktree"
+        let workspaceLabel =
+            if task.Branch = "" then
+                (Loc.t "Workspace")
+            else
+                (Loc.t "Worktree")
 
         card
             theme
@@ -925,7 +961,7 @@ module TaskPanel =
                         task.Title
                         [ textStyle
                               { toTextStyle theme.Text.Primary with
-                                  Size = 18f
+                                  Size = StudioType.title
                                   Bold = true }
                           textWrap true
                           textAlign TextAlign.Left
@@ -940,14 +976,14 @@ module TaskPanel =
                               "PROVEEDOR"
                               [ textStyle
                                     { toTextStyle theme.Text.Muted with
-                                        Size = 9f
+                                        Size = StudioType.caption
                                         Bold = true }
                                 shrink 0f ]
                           text
                               "DeepSeek"
                               [ textStyle
                                     { toTextStyle theme.Text.Secondary with
-                                        Size = 10.5f }
+                                        Size = StudioType.caption }
                                 shrink 0f ] ]
                     hstack
                         [ gap 4f; align Align.Center; shrink 0f ]
@@ -955,14 +991,14 @@ module TaskPanel =
                               "MODELO"
                               [ textStyle
                                     { toTextStyle theme.Text.Muted with
-                                        Size = 9f
+                                        Size = StudioType.caption
                                         Bold = true }
                                 shrink 0f ]
                           text
                               task.Model
                               [ textStyle
                                     { toTextStyle theme.Text.Secondary with
-                                        Size = 10.5f }
+                                        Size = StudioType.caption }
                                 shrink 0f ] ] ]
               hstack
                   [ gap 4f; widthFill; align Align.Start; shrink 0f ]
@@ -973,7 +1009,7 @@ module TaskPanel =
                         credential
                         [ textStyle
                               { toTextStyle theme.Text.Secondary with
-                                  Size = 10.5f }
+                                  Size = StudioType.caption }
                           textWrap true
                           textAlign TextAlign.Left
                           grow 1f ] ]
@@ -983,12 +1019,12 @@ module TaskPanel =
                         (workspaceLabel.ToUpperInvariant())
                         [ textStyle
                               { toTextStyle theme.Text.Muted with
-                                  Size = 9f
+                                  Size = StudioType.caption
                                   Bold = true }
                           shrink 0f ]
-                    monoText theme 9.5f theme.Text.Muted.Color task.TaskRoot
+                    monoText theme StudioType.caption theme.Text.Muted.Color task.TaskRoot
                     if task.Branch <> "" then
-                        monoText theme 9.5f theme.Text.Muted.Color task.Branch ] ]
+                        monoText theme StudioType.caption theme.Text.Muted.Color task.Branch ] ]
 
     let private planCard (state: IdeState) (task: StudioTask) dispatch =
         let theme = state.Theme
@@ -1000,17 +1036,17 @@ module TaskPanel =
                   shrink 0f
                   paddingHorizontal 8f
                   cornerRadius theme.CornerRadius
-                  background { Color = if enabled then theme.Accent.Subtle else theme.Surface }
+                  background { Color = if enabled then theme.SurfaceRaised else theme.Surface }
                   border
                       { Width = theme.BorderWidth
                         Color =
                           if enabled then
-                              theme.Accent.Primary
+                              theme.Text.Muted.Color
                           else
                               theme.Chrome.Border }
                   textStyle
                       { toTextStyle theme.Text.Secondary with
-                          Size = 10.5f
+                          Size = StudioType.caption
                           Color =
                               if enabled then
                                   theme.Text.Primary.Color
@@ -1020,18 +1056,19 @@ module TaskPanel =
 
         card
             theme
-            [ field theme "Objetivo" task.Objective
-              field theme "Aceptación" task.Acceptance
+            [ field theme (Loc.t "Objetivo") task.Objective
+              field theme (Loc.t "Aceptación") task.Acceptance
               divider theme
-              inputLabel theme "Contexto de la próxima ejecución"
+              inputLabel theme (Loc.t "Contexto de la próxima ejecución")
               hstack
                   [ gap 4f; wrap Wrap.Wrap; shrink 0f ]
                   [ contextToggle "Build/tests" state.TaskContext.IncludeValidations "validations"
-                    contextToggle "Diff" state.TaskContext.IncludeDiff "diff"
-                    contextToggle "Archivo activo" state.TaskContext.IncludeActiveFile "file" ]
+                    contextToggle (Loc.t "Diff") state.TaskContext.IncludeDiff "diff"
+                    contextToggle (Loc.t "Archivo activo") state.TaskContext.IncludeActiveFile "file" ]
               captionText
                   theme
-                  "El agente recibe el contexto marcado antes de empezar. Build, tests e inspección se ejecutan desde la tarea." ]
+                  (Loc.t
+                      "El agente recibe el contexto marcado antes de empezar. Build, tests e inspección se ejecutan desde la tarea.") ]
 
     let private detailView (task: StudioTask) (state: IdeState) dispatch =
         let theme = state.Theme
@@ -1041,25 +1078,26 @@ module TaskPanel =
             hstack
                 [ gap 6f; wrap Wrap.Wrap; widthFill; justify Justify.Start; shrink 0f ]
                 [ if active then
-                      dangerButton theme "Detener" true (fun () -> dispatch (StopTask task.Id))
+                      dangerButton theme (Loc.t "Detener") true (fun () -> dispatch (StopTask task.Id))
                   else
-                      primaryButton theme "Iniciar / continuar" (TaskTypes.canStart task.Status) (fun () ->
+                      primaryButton theme (Loc.t "Iniciar / continuar") (TaskTypes.canStart task.Status) (fun () ->
                           dispatch (StartTask task.Id))
 
-                  actionButton theme "Validar" (not active) (fun () -> dispatch (ValidateTask task.Id))
-                  actionButton theme "Revisar diff" true (fun () -> dispatch (ReviewTaskDiff task.Id))
+                  actionButton theme (Loc.t "Validar") (not active) (fun () -> dispatch (ValidateTask task.Id))
+                  actionButton theme (Loc.t "Revisar diff") true (fun () -> dispatch (ReviewTaskDiff task.Id))
                   if task.Mode = WorktreeTask && task.Status <> TaskStatus.Completed then
-                      actionButton theme "Aplicar a main" (not active && task.TaskRoot <> "") (fun () ->
+                      actionButton theme (Loc.t "Aplicar a main") (not active && task.TaskRoot <> "") (fun () ->
                           dispatch (ApplyTask task.Id))
                   if task.Mode = WorktreeTask && task.Status = TaskStatus.Completed then
-                      actionButton theme "Deshacer aplicación" (not active) (fun () -> dispatch (RevertTask task.Id))
-                  dangerButton theme "Descartar" (not active) (fun () -> dispatch (DiscardTask task.Id)) ]
+                      actionButton theme (Loc.t "Deshacer aplicación") (not active) (fun () ->
+                          dispatch (RevertTask task.Id))
+                  dangerButton theme (Loc.t "Descartar") (not active) (fun () -> dispatch (DiscardTask task.Id)) ]
 
         let activity = task.Activity |> List.rev |> List.truncate 24 |> List.rev
 
         let activityDetail =
             if task.Activity.Length > activity.Length then
-                Some(sprintf "últimos %d de %d" activity.Length task.Activity.Length)
+                Some(sprintf (Loc.fmt "últimos %d de %d") activity.Length task.Activity.Length)
             else
                 Some(countLabel task.Activity.Length "evento" "eventos")
 
@@ -1069,9 +1107,9 @@ module TaskPanel =
             if task.Validations.IsEmpty then
                 None
             elif task.Validations.Length > validations.Length then
-                Some(sprintf "últimas %d de %d" validations.Length task.Validations.Length)
+                Some(sprintf (Loc.fmt "últimas %d de %d") validations.Length task.Validations.Length)
             else
-                Some(countLabel validations.Length "validación" "validaciones")
+                Some(countLabel validations.Length (Loc.t "validación") "validaciones")
 
         let evidence = task.Evidence |> List.distinct
 
@@ -1083,7 +1121,7 @@ module TaskPanel =
 
         let duration =
             if active && task.DurationMs <= 0L then
-                "en curso"
+                (Loc.t "en curso")
             else
                 TaskTypes.formatDuration task.DurationMs
 
@@ -1103,51 +1141,53 @@ module TaskPanel =
               if not (String.IsNullOrWhiteSpace state.TaskMessage) then
                   infoBanner theme state.TaskMessage
               actions
-              sectionHeader theme "Plan" None
+              sectionHeader theme (Loc.t "Plan") None
               planCard state task dispatch
-              sectionHeader theme "Actividad" activityDetail
+              sectionHeader theme (Loc.t "Actividad") activityDetail
               card
                   theme
                   [ if activity.IsEmpty then
-                        captionText theme "Sin actividad registrada todavía."
+                        captionText theme (Loc.t "Sin actividad registrada todavía.")
                     for item in activity do
                         activityRow theme item ]
-              sectionHeader theme "Cambios" (Some(countLabel task.Patches.Length "patch" "patches"))
+              sectionHeader theme (Loc.t "Cambios") (Some(countLabel task.Patches.Length "patch" "patches"))
               if task.Patches.IsEmpty then
-                  card theme [ captionText theme "Sin patches de archivo. Revisá el diff para cambios de diseño." ]
+                  card
+                      theme
+                      [ captionText theme (Loc.t "Sin patches de archivo. Revisá el diff para cambios de diseño.") ]
               else
                   card
                       theme
                       [ for patch in task.Patches do
                             patchCard theme task patch dispatch ]
-              sectionHeader theme "Validaciones" validationDetail
+              sectionHeader theme (Loc.t "Validaciones") validationDetail
               if validations.IsEmpty then
-                  card theme [ captionText theme "Sin validaciones todavía. Validar ejecuta build y tests." ]
+                  card theme [ captionText theme (Loc.t "Sin validaciones todavía. Validar ejecuta build y tests.") ]
               else
                   vstack
                       [ widthFill; gap 6f; shrink 0f ]
                       [ for validation in validations do
                             validationCard theme task validation dispatch ]
-              sectionHeader theme "Evidencia" evidenceDetail
+              sectionHeader theme (Loc.t "Evidencia") evidenceDetail
               evidenceCard state task dispatch
-              sectionHeader theme "Candidata" None
+              sectionHeader theme (Loc.t "Candidata") None
               candidateCard state task dispatch
               hstack
                   [ gap 6f; widthFill; shrink 0f ]
                   [ metricCard
                         theme
-                        "Rondas"
+                        (Loc.t "Rondas")
                         (sprintf "%d/%d" task.Rounds state.TaskLimits.MaxRounds)
-                        "límite de la tarea"
+                        (Loc.t "límite de la tarea")
                     metricCard
                         theme
-                        "Tokens"
+                        (Loc.t "Tokens")
                         (sprintf
                             "%s/%s"
                             (TaskTypes.formatTokens task.OutputTokens)
                             (TaskTypes.formatTokens state.TaskLimits.MaxOutputTokens))
-                        (sprintf "entrada %s" (TaskTypes.formatTokens task.InputTokens))
-                    metricCard theme "Duración" duration "desde la creación" ] ]
+                        (sprintf (Loc.fmt "entrada %s") (TaskTypes.formatTokens task.InputTokens))
+                    metricCard theme (Loc.t "Duración") duration (Loc.t "desde la creación") ] ]
 
     let sessions (state: IdeState) (dispatch: IdeMsg -> unit) = taskList state dispatch
 
@@ -1170,45 +1210,56 @@ module TaskPanel =
                   border
                       { Width = theme.BorderWidth
                         Color = theme.Chrome.Border } ]
-                [ text
-                      "AGENTE"
-                      [ textStyle
-                            { toTextStyle theme.Text.Primary with
-                                Size = 12f
-                                Bold = true }
-                        shrink 0f ]
-                  match selected with
-                  | Some task -> statusPill theme task.Status
-                  | None -> pill theme "sin sesión" theme.Text.Muted.Color theme.SurfaceRaised
-                  vstack [ grow 1f; height 1f; shrink 1f ] []
-                  text
-                      (selected
-                       |> Option.map (fun task -> task.Title)
-                       |> Option.defaultValue "Nueva sesión")
-                      [ textStyle
-                            { toTextStyle theme.Text.Secondary with
-                                Size = 10.5f }
-                        textWrap true
-                        shrink 1f ] ]
+                [ match selected with
+                  | Some task ->
+                      statusPill theme task.Status
+
+                      text
+                          task.Title
+                          [ grow 1f
+                            minWidth 0f
+                            textStyle
+                                { toTextStyle theme.Text.Primary with
+                                    Size = StudioType.label
+                                    Bold = true }
+                            textMaxLines 1 ]
+                  | None ->
+                      text
+                          (Loc.t "Agente")
+                          [ textStyle
+                                { toTextStyle theme.Text.Primary with
+                                    Size = StudioType.label
+                                    Bold = true }
+                            shrink 0f ]
+
+                      text
+                          (Loc.t "sin sesión")
+                          [ shrink 0f
+                            textStyle
+                                { toTextStyle theme.Text.Muted with
+                                    Size = StudioType.caption } ] ]
 
         let empty =
             vstack
                 [ grow 1f
                   widthFill
                   heightFill
-                  padding 24f
-                  gap 8f
-                  align Align.Center
+                  padding 16f
+                  gap 6f
+                  align Align.Stretch
                   justify Justify.Center ]
                 [ text
-                      "Hablale al agente"
-                      [ textStyle
+                      (Loc.t "Hablale al agente")
+                      [ widthFill
+                        shrink 0f
+                        textStyle
                             { toTextStyle theme.Text.Primary with
-                                Size = 18f
+                                Size = StudioType.heading
                                 Bold = true } ]
                   captionText
                       theme
-                      "El agente edita el workspace, ejecuta build/tests y abre los archivos que modifica. Podés aislarlo en un worktree desde Avanzado." ]
+                      (Loc.t
+                          "El agente edita el workspace, ejecuta build/tests y abre los archivos que modifica. Podés aislarlo en un worktree desde Avanzado.") ]
 
         let notice =
             match state.TaskError, state.TaskMessage with
@@ -1227,7 +1278,7 @@ module TaskPanel =
                       [ widthFill
                         textStyle
                             { toTextStyle theme.Text.Muted with
-                                Size = 9.5f }
+                                Size = StudioType.caption }
                         textWrap true
                         shrink 0f ] ]
             | _ -> []
@@ -1285,9 +1336,9 @@ module TaskPanel =
                       theme
                       state.TaskDraft.Objective
                       (if selected.IsSome then
-                           "Seguí la sesión…"
+                           (Loc.t "Seguí la sesión…")
                        else
-                           "Pedile algo al agente…")
+                           (Loc.t "Pedile algo al agente"))
                       [ key "task.quick"
                         grow 1f
                         height 40f
@@ -1296,7 +1347,7 @@ module TaskPanel =
                       (TaskDraftObjectiveChanged >> dispatch)
                   iconControl
                       (if running then PauseIcon else SendIcon)
-                      (if running then "Pausar" else "Enviar")
+                      (if running then (Loc.t "Pausar") else (Loc.t "Enviar"))
                       (if running then
                            theme.Accent.Subtle
                        else
@@ -1313,9 +1364,14 @@ module TaskPanel =
 
         vstack
             [ grow 1f; widthFill; heightFill; background { Color = theme.Chrome.Canvas } ]
-            [ header
+            [ let tabbed = state.Mode = DesignerView || state.Mode = SplitView
+
+              if selected.IsSome || not tabbed then
+                  header
+
               if not notice.IsEmpty then
                   vstack [ widthFill; shrink 0f; paddingHorizontal 10f; paddingVertical 5f; gap 3f ] notice
+
               ScrollContainer.create
                   theme
                   [ key "task.chat"
@@ -1327,4 +1383,5 @@ module TaskPanel =
                   [ match selected with
                     | Some task -> detailView task state dispatch
                     | None -> empty ]
+
               composer ]

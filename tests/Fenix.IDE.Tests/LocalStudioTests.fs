@@ -260,6 +260,31 @@ let tests =
                   dispatch PendingCloseSave
                   Expect.isNone current.PendingClose "Successful save resolves the confirmation"
                   Expect.isFalse (current.Documents.ContainsKey "Program.fs") "Saved buffer closes")
+          testCase "opening a project keeps its saved theme"
+          <| fun () ->
+              fixture (fun root ->
+                  let opened = ProjectSystem.createProjectAt root (Some "ThemeFixture") |> ok
+
+                  StudioLayout.save
+                      root
+                      { StudioLayout.defaults with
+                          ThemeRecipe = "Graphite"
+                          ThemeAccent = "#4FD1C5" }
+                  |> ok
+
+                  let initial, _ = Ide.init ()
+                  let mutable current = initial
+
+                  let rec dispatch message =
+                      let next, commands = Ide.update message current
+                      current <- next
+
+                      for command in commands do
+                          command dispatch
+
+                  dispatch (ProjectDialogCompleted(Ok opened))
+                  Expect.equal current.Theme.Name "Graphite" "The saved recipe is applied"
+                  Expect.equal (StudioLayout.load root).ThemeRecipe "Graphite" "The saved recipe is not overwritten")
           testCase "buffer save refuses external edits and deletion"
           <| fun () ->
               fixture (fun root ->
@@ -344,9 +369,9 @@ let tests =
               fixture (fun root ->
                   let layout =
                       { StudioLayout.defaults with
-                          Sidebar = 0.3f
+                          SidebarWidth = 300f
                           BottomVisible = false
-                          ThemeVariant = "Light"
+                          ThemeRecipe = "Paper"
                           ThemeAccent = "#16A34A"
                           ThemeDensity = "Compact" }
 
@@ -354,6 +379,25 @@ let tests =
                   Expect.equal (StudioLayout.load root) layout "Restores layout"
                   File.WriteAllText(Path.Combine(root, ".fenix", "studio.json"), "broken")
                   Expect.equal (StudioLayout.load root) StudioLayout.defaults "Corrupt settings recover")
+          testCase "legacy theme variants migrate to recipes"
+          <| fun () ->
+              fixture (fun root ->
+                  let file = Path.Combine(root, ".fenix", "studio.json")
+                  StudioLayout.save root StudioLayout.defaults |> ok
+                  let saved = File.ReadAllText file
+
+                  let write (key: string) (value: string) =
+                      let node = System.Text.Json.Nodes.JsonNode.Parse(saved).AsObject()
+                      node.Remove "ThemeRecipe" |> ignore
+                      node[key] <- System.Text.Json.Nodes.JsonValue.Create value
+                      File.WriteAllText(file, node.ToJsonString())
+
+                  write "ThemeVariant" "Light"
+                  Expect.equal (StudioLayout.load root).ThemeRecipe "Paper" "Light becomes Paper"
+                  write "ThemeVariant" "Dark"
+                  Expect.equal (StudioLayout.load root).ThemeRecipe "Ember" "Dark becomes Ember"
+                  write "ThemeRecipe" "graphite"
+                  Expect.equal (StudioLayout.load root).ThemeRecipe "Graphite" "Recipe names are normalized")
           testCase "diagnostic parser preserves file range and message"
           <| fun () ->
               let diagnostic =

@@ -15,6 +15,7 @@
     <Compile Include="TerminalShortcutsTests.fs" />
     <Compile Include="TerminalRuntimeTests.fs" />
     <Compile Include="TerminalIntegrationTests.fs" />
+    <Compile Include="LocTests.fs" />
     <Compile Include="Tests.fs" />
   </ItemGroup>
   <ItemGroup>

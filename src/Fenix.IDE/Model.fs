@@ -66,20 +66,20 @@ module ProcessState =
 
     let projectFile (project: FenixProject) : Result<string, string> =
         match project.ProjectFilePath with
-        | None when project.Files.IsEmpty -> Result.Error "Abri o crea un proyecto primero."
+        | None when project.Files.IsEmpty -> Result.Error(Loc.t "Abrí o creá un proyecto primero.")
         | Some path -> Ok path
-        | None -> Result.Error "El proyecto no tiene un archivo .fsproj; guardalo antes de compilar."
+        | None -> Result.Error(Loc.t "El proyecto no tiene un archivo .fsproj; guardalo antes de compilar.")
 
     let statusText state =
         match state.Status with
-        | ProcessIdle -> "Proceso inactivo"
-        | ProcessBuilding -> "Compilando..."
-        | ProcessRunning -> "Ejecutando..."
-        | ProcessStopping -> "Deteniendo..."
-        | ProcessFinished 0 -> "Finalizado (codigo 0)"
-        | ProcessFinished exitCode -> sprintf "Fallo con codigo %d" exitCode
-        | ProcessStopped -> "Proceso detenido"
-        | ProcessFailed error -> "Error: " + error
+        | ProcessIdle -> (Loc.t "Proceso inactivo")
+        | ProcessBuilding -> (Loc.t "Compilando…")
+        | ProcessRunning -> (Loc.t "Ejecutando…")
+        | ProcessStopping -> (Loc.t "Deteniendo…")
+        | ProcessFinished 0 -> (Loc.t "Finalizado (código 0)")
+        | ProcessFinished exitCode -> sprintf (Loc.fmt "Falló con código %d") exitCode
+        | ProcessStopped -> (Loc.t "Proceso detenido")
+        | ProcessFailed error -> sprintf (Loc.fmt "Error: %s") error
 
 type TerminalSessionId = TerminalSessionId of int
 
@@ -207,6 +207,10 @@ type StudioPanel =
     | SettingsPanel
     | TasksPanel
 
+type RightPanelTab =
+    | AgentTab
+    | InspectorTab
+
 type LocalAction =
     | LocalTests
     | LocalGitStatus
@@ -258,8 +262,8 @@ type StudioMenu =
     | NavigateMenu
     | ProjectMenu
     | BuildMenu
-    | ToolsMenu
-    | CommandsMenu
+    | CodeMenu
+    | AgentMenu
     | HelpMenu
 
 type IdeState =
@@ -292,13 +296,14 @@ type IdeState =
       StudioPanel: StudioPanel
       BottomVisible: bool
       AgentVisible: bool
-      SidebarRatio: float32
-      InspectorRatio: float32
-      BottomRatio: float32
+      SidebarWidth: float32
+      RightPanelWidth: float32
+      BottomHeight: float32
       EditorRatio: float32
-      AgentRatio: float32
+      RightPanelTab: RightPanelTab
       EditorFontSize: float32
       ThemeSettings: ThemeSettings
+      Language: Language
       Theme: Theme
       TestProject: string
       ToolboxQuery: string
@@ -341,11 +346,9 @@ type IdeMsg =
     | AssistantKeyChanged of string
     | SaveAssistantKey
     | RemoveAssistantKey
-    | CheckAssistantKey
     | TestAssistantConnection
     | AssistantKeySaved of Result<unit, string>
     | AssistantKeyRemoved of Result<unit, string>
-    | AssistantKeyChecked of Result<Fenix.Ai.KeySource option, string>
     | AssistantConnectionTested of Result<Fenix.Ai.KeySource * int, string>
     | SendAssistantPrompt
     | CancelAssistant
@@ -402,6 +405,7 @@ type IdeMsg =
     | ToggleBottomPanel
     | ToggleAgentPanel
     | ResizeStudioPanel of string * float32
+    | SelectRightPanelTab of RightPanelTab
     | PackageQueryChanged of string
     | PackageVersionChanged of string
     | ExecuteLocalAction of LocalAction
@@ -423,6 +427,7 @@ type IdeMsg =
     | ReorderDesignerSelection of delta: int
     | SetEditorFontSize of float32
     | SetThemeSettings of ThemeSettings
+    | SetLanguage of Language
     | SetTestProject of string
     | SetToolboxQuery of string
     | SetBuildConfiguration of string
@@ -447,7 +452,6 @@ type IdeMsg =
     | SetDesignerZoom of float32
     | ToggleDesignerGrid
     | CancelDesignerGesture
-    | UpdateProperty of nodeId: string * key: string * value: string
     | AddControl of kind: ControlKind
     | DeleteNode of nodeId: string
     | ApplyDesignerOperations of DocumentOperation list
@@ -525,8 +529,8 @@ module internal IdeModel =
     let accentHex (color: Color) =
         sprintf "#%02X%02X%02X" (int color.R) (int color.G) (int color.B)
 
-    let themeSettingsFromLayout (layout: StudioLayout) =
-        { Variant = if layout.ThemeVariant = "Light" then Light else Dark
+    let themeSettingsFromLayout (layout: StudioLayout) : ThemeSettings =
+        { Recipe = layout.ThemeRecipe
           Accent =
             Themes.tryAccent layout.ThemeAccent
             |> Option.defaultValue Themes.defaultSettings.Accent
@@ -537,18 +541,14 @@ module internal IdeModel =
                 Comfortable }
 
     let studioLayout (state: IdeState) =
-        { Sidebar = state.SidebarRatio
-          Inspector = state.InspectorRatio
-          Bottom = state.BottomRatio
+        { SidebarWidth = state.SidebarWidth
+          RightPanelWidth = state.RightPanelWidth
+          BottomHeight = state.BottomHeight
           Editor = state.EditorRatio
-          Agent = state.AgentRatio
           BottomVisible = state.BottomVisible
           AgentVisible = state.AgentVisible
           FontSize = state.EditorFontSize
-          ThemeVariant =
-            match state.ThemeSettings.Variant with
-            | Light -> "Light"
-            | Dark -> "Dark"
+          ThemeRecipe = state.ThemeSettings.Recipe
           ThemeAccent = accentHex state.ThemeSettings.Accent
           ThemeDensity =
             match state.ThemeSettings.Density with
@@ -560,6 +560,7 @@ module internal IdeModel =
           ShowGrid = state.Designer.ShowGrid
           WorkspaceMode = state.Mode.ToString()
           SidePanel = state.StudioPanel.ToString()
+          Language = Loc.code state.Language
           TaskRounds = state.TaskLimits.MaxRounds
           TaskOutputTokens = state.TaskLimits.MaxOutputTokens
           TaskMinutes = state.TaskLimits.MaxMinutes
@@ -782,7 +783,7 @@ module internal IdeModel =
           ErrorListState = ErrorListState.empty
           SearchState = SearchState.empty
           OutputMessages = []
-          StatusMessage = "Fenix IDE v2.0 listo"
+          StatusMessage = "Studio listo"
           ErrorCount = 0
           WarningCount = 0
           CursorLine = 1
@@ -799,13 +800,14 @@ module internal IdeModel =
           StudioPanel = TasksPanel
           BottomVisible = true
           AgentVisible = true
-          SidebarRatio = 0.21f
-          InspectorRatio = 0.75f
-          BottomRatio = 0.72f
+          SidebarWidth = StudioLayout.defaults.SidebarWidth
+          RightPanelWidth = StudioLayout.defaults.RightPanelWidth
+          BottomHeight = StudioLayout.defaults.BottomHeight
           EditorRatio = 0.5f
-          AgentRatio = 0.45f
+          RightPanelTab = AgentTab
           EditorFontSize = 14f
           ThemeSettings = Themes.defaultSettings
+          Language = Spanish
           Theme = Themes.dark
           TestProject = ""
           ToolboxQuery = ""

@@ -328,7 +328,7 @@ module StudioVerification =
               step
                   "05a-layout-resize"
                   (fun () ->
-                      sidebarBefore <- current.Value.SidebarRatio
+                      sidebarBefore <- current.Value.SidebarWidth
                       let rect = controlRect (fun element -> element.Key = Some "studio.sidebar.divider")
 
                       let start =
@@ -354,10 +354,10 @@ module StudioVerification =
                       pointer finish false)
                   ready
                   (fun state ->
-                      require (state.SidebarRatio > sidebarBefore) "Native splitter drag did not change layout."
+                      require (state.SidebarWidth > sidebarBefore) "Native splitter drag did not change layout."
 
                       require
-                          ((StudioLayout.load state.Project.RootPath).Sidebar = state.SidebarRatio)
+                          ((StudioLayout.load state.Project.RootPath).SidebarWidth = state.SidebarWidth)
                           "Resized layout was not persisted.")
                   true
               step
@@ -368,7 +368,7 @@ module StudioVerification =
                   true
               step
                   "07-add-control"
-                  (fun () -> clickLabel "Botón Button")
+                  (fun () -> clickLabel "Botón · Button")
                   ready
                   (fun state ->
                       require (state.Designer.RootNode.Children.Length = 3) "Toolbox click did not insert a control.")
@@ -528,11 +528,11 @@ module StudioVerification =
                   (fun state ->
                       require (not (state.Project.Files |> List.exists (fun file -> file.IsDirty))) state.StatusMessage)
                   false
-              step "09-build" (fun () -> clickLabel "Build") idle succeeded true
+              step "09-build" (fun () -> clickLabel "Compilar") idle succeeded true
               step
                   "10-run"
                   (fun () ->
-                      clickLabel "Run"
+                      clickLabel "Ejecutar"
 
                       require
                           (ProcessState.isActive current.Value.Process)

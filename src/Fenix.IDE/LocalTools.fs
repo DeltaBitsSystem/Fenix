@@ -83,13 +83,13 @@ module LocalTools =
             && (value |> Seq.forall (fun c -> Char.IsLetterOrDigit c || ".-_+".Contains c))
 
         if not (valid package) then
-            Error "Identificador de paquete invalido."
+            Error "Identificador de paquete inválido."
         elif action = "remove" then
             Ok(request "dotnet" [ "remove"; project; "package"; package ] directory)
         elif (action = "add" || action = "update") && valid version then
             Ok(request "dotnet" [ "add"; project; "package"; package; "--version"; version ] directory)
         else
-            Error "Selecciona add, update o remove y una version exacta."
+            Error "Seleccioná add, update o remove y una versión exacta."
 
     let packageList project =
         request "dotnet" [ "list"; project; "package"; "--include-transitive" ] (Path.GetDirectoryName project)
@@ -461,15 +461,14 @@ module WorkspaceSearch =
             |> List.truncate 1000
 
 type StudioLayout =
-    { Sidebar: float32
-      Inspector: float32
-      Bottom: float32
+    { SidebarWidth: float32
+      RightPanelWidth: float32
+      BottomHeight: float32
       Editor: float32
-      Agent: float32
       BottomVisible: bool
       AgentVisible: bool
       FontSize: float32
-      ThemeVariant: string
+      ThemeRecipe: string
       ThemeAccent: string
       ThemeDensity: string
       TestProject: string
@@ -478,23 +477,26 @@ type StudioLayout =
       ShowGrid: bool
       WorkspaceMode: string
       SidePanel: string
+      Language: string
       TaskRounds: int
       TaskOutputTokens: int
       TaskMinutes: int
       TaskPatches: int }
 
 module StudioLayout =
+    let private accentHex (color: Fenix.Core.Color) =
+        sprintf "#%02X%02X%02X" color.R color.G color.B
+
     let defaults =
-        { Sidebar = 0.21f
-          Inspector = 0.75f
-          Bottom = 0.72f
+        { SidebarWidth = 260f
+          RightPanelWidth = 340f
+          BottomHeight = 200f
           Editor = 0.5f
-          Agent = 0.45f
           BottomVisible = true
           AgentVisible = true
           FontSize = 14f
-          ThemeVariant = "Dark"
-          ThemeAccent = "#2563EB"
+          ThemeRecipe = ThemeRecipe.ember.Name
+          ThemeAccent = accentHex ThemeRecipe.ember.Accent
           ThemeDensity = "Comfortable"
           TestProject = ""
           Configuration = "Debug"
@@ -502,6 +504,7 @@ module StudioLayout =
           ShowGrid = true
           WorkspaceMode = "CodeView"
           SidePanel = "TasksPanel"
+          Language = "es"
           TaskRounds = TaskLimits.defaults.MaxRounds
           TaskOutputTokens = TaskLimits.defaults.MaxOutputTokens
           TaskMinutes = TaskLimits.defaults.MaxMinutes
@@ -531,12 +534,26 @@ module StudioLayout =
 
             let layout =
                 { layout with
-                    ThemeVariant = if layout.ThemeVariant = "Light" then "Light" else "Dark"
+                    Language = Loc.code (Loc.ofCode layout.Language) }
+
+            let recipe =
+                match document.RootElement.TryGetProperty "ThemeRecipe" with
+                | true, value when value.ValueKind = JsonValueKind.String ->
+                    ThemeRecipe.tryFind (value.GetString()) |> Option.defaultValue ThemeRecipe.ember
+                | _ ->
+                    match document.RootElement.TryGetProperty "ThemeVariant" with
+                    | true, value when value.ValueKind = JsonValueKind.String && value.GetString() = "Light" ->
+                        ThemeRecipe.paper
+                    | _ -> ThemeRecipe.ember
+
+            let layout =
+                { layout with
+                    ThemeRecipe = recipe.Name
                     ThemeAccent =
                         if Themes.tryAccent layout.ThemeAccent |> Option.isSome then
                             layout.ThemeAccent
                         else
-                            "#2563EB"
+                            accentHex recipe.Accent
                     ThemeDensity =
                         if layout.ThemeDensity = "Compact" then
                             "Compact"
@@ -566,13 +583,21 @@ module StudioLayout =
                         else
                             TaskLimits.defaults.MaxPatches }
 
-            if
-                [ layout.Sidebar; layout.Inspector; layout.Bottom; layout.Editor; layout.Agent ]
-                |> List.forall valid
-            then
-                layout
-            else
-                defaults
+            let pixels value fallback =
+                if Single.IsFinite value && value >= 120f && value <= 4000f then
+                    value
+                else
+                    fallback
+
+            { layout with
+                SidebarWidth = pixels layout.SidebarWidth defaults.SidebarWidth
+                RightPanelWidth = pixels layout.RightPanelWidth defaults.RightPanelWidth
+                BottomHeight = pixels layout.BottomHeight defaults.BottomHeight
+                Editor =
+                    if valid layout.Editor then
+                        layout.Editor
+                    else
+                        defaults.Editor }
         with _ ->
             defaults
 

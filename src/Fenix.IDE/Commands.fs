@@ -112,8 +112,8 @@ module Commands =
             | TextParameter, JsonValueKind.String -> Ok()
             | BooleanParameter, (JsonValueKind.True | JsonValueKind.False) -> Ok()
             | JsonParameter, _ -> Ok()
-            | TextParameter, _ -> Error(sprintf "El parametro '%s' debe ser texto." parameter.Name)
-            | BooleanParameter, _ -> Error(sprintf "El parametro '%s' debe ser booleano." parameter.Name)
+            | TextParameter, _ -> Error(sprintf "El parámetro '%s' debe ser texto." parameter.Name)
+            | BooleanParameter, _ -> Error(sprintf "El parámetro '%s' debe ser booleano." parameter.Name)
 
     let private validateParameters (parameters: CommandParam list) (input: JsonElement) =
         if input.ValueKind <> JsonValueKind.Object then
@@ -211,11 +211,11 @@ module Commands =
               parameter "name" TextParameter false "Nombre del proyecto (por defecto el del directorio)." ]
             (fun input ->
                 if String.IsNullOrWhiteSpace(input.GetProperty("path").GetString()) then
-                    Error "El parametro 'path' no puede estar vacio."
+                    Error "El parámetro 'path' no puede estar vacío."
                 else
                     match tryProperty "name" input with
                     | Some value when String.IsNullOrWhiteSpace(value.GetString()) ->
-                        Error "El parametro 'name' no puede estar vacio."
+                        Error "El parámetro 'name' no puede estar vacío."
                     | _ -> Ok())
             (fun input ->
                 let path = input.GetProperty("path").GetString()
@@ -231,7 +231,7 @@ module Commands =
     let private projectCreateDesktop =
         { projectCreate with
             Id = "project.createDesktop"
-            Summary = "Crea una aplicacion Fenix nativa con diseño y vista generada separada."
+            Summary = "Crea una aplicación Fenix nativa con diseño y vista generada separada."
             Execute =
                 fun input ->
                     let path = input.GetProperty("path").GetString()
@@ -251,7 +251,7 @@ module Commands =
             [ parameter "path" TextParameter true "Ruta del documento (.fenix.json) o del proyecto." ]
             (fun input ->
                 if String.IsNullOrWhiteSpace(input.GetProperty("path").GetString()) then
-                    Error "El parametro 'path' no puede estar vacio."
+                    Error "El parámetro 'path' no puede estar vacío."
                 else
                     Ok())
             (fun input ->
@@ -283,21 +283,21 @@ module Commands =
                     match tryProperty "openTabs" input with
                     | None -> Ok()
                     | Some value when value.ValueKind <> JsonValueKind.Array ->
-                        Error "El parametro 'openTabs' debe ser una lista JSON."
+                        Error "El parámetro 'openTabs' debe ser una lista JSON."
                     | Some value ->
                         let invalid =
                             value.EnumerateArray()
                             |> Seq.tryFind (fun item -> item.ValueKind <> JsonValueKind.String)
 
                         match invalid with
-                        | Some _ -> Error "El parametro 'openTabs' debe contener solo textos."
+                        | Some _ -> Error "El parámetro 'openTabs' debe contener solo textos."
                         | None -> Ok()
 
                 validTabs
                 |> Result.bind (fun () ->
                     match tryProperty "activeFile" input with
                     | Some value when String.IsNullOrWhiteSpace(value.GetString()) ->
-                        Error "El parametro 'activeFile' no puede estar vacio."
+                        Error "El parámetro 'activeFile' no puede estar vacío."
                     | _ -> Ok()))
             (fun input ->
                 let path = input.GetProperty("path").GetString()
@@ -355,7 +355,7 @@ module Commands =
     let private validateModuleName (input: JsonElement) =
         match tryProperty "moduleName" input with
         | Some value when String.IsNullOrWhiteSpace(value.GetString()) ->
-            Error "El parametro 'moduleName' no puede estar vacio."
+            Error "El parámetro 'moduleName' no puede estar vacío."
         | _ -> Ok()
 
     let private exportCommand =
@@ -443,7 +443,7 @@ module Commands =
                 let operations = input.GetProperty("operations")
 
                 if operations.ValueKind <> JsonValueKind.Array then
-                    Error "El parametro 'operations' debe ser una lista JSON."
+                    Error "El parámetro 'operations' debe ser una lista JSON."
                 else
                     DesignerCommands.deserialize (operations.GetRawText()) |> Result.map ignore)
             (fun input ->
@@ -480,7 +480,7 @@ module Commands =
               parameter "capture" TextParameter false "Ruta PPM opcional de captura." ]
             (fun input ->
                 if String.IsNullOrWhiteSpace(input.GetProperty("project").GetString()) then
-                    Error "El parametro 'project' no puede estar vacio."
+                    Error "El parámetro 'project' no puede estar vacío."
                 else
                     Ok())
             (fun input ->
@@ -495,13 +495,13 @@ module Commands =
     let private search =
         command
             "search"
-            "Busca texto literal en un archivo y devuelve linea y columna."
+            "Busca texto literal en un archivo y devuelve línea y columna."
             [ parameter "document" TextParameter true "Ruta del archivo donde buscar."
               parameter "query" TextParameter true "Texto literal a buscar."
               parameter "caseSensitive" BooleanParameter false "Distingue mayusculas y minusculas (por defecto false)." ]
             (fun input ->
                 if String.IsNullOrEmpty(input.GetProperty("query").GetString()) then
-                    Error "El parametro 'query' no puede estar vacio."
+                    Error "El parámetro 'query' no puede estar vacío."
                 else
                     Ok())
             (fun input ->
@@ -602,13 +602,13 @@ module Commands =
     let private validateProjectParameter (input: JsonElement) =
         match tryProperty "project" input with
         | Some value when String.IsNullOrWhiteSpace(value.GetString()) ->
-            Error "El parametro 'project' no puede estar vacio."
+            Error "El parámetro 'project' no puede estar vacío."
         | _ -> Ok()
 
     let private buildCommand =
         command
             "build"
-            "Compila el proyecto activo con dotnet build y devuelve el codigo de salida y la salida."
+            "Compila el proyecto activo con dotnet build y devuelve el código de salida y la salida."
             [ parameter
                   "project"
                   TextParameter
@@ -621,7 +621,7 @@ module Commands =
     let private runCommand =
         command
             "run"
-            "Ejecuta el proyecto activo con dotnet run y devuelve el codigo de salida y la salida."
+            "Ejecuta el proyecto activo con dotnet run y devuelve el código de salida y la salida."
             [ parameter
                   "project"
                   TextParameter
@@ -689,11 +689,11 @@ module Commands =
               (fun input -> Ok(LocalTools.packageSearch (value "directory" input) (value "query" input)))
           command
               "packages.change"
-              "Modifica una referencia NuGet con aprobacion explicita. Puede ejecutar codigo de terceros."
+              "Modifica una referencia NuGet con aprobación explícita. Puede ejecutar código de terceros."
               [ projectParameter
                 parameter "action" TextParameter true "add, update o remove."
                 parameter "package" TextParameter true "Identificador del paquete."
-                parameter "version" TextParameter false "Version exacta para add/update."
+                parameter "version" TextParameter false "Versión exacta para add/update."
                 parameter "approved" BooleanParameter true "Confirmacion explicita del cambio." ]
               (fun input ->
                   if input.GetProperty("approved").GetBoolean() then

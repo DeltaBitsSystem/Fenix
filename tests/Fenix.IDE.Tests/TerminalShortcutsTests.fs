@@ -19,6 +19,10 @@ let private event key ctrl shift =
 let rec private containsText (text: string) (element: Element) =
     element.Text = Some text || element.Children |> List.exists (containsText text)
 
+let rec private containsTooltip (text: string) (element: Element) =
+    element.Extra.TryFind ElementKeys.Tooltip = Some(box text)
+    || element.Children |> List.exists (containsTooltip text)
+
 let tests =
     testList
         "Terminal shortcuts"
@@ -42,17 +46,24 @@ let tests =
               Expect.isTrue shown.AgentVisible "The chat can be shown again"
 
               Expect.isFalse
-                  (containsText "AGENTE" (IdeView.view hidden ignore))
+                  (containsText "Hablale al agente" (IdeView.view hidden ignore))
                   "The hidden chat is omitted from the view"
 
               Expect.isTrue
-                  (containsText "Mostrar chat" (IdeView.view hidden ignore))
+                  (containsTooltip "Mostrar agente  Ctrl+Shift+A" (IdeView.view hidden ignore))
                   "The hidden chat has a visible restore button"
 
-              Expect.isTrue (containsText "AGENTE" (IdeView.view shown ignore)) "The shown chat is in the view"
+              Expect.isTrue
+                  (containsText "Hablale al agente" (IdeView.view shown ignore))
+                  "The shown chat is in the view"
 
-              let restored, _ = Ide.update (SelectStudioPanel TasksPanel) hidden
-              Expect.isTrue restored.AgentVisible "Selecting the agent panel restores the chat"
+              for panel in [ ExplorerPanel; ChangesPanel; PackagesPanel; SettingsPanel; TasksPanel ] do
+                  let selected, _ = Ide.update (SelectStudioPanel panel) shown
+                  Expect.isTrue selected.AgentVisible (sprintf "%A keeps the chat open" panel)
+
+                  Expect.isTrue
+                      (containsText "Hablale al agente" (IdeView.view selected ignore))
+                      (sprintf "%A only replaces the left panel" panel)
           }
 
           test "shell editing keys are not reserved" {

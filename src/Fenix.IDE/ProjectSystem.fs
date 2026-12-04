@@ -143,7 +143,7 @@ module ProjectSystem =
     let metadataPath rootPath fileName =
         try
             if Path.GetFileName(fileName: string) <> fileName then
-                Error "Nombre de metadatos no valido."
+                Error "Nombre de metadatos no válido."
             else
                 let path = Path.GetFullPath(Path.Combine(rootPath, ".fenix", fileName))
 
@@ -597,12 +597,12 @@ module ProjectSystem =
                 |> Option.defaultValue (Path.GetFileName(Path.TrimEndingDirectorySeparator root))
 
             if not (validProjectName projectName) then
-                Error(sprintf "El nombre de proyecto '%s' no es valido." projectName)
+                Error(sprintf "El nombre de proyecto '%s' no es válido." projectName)
             elif
                 Directory.Exists root
                 && Directory.EnumerateFileSystemEntries root |> Seq.isEmpty |> not
             then
-                Error(sprintf "El directorio '%s' no esta vacio." root)
+                Error(sprintf "El directorio '%s' no está vacío." root)
             else
                 Directory.CreateDirectory root |> ignore
                 let projectFile = Path.Combine(root, projectName + ".fsproj")

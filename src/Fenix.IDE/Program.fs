@@ -49,7 +49,7 @@ module Program =
             state <-
                 { state with
                     ReviewLines = result.Output |> List.map (fun line -> line.Text)
-                    StatusMessage = sprintf "Git diff: codigo %d" result.ExitCode }
+                    StatusMessage = sprintf "Git diff: código %d" result.ExitCode }
 
         state
 
@@ -205,7 +205,7 @@ module Program =
                                 ActiveFile = None }
                         Documents = Map.empty
                         ActiveDocumentId = None
-                        StatusMessage = "Abri o crea un proyecto desde Archivo." }
+                        StatusMessage = "Abrí o creá un proyecto desde Archivo." }
 
                 welcome,
                 [ fun dispatch ->

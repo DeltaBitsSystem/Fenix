@@ -43,7 +43,7 @@ let tests =
           <| fun () ->
               let initial = state ()
               let oldRoot = initial.Designer.RootNode
-              let changed, _ = Ide.update (UpdateProperty(oldRoot.Id, "Padding", "24")) initial
+              let changed, _ = Ide.update (ApplyDesignerOperations [ SetProperty(oldRoot.Id, "Padding", "24") ]) initial
 
               let rejected, effects =
                   Ide.update (ApplyDesignerGesture(oldRoot, [ SetProperty(oldRoot.Id, "Padding", "8") ])) changed
@@ -91,11 +91,11 @@ let tests =
                   [ "Editar"
                     "Ver"
                     "Navegar"
+                    "Código"
                     "Proyecto"
                     "Compilar"
-                    "Herramientas"
-                    "Ayuda"
-                    "Comandos" ] do
+                    "Agente"
+                    "Ayuda" ] do
                   Expect.isTrue
                       (menu.Children |> List.exists (fun element -> element.Text = Some implemented))
                       (sprintf "Menu item '%s' opens real actions" implemented)
@@ -114,14 +114,14 @@ let tests =
               Expect.equal dispatched (Some ToggleFileMenu) "The File menu must toggle the File actions"
 
               let executeButton =
-                  menu.Children |> List.find (fun element -> element.Text = Some "Comandos")
+                  menu.Children |> List.find (fun element -> element.Text = Some "Agente")
 
               executeButton.OnClick.Value()
 
               Expect.equal
                   dispatched
-                  (Some(ToggleMenu CommandsMenu))
-                  "The command button opens its own menu instead of the full palette"
+                  (Some(ToggleMenu AgentMenu))
+                  "The Agent menu opens its own menu instead of the full palette"
 
               let updated, _ = Ide.update BuildProject initial
               Expect.isFalse (ProcessState.isActive updated.Process) "Dirty buffers block build until explicitly saved"
@@ -172,36 +172,34 @@ let tests =
 
               messages <- []
 
-              let commandsOpen, _ = Ide.update (ToggleMenu CommandsMenu) initial
+              let commandsOpen, _ = Ide.update (ToggleMenu AgentMenu) initial
 
               let commandsRoot =
                   IdeView.view commandsOpen (fun message -> messages <- messages @ [ message ])
 
               let commandsPopup =
-                  findByKey "studio.menu.Comandos" commandsRoot
-                  |> Option.defaultWith (fun () -> failtest "The Commands popup is missing")
+                  findByKey "studio.menu.Agente" commandsRoot
+                  |> Option.defaultWith (fun () -> failtest "The Agent popup is missing")
 
               let paletteAction =
                   commandsPopup.Children
-                  |> List.find (fun element -> element.Text = Some "Abrir paleta de comandos")
+                  |> List.find (fun element -> element.Text = Some "Paleta de comandos")
 
               paletteAction.OnClick.Value()
 
-              Expect.equal
-                  messages
-                  [ CloseMenu; OpenCommandPalette ]
-                  "The Commands menu still exposes the real command palette"
+              Expect.equal messages [ CloseMenu; OpenCommandPalette ] "The Agent menu exposes the real command palette"
           testCase "theme settings switch the resolved theme and persist"
           <| fun () ->
               let initial = state ()
 
-              let settings =
-                  { Variant = Light
-                    Accent = Color.rgb 22uy 163uy 74uy
+              let settings: ThemeSettings =
+                  { Recipe = "Paper"
+                    Accent = Color.rgb 22uy 120uy 60uy
                     Density = Compact }
 
               let updated, commands = Ide.update (SetThemeSettings settings) initial
-              Expect.equal updated.Theme.Variant Light "Light variant is applied"
+              Expect.equal updated.Theme.Name "Paper" "Paper recipe is applied"
+              Expect.equal updated.Theme.Variant Light "Paper is light"
               Expect.equal updated.Theme.Density Compact "Compact density is applied"
               Expect.equal updated.Theme.Accent.Primary settings.Accent "Accent is applied"
               Expect.isNonEmpty commands "Saving the studio layout is scheduled"
@@ -210,15 +208,15 @@ let tests =
                   Ide.update
                       (StudioLayoutLoaded
                           { StudioLayout.defaults with
-                              ThemeVariant = "Light"
+                              ThemeRecipe = "Graphite"
                               ThemeAccent = "#16A34A"
                               ThemeDensity = "Compact" })
                       initial
 
-              Expect.equal loaded.ThemeSettings.Variant Light "Layout restores the variant"
+              Expect.equal loaded.ThemeSettings.Recipe "Graphite" "Layout restores the recipe"
               Expect.equal loaded.ThemeSettings.Density Compact "Layout restores the density"
               Expect.equal loaded.ThemeSettings.Accent (Color.rgb 22uy 163uy 74uy) "Layout restores the accent"
-          testCase "settings panel exposes theme controls"
+          testCase "settings panel offers every stock recipe"
           <| fun () ->
               let initial =
                   { state () with
@@ -237,18 +235,19 @@ let tests =
 
               let labels = buttons root |> List.choose (fun element -> element.Text) |> Set.ofList
 
-              for expected in [ "Oscuro"; "Claro"; "Compacta"; "Cómoda" ] do
+              for expected in [ "Ember"; "Paper"; "Graphite"; "Compacta"; "Cómoda" ] do
                   Expect.contains labels expected (sprintf "Theme control '%s' is present" expected)
 
-              let lightButton =
-                  buttons root |> List.find (fun element -> element.Text = Some "Claro")
+              let paperButton =
+                  buttons root |> List.find (fun element -> element.Text = Some "Paper")
 
-              lightButton.OnClick.Value()
+              paperButton.OnClick.Value()
 
               match dispatched with
               | Some(SetThemeSettings settings) ->
-                  Expect.equal settings.Variant Light "The light control selects the light variant"
-              | _ -> failtest "The light control dispatches SetThemeSettings"
+                  Expect.equal settings.Recipe "Paper" "The Paper control selects the Paper recipe"
+                  Expect.equal settings.Accent ThemeRecipe.paper.Accent "Choosing a recipe adopts its accent"
+              | _ -> failtest "The Paper control dispatches SetThemeSettings"
           testCase "clicking the design mode button dispatches SwitchMode"
           <| fun () ->
               let initial = state ()
@@ -503,7 +502,7 @@ let tests =
                       element.Children |> List.tryPick (findButton text)
 
               let runButton =
-                  findButton "Run" root
+                  findButton "Ejecutar" root
                   |> Option.defaultWith (fun () -> failtest "The Run button is missing")
 
               match runButton.OnClick with
@@ -658,7 +657,7 @@ let tests =
 
               Expect.equal
                   updated.StatusMessage
-                  "Guarda MainForm.fs antes de cerrarlo."
+                  "Guardá MainForm.fs antes de cerrarlo."
                   "The status should prevent data loss"
           testCase "save completion clears dirty state"
           <| fun () ->
@@ -865,7 +864,7 @@ let tests =
                       (EditorChanged("MainForm.fs", CodeEditorState.ofUnsavedText "let userLogic = 42"))
                       (state ())
 
-              let updated, _ = Ide.update (UpdateProperty("btn_1", "Text", "Changed")) initial
+              let updated, _ = Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Text", "Changed") ]) initial
 
               Expect.equal
                   (CodeEditorState.text updated.Documents.["MainForm.fs"])
@@ -921,14 +920,14 @@ let tests =
           testCase "designer undo redo and invalid edits use shared document operations"
           <| fun () ->
               let initial = state ()
-              let rejected, _ = Ide.update (UpdateProperty("btn_1", "Width", "NaN")) initial
+              let rejected, _ = Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Width", "NaN") ]) initial
 
               Expect.equal
                   rejected.Designer.RootNode
                   initial.Designer.RootNode
                   "Rejected properties must not enter the model"
 
-              let changed, _ = Ide.update (UpdateProperty("btn_1", "Text", "Changed")) initial
+              let changed, _ = Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Text", "Changed") ]) initial
               let undone, _ = Ide.update UndoDesigner changed
               let redone, _ = Ide.update RedoDesigner undone
               Expect.equal undone.Designer.RootNode initial.Designer.RootNode "Undo restores the document"
@@ -973,7 +972,7 @@ let tests =
           testCase "late workspace save preserves newer design edits"
           <| fun () ->
               let initial = rawState ()
-              let later, _ = Ide.update (UpdateProperty("btn_1", "Text", "Later")) initial
+              let later, _ = Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Text", "Later") ]) initial
 
               let completed, _ =
                   Ide.update (WorkspaceSaved(Map.empty, initial.Designer.RootNode, Ok())) later

@@ -21,5 +21,6 @@ let main args =
                   TaskTests.tests
                   TerminalShortcutsTests.tests
                   TerminalRuntimeTests.tests
-                  TerminalIntegrationTests.tests ]
+                  TerminalIntegrationTests.tests
+                  LocTests.tests ]
         ))

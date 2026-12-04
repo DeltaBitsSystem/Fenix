@@ -742,7 +742,7 @@ module TaskRuntime =
                         + "Se detuvo con evidencia pendiente."
                     )
             elif lastValidation |> Option.exists (fun validation -> not validation.Success) then
-                stopReason <- Some("La ultima validacion fallo. La tarea queda en revision para corregir el error.")
+                stopReason <- Some("La última validación falló. La tarea queda en revisión para corregir el error.")
 
             if not finished && stopReason.IsNone then
                 stopReason <- Some $"Se alcanzó el límite de {request.MaxRounds} rondas."

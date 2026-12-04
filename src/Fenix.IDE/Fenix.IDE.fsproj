@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="Loc.fs" />
     <Compile Include="ProjectSystem.fs" />
     <Compile Include="DesignCli.fs" />
     <Compile Include="StudioDesign.fs" />
@@ -26,6 +27,7 @@
     <Compile Include="ErrorList.fs" />
     <Compile Include="Model.fs" />
     <Compile Include="TerminalRuntime.fs" />
+    <Compile Include="StudioUi.fs" />
     <Compile Include="TaskPanel.fs" />
     <Compile Include="TerminalShortcuts.fs" />
     <Compile Include="StudioShortcuts.fs" />
