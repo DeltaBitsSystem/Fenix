@@ -51,7 +51,23 @@ fixed yet stays in **Open**.
 - Every control test file had its own fake canvas; added `RecordingCanvas`.
 - Fantomas 6 could not parse `_.Member`; updated to 7.0.3.
 
+### 2026-12-04 — Desktop server UI ported
+
+- The server logic compiled unchanged after `open Elmish` → `open Fenix.Elmish`
+  once Fenix gained Elmish-compatible `Cmd.ofEffect`/`OfAsync`/`OfTask`.
+- Nine scenes (first run, waiting, streaming, recording, stalled, settings,
+  errors and toasts, no driver, compact window) render in ~1.2 s and match the
+  Avalonia screenshots closely.
+- Fixed along the way: alpha blended in linear light (translucent tokens came
+  out too bright), overlays received no clicks, buttons ignored the theme
+  radius, no clipboard/shell commands, no hex colors, stale package restores.
+- A token named `background` shadowed the `background` prop; app tokens
+  should not reuse prop names.
+
 ## Open
+
+- `--fenix-snapshots` should also write a contact sheet of all scenes.
+- Tray icon (AuroraMic's `SystemTray` is a stub).
 
 - `project.create` makes a bare console project without Fenix, while
   `project.createDesktop` makes a Fenix app. As a user I picked the wrong one
