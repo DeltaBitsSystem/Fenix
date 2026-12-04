@@ -43,6 +43,7 @@ module DesignerCommands =
 
             match text "op" with
             | "set" -> Ok(SetProperty(text "id", text "key", text "value"))
+            | "clear" -> Ok(ClearProperty(text "id", text "key"))
             | "rename" -> Ok(RenameNode(text "id", text "name"))
             | "remove" -> Ok(RemoveNode(text "id"))
             | "move" -> Ok(MoveNode(text "id", text "parentId", index ()))

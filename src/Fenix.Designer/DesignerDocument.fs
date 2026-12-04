@@ -12,6 +12,7 @@ module DesignerProperties =
 
 type DocumentOperation =
     | SetProperty of nodeId: string * key: string * value: string
+    | ClearProperty of nodeId: string * key: string
     | RenameNode of nodeId: string * name: string
     | InsertNode of parentId: string * index: int * node: DesignerNode
     | MoveNode of nodeId: string * parentId: string * index: int
@@ -76,11 +77,20 @@ module DesignerDocument =
                         { node with
                             Properties = Map.add key value node.Properties })
                     root)
+        | ClearProperty(id, key) ->
+            requireNode id root
+            |> Result.map (fun _ ->
+                DesignerNode.updateNode
+                    id
+                    (fun node ->
+                        { node with
+                            Properties = Map.remove key node.Properties })
+                    root)
         | RenameNode(id, name) ->
             requireNode id root
             |> Result.bind (fun _ ->
                 if String.IsNullOrWhiteSpace name then
-                    Error "El nombre no puede estar vacio."
+                    Error "El nombre no puede estar vacío."
                 else
                     Ok(DesignerNode.updateNode id (fun node -> { node with Name = name }) root))
         | InsertNode(parentId, index, node) ->

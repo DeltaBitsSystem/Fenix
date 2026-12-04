@@ -20,6 +20,22 @@ module DesignerEditing =
 
         collect state.RootNode
 
+    let forSelection (state: DesignerState) (operations: DocumentOperation list) =
+        let targets (nodeId: string) (key: string) =
+            if List.contains nodeId state.Selection.MultiSelectedIds then
+                selected state
+                |> List.filter (fun node -> DesignerProperties.supports node.Kind key)
+                |> List.map (fun node -> node.Id)
+            else
+                [ nodeId ]
+
+        operations
+        |> List.collect (fun operation ->
+            match operation with
+            | SetProperty(id, key, value) -> targets id key |> List.map (fun target -> SetProperty(target, key, value))
+            | ClearProperty(id, key) -> targets id key |> List.map (fun target -> ClearProperty(target, key))
+            | other -> [ other ])
+
     let select id extend (state: DesignerState) =
         if DesignerNode.findById id state.RootNode |> Option.isNone then
             state
@@ -105,7 +121,7 @@ module DesignerEditing =
                                     |> Result.map (fun _ -> nodes @ [ node ]))))
                         (Ok [])
             with :? JsonException ->
-                Error "El clipboard no contiene un diseño Fenix valido."
+                Error "El clipboard no contiene un diseño Fenix válido."
 
     let private cloneFresh (nodes: DesignerNode list) (state: DesignerState) =
         let rec clone (node: DesignerNode) next used =

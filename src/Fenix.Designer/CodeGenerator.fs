@@ -78,7 +78,7 @@ module DesignerSerializer =
             let version = envelope.GetProperty("formatVersion").GetInt32()
 
             if version <> 1 then
-                Error(sprintf "Version de documento no soportada: %d." version)
+                Error(sprintf "Versión de documento no soportada: %d." version)
             else
                 let root = readNode (envelope.GetProperty("root"))
                 DesignerDocument.validate root |> Result.map (fun () -> root)
@@ -335,7 +335,7 @@ module CodeGenerator =
                     id
                     props
                     id
-            | _ -> invalidOp "El documento debe validarse antes de generar codigo."
+            | _ -> invalidOp "El documento debe validarse antes de generar código."
 
         prefix + body
 
@@ -349,7 +349,7 @@ module CodeGenerator =
                 || not (Char.IsLetter moduleName.[0])
                 || (moduleName |> Seq.exists (fun c -> not (Char.IsLetterOrDigit c)))
             then
-                Error "El nombre del modulo debe contener solo letras y numeros y comenzar con una letra."
+                Error "El nombre del módulo debe contener solo letras y números y comenzar con una letra."
             else
                 let entries choose =
                     nodes |> List.choose choose |> String.concat "; " |> sprintf "Map.ofList [ %s ]"

@@ -118,7 +118,7 @@ let designerTests =
               let mutable changed = None
 
               let inspector =
-                  PropertyInspector.create state (fun id key value -> changed <- Some(id, key, value)) ignore []
+                  PropertyInspector.create state (fun operations -> changed <- Some operations) ignore []
 
               let rec find (element: Element) =
                   if element.Key = Some "property.check.Checked" then
@@ -131,8 +131,79 @@ let designerTests =
 
               Expect.equal
                   changed
-                  (Some("check", "Checked", "true"))
+                  (Some [ SetProperty("check", "Checked", "true") ])
                   "Boolean properties do not require typing true/false"
+          testCase "inspector size modes switch between auto, fill and pixels"
+          <| fun () ->
+              let node = DesignerNode.createDefault "btn" "Btn" ElementKind.Button
+
+              let state =
+                  { DesignerState.initial with
+                      RootNode = node
+                      Selection =
+                          { SelectionState.empty with
+                              SelectedId = Some node.Id } }
+
+              let mutable changed = []
+              let inspector = PropertyInspector.create state (fun operations -> changed <- operations) ignore []
+
+              let rec find (element: Element) =
+                  if element.Key = Some "property.btn.Width.mode" then
+                      Some element
+                  else
+                      element.Children |> List.tryPick find
+
+              let modes = find inspector |> Option.get
+              let fill = modes.Children |> List.find (fun child -> child.Text = Some "Fill")
+              fill.OnClick.Value()
+
+              Expect.equal
+                  changed
+                  [ ClearProperty("btn", "Width"); SetProperty("btn", "WidthFill", "true") ]
+                  "Fill replaces the fixed width"
+
+              let filled = DesignerDocument.transact changed node |> unwrap
+              Expect.isFalse (filled.Properties.ContainsKey "Width") "The fixed width is gone"
+              Expect.equal (filled.Properties.TryFind "WidthFill") (Some "true") "The node fills"
+          testCase "inspector shows only the properties that matter for the kind"
+          <| fun () ->
+              let button = DesignerNode.createDefault "btn" "Btn" ElementKind.Button
+              let box = DesignerNode.createDefault "box" "Box" ElementKind.Box
+
+              Expect.isFalse (PropertyInspector.relevant button "Direction") "Buttons do not lay out children"
+              Expect.isTrue (PropertyInspector.relevant box "Direction") "Containers do"
+              Expect.isFalse (PropertyInspector.relevant box "Placeholder") "Boxes have no placeholder"
+              Expect.isFalse (PropertyInspector.relevant box "FontSize") "Boxes have no text"
+
+              Expect.isTrue
+                  (PropertyInspector.relevant { box with Properties = box.Properties.Add("FontSize", "12") } "FontSize")
+                  "A value already set stays visible"
+          testCase "clearing a property restores its default and spreads over the selection"
+          <| fun () ->
+              let root = root ()
+
+              let state =
+                  { DesignerState.initial with
+                      Selection =
+                          { SelectionState.empty with
+                              SelectedId = Some "btn_1"
+                              MultiSelectedIds = [ "btn_1"; "label_1" ] } }
+
+              let operations = DesignerEditing.forSelection state [ ClearProperty("btn_1", "Text") ]
+
+              Expect.equal
+                  operations
+                  [ ClearProperty("label_1", "Text"); ClearProperty("btn_1", "Text") ]
+                  "Edits reach every selected node"
+
+              let cleared = DesignerDocument.transact operations root |> unwrap
+              let button = DesignerNode.findById "btn_1" cleared |> Option.get
+              Expect.isFalse (button.Properties.ContainsKey "Text") "The key is removed"
+
+              Expect.equal
+                  (DesignerCommands.deserialize """[{"op":"clear","id":"btn_1","key":"Text"}]""")
+                  (Ok [ ClearProperty("btn_1", "Text") ])
+                  "Agents clear with the same operation"
           testCase "toolbox search filters actual insertion actions"
           <| fun () ->
               let toolbox = ToolboxPalette.createFiltered "Button" ignore []

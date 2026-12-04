@@ -430,6 +430,7 @@ module DesignCatalog =
             value
 
         operations.["set"] <- operation [ "op"; "id"; "key"; "value" ] []
+        operations.["clear"] <- operation [ "op"; "id"; "key" ] []
         operations.["rename"] <- operation [ "op"; "id"; "name" ] []
         operations.["remove"] <- operation [ "op"; "id" ] []
         operations.["move"] <- operation [ "op"; "id"; "parentId"; "index" ] []
