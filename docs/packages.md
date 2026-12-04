@@ -37,8 +37,16 @@ with a `nuget.config` next to the project:
 </configuration>
 ```
 
-The floating `0.1.0-dev.*` version resolves to the newest pack on every
-restore. Re-run `scripts/pack-local.sh` after changing Fenix, then build the app.
+The floating `0.1.0-dev.*` version resolves to the newest pack when NuGet
+re-evaluates the project. NuGet skips that when the project file did not
+change, so after `scripts/pack-local.sh` refresh the app once:
+
+```bash
+dotnet restore --force-evaluate
+```
+
+Studio does this for you: its build and run commands force re-evaluation
+when the feed has a pack newer than the project's last restore.
 
 ## What the packages contain
 

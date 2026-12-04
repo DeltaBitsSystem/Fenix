@@ -56,6 +56,12 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 
 ### Developer tools
 
+- Added `Clipboard.copy`/`copyThen`/`read` commands (the runtime attaches the
+  window clipboard) and `Shell.openTarget`/`openFolder`/`open'` in
+  `Fenix.Desktop` for URLs, files and folders.
+- Studio forces NuGet re-evaluation when the local feed has a pack newer than
+  the project's last restore; `pack-local.sh` prints the manual command.
+
 - Added Elmish-compatible `Cmd.ofEffect`, `Cmd.map`, `Cmd.OfAsync` and
   `Cmd.OfTask`, so Elmish update functions port by changing one `open`.
 

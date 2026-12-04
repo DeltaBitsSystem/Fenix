@@ -134,6 +134,38 @@ let tests =
                           "nuget.config points at the local feed"
                   finally
                       Environment.SetEnvironmentVariable("FENIX_FEED", previous))
+          testCase "package projects refresh after a newer pack"
+          <| fun () ->
+              fixture (fun root ->
+                  let feed = Path.Combine(root, "feed")
+                  let app = Path.Combine(root, "app")
+                  Directory.CreateDirectory feed |> ignore
+                  Directory.CreateDirectory(Path.Combine(app, "obj")) |> ignore
+                  let project = Path.Combine(app, "App.fsproj")
+                  File.WriteAllText(project, "<PackageReference Include=\"Fenix.Desktop\" />")
+                  let assets = Path.Combine(app, "obj", "project.assets.json")
+                  File.WriteAllText(assets, "{}")
+                  let package = Path.Combine(feed, "Fenix.Desktop.0.1.0-dev.2.nupkg")
+                  File.WriteAllText(package, "")
+                  File.SetLastWriteTimeUtc(assets, DateTime.UtcNow.AddMinutes -5.0)
+                  File.SetLastWriteTimeUtc(package, DateTime.UtcNow)
+
+                  Expect.isTrue
+                      (ProjectSystem.FenixPackages.needsRefreshFrom (Some feed) project)
+                      "newer pack forces a refresh"
+
+                  File.SetLastWriteTimeUtc(assets, DateTime.UtcNow.AddMinutes 1.0)
+
+                  Expect.isFalse
+                      (ProjectSystem.FenixPackages.needsRefreshFrom (Some feed) project)
+                      "restored after the pack"
+
+                  File.WriteAllText(project, "<Project />")
+                  File.SetLastWriteTimeUtc(assets, DateTime.UtcNow.AddMinutes -5.0)
+
+                  Expect.isFalse
+                      (ProjectSystem.FenixPackages.needsRefreshFrom (Some feed) project)
+                      "projects without Fenix packages are left alone")
           testCase "adding a design preserves human code and refuses collisions"
           <| fun () ->
               fixture (fun root ->

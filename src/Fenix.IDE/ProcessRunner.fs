@@ -64,9 +64,15 @@ module ProcessRunner =
         | StandardError -> "stderr"
 
     let arguments operation projectFile =
+        let refresh =
+            if ProjectSystem.FenixPackages.needsRefresh projectFile then
+                [ "-p:RestoreForceEvaluate=true" ]
+            else
+                []
+
         match operation with
-        | BuildOperation -> [ "build"; projectFile; "--nologo" ]
-        | RunOperation -> [ "run"; "--project"; projectFile ]
+        | BuildOperation -> [ "build"; projectFile; "--nologo" ] @ refresh
+        | RunOperation -> [ "run"; "--project"; projectFile ] @ refresh
 
     let request operation projectFile =
         let fullPath = Path.GetFullPath projectFile

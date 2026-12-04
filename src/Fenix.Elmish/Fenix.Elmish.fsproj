@@ -5,6 +5,7 @@
   <ItemGroup>
     <Compile Include="Cmd.fs" />
     <Compile Include="Sub.fs" />
+    <Compile Include="Clipboard.fs" />
     <Compile Include="Program.fs" />
     <Compile Include="Profiler.fs" />
     <Compile Include="DebugOverlay.fs" />

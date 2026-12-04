@@ -3,6 +3,7 @@
     <Description>Fenix desktop entry point: App.run, offscreen scene snapshots with visual checks, live F12 capture, and the Elmish, controls, design runtime and SDL3 + WebGPU stack.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="Shell.fs" />
     <Compile Include="Snapshot.fs" />
     <Compile Include="App.fs" />
   </ItemGroup>

@@ -12,10 +12,49 @@ open Fenix.Elmish.Tests.Harness
 
 let private clipboard (window: HeadlessWindow) = (window :> IWindow).Clipboard
 
+let private commandTests =
+    testSequenced
+    <| testList
+        "Clipboard commands"
+        [ test "write and read the attached clipboard" {
+              let window =
+                  new HeadlessWindow("clip", "clip", ({ Width = 10f; Height = 10f }: Size))
+
+              Clipboard.attach (clipboard window)
+              let results = new System.Collections.Concurrent.BlockingCollection<string>()
+
+              try
+                  for effect in Clipboard.copyThen "hola" (fun result -> sprintf "%A" result) do
+                      effect results.Add
+
+                  let mutable written = null
+                  Expect.isTrue (results.TryTake(&written, 5000)) "copy completed"
+                  Expect.equal written (sprintf "%A" (Ok(): Result<unit, string>)) "copy ok"
+
+                  for effect in Clipboard.read (fun text -> defaultArg text "<none>") do
+                      effect results.Add
+
+                  let mutable read = null
+                  Expect.isTrue (results.TryTake(&read, 5000)) "read completed"
+                  Expect.equal read "hola" "read back"
+              finally
+                  Clipboard.detach ()
+          }
+          test "copyThen reports a missing clipboard" {
+              Clipboard.detach ()
+              let outcome = ref None
+
+              for effect in Clipboard.copyThen "x" id do
+                  effect (fun result -> outcome.Value <- Some result)
+
+              Expect.equal outcome.Value (Some(Error "No clipboard attached.")) "error"
+          } ]
+
 let tests =
     testList
         "Clipboard"
-        [ test "onCopy prop populates Element.OnCopy" {
+        [ commandTests
+          test "onCopy prop populates Element.OnCopy" {
               let elem = text "x" [ onCopy (fun () -> "y") ]
               Expect.isSome elem.OnCopy "OnCopy should be set"
           }

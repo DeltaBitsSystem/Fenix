@@ -27,6 +27,7 @@ module Render =
         =
 
         Logger.info LogArea.Render (obj ()) "Render loop starting"
+        Clipboard.attach window.Clipboard
 
         let mutable currentElement = Element.Default
         let mutable currentResult: LayoutResult option = None

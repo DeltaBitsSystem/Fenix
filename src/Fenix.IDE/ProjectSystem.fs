@@ -285,6 +285,26 @@ module ProjectSystem =
             else
                 None
 
+        /// True when the project consumes Fenix packages and the feed has a
+        /// pack newer than the last restore. NuGet skips restore when the
+        /// project did not change, so a floating version would keep the old
+        /// pack; the caller then forces re-evaluation.
+        let needsRefreshFrom (feed: string option) (projectFile: string) =
+            try
+                let assets =
+                    Path.Combine(Path.GetDirectoryName(Path.GetFullPath projectFile), "obj", "project.assets.json")
+
+                match feed with
+                | Some feed when File.Exists assets ->
+                    (File.ReadAllText projectFile).Contains("\"" + packageId + "\"")
+                    && Directory.EnumerateFiles(feed, packageId + ".*.nupkg")
+                       |> Seq.exists (fun package -> File.GetLastWriteTimeUtc package > File.GetLastWriteTimeUtc assets)
+                | _ -> false
+            with _ ->
+                false
+
+        let needsRefresh (projectFile: string) = needsRefreshFrom (tryFeed ()) projectFile
+
         let fsproj (project: FenixProject) =
             let element name (value: string) = XElement(XName.Get name, value)
 

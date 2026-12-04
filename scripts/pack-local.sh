@@ -57,4 +57,5 @@ FS
     echo "Verified: a clean consumer builds against Fenix.Desktop $version"
 fi
 
+echo "Apps pick up this pack with: dotnet restore --force-evaluate" >&2
 echo "$version"
