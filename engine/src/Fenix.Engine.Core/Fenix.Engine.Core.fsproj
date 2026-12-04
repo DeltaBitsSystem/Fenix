@@ -5,6 +5,7 @@
   <ItemGroup>
     <Compile Include="Math.fs" />
     <Compile Include="Scene.fs" />
+    <Compile Include="SceneCulling.fs" />
     <Compile Include="Meshes.fs" />
   </ItemGroup>
 </Project>

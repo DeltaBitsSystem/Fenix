@@ -49,25 +49,76 @@ type Transform =
         * Matrix4x4.CreateTranslation(this.Position)
 
 [<Struct>]
-type Vertex = { Position: Vector3; Normal: Vector3 }
+type Vertex = { Position: Vector3; Normal: Vector3; Uv: Vector2 }
 
 type Mesh =
     { Vertices: Vertex[]
       Indices: uint32[]
       BoundsRadius: float32 }
 
+type TextureWrap =
+    | Repeat
+    | MirroredRepeat
+    | ClampToEdge
+
+type TextureFilter =
+    | Nearest
+    | Linear
+
+type TextureColorSpace =
+    | Srgb
+    | Linear
+
+[<Struct>]
+type TextureSampler =
+    { WrapU: TextureWrap
+      WrapV: TextureWrap
+      MinFilter: TextureFilter
+      MagFilter: TextureFilter }
+
+    static member Default =
+        { WrapU = Repeat
+          WrapV = Repeat
+          MinFilter = TextureFilter.Linear
+          MagFilter = TextureFilter.Linear }
+
+/// RGBA8 pixels, top-down. The renderer uploads this through WebGPU; the engine
+/// core never touches the GPU or the filesystem.
+type Texture =
+    { Id: string
+      Width: int
+      Height: int
+      Mips: byte[] list
+      Sampler: TextureSampler
+      ColorSpace: TextureColorSpace }
+
+/// One glTF-style PBR material channel set. Missing channels fall back to a
+/// neutral texture, so the shader can always sample every channel.
+type TextureSet =
+    { BaseColor: Texture option
+      Normal: Texture option
+      MetallicRoughness: Texture option
+      Occlusion: Texture option
+      Emissive: Texture option }
+
 [<Struct>]
 type Material =
     { Albedo: Vector3
       Emissive: Vector3
       Metallic: float32
-      Roughness: float32 }
+      Roughness: float32
+      NormalScale: float32
+      OcclusionStrength: float32
+      Textures: TextureSet option }
 
     static member Diffuse(color: Vector3) =
         { Albedo = color
           Emissive = Vector3.Zero
           Metallic = 0f
-          Roughness = 0.6f }
+          Roughness = 0.6f
+          NormalScale = 1f
+          OcclusionStrength = 1f
+          Textures = None }
 
 [<Struct>]
 type SceneObject =
@@ -107,6 +158,17 @@ type FogSettings =
 
     static member None = { Start = 0f; End = 0f; Strength = 0f }
 
+/// Directional shadow volume. The renderer fits an orthographic projection
+/// around Center and Extent; the game decides what matters.
+type ShadowSettings =
+    { Center: Vector3
+      Extent: float32
+      Bias: float32 }
+
+type Environment =
+    { Texture: Texture option
+      Intensity: float32 }
+
 type Scene =
     { Camera: Camera
       Objects: SceneObject[]
@@ -116,7 +178,9 @@ type Scene =
       SunDirection: Vector3
       SunColor: Vector3
       SkyColor: Vector3
-      HorizonColor: Vector3 }
+      HorizonColor: Vector3
+      Shadow: ShadowSettings option
+      Environment: Environment option }
 
     static member Empty =
         { Camera = Camera.Default
@@ -127,4 +191,6 @@ type Scene =
           SunDirection = Vector3.Normalize(Vector3(0.45f, 0.8f, 0.35f))
           SunColor = Vector3(1.0f, 0.94f, 0.82f)
           SkyColor = Vector3(0.035f, 0.055f, 0.10f)
-          HorizonColor = Vector3(0.16f, 0.22f, 0.34f) }
+          HorizonColor = Vector3(0.16f, 0.22f, 0.34f)
+          Shadow = None
+          Environment = None }

@@ -31,7 +31,10 @@ let sceneAt (time: TimeSpan) : Scene =
         { Albedo = albedo
           Emissive = emissive
           Metallic = metallic
-          Roughness = roughness }
+          Roughness = roughness
+          NormalScale = 1f
+          OcclusionStrength = 1f
+          Textures = None }
 
     let cube position rotation scale cubeMaterial =
         { Mesh = Meshes.cube

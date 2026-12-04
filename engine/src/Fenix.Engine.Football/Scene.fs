@@ -14,10 +14,15 @@ module MatchScene =
         { Albedo = albedo
           Emissive = Vector3.Zero
           Metallic = metallic
-          Roughness = roughness }
+          Roughness = roughness
+          NormalScale = 1f
+          OcclusionStrength = 1f
+          Textures = None }
 
     let private vertex (position: Vector3) (normal: Vector3) : Vertex =
-        { Position = position; Normal = normal }
+        { Position = position
+          Normal = normal
+          Uv = Vector2.Zero }
 
     let private sceneObject (mesh: Mesh) (position: Vector3) (scale: Vector3) (material: Material) : SceneObject =
         { Mesh = mesh

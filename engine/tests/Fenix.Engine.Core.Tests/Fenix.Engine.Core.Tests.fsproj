@@ -4,6 +4,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="CullingTests.fs" />
     <Compile Include="SceneTests.fs" />
   </ItemGroup>
   <ItemGroup>

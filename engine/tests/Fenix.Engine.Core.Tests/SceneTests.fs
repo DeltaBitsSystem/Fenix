@@ -22,7 +22,8 @@ let private triangleNormal (mesh: Mesh) (triangle: int) =
 let tests =
     testList
         "Fenix.Engine.Core"
-        [ test "cube has 24 vertices and 12 triangles" {
+        [ CullingTests.tests
+          test "cube has 24 vertices and 12 triangles" {
               Expect.equal Meshes.cube.Vertices.Length 24 "one quad per face"
               Expect.equal Meshes.cube.Indices.Length 36 "two triangles per face"
           }

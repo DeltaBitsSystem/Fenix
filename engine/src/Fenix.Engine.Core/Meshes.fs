@@ -6,8 +6,13 @@ open System.Numerics
 /// Built-in meshes. Every mesh is centered on its origin unless stated otherwise.
 [<RequireQualifiedAccess>]
 module Meshes =
+    let private vertexUv position normal uv =
+        { Position = position
+          Normal = normal
+          Uv = uv }
+
     let private vertex position normal =
-        { Position = position; Normal = normal }
+        vertexUv position normal Vector2.Zero
 
     /// Unit cube with hard per-face normals so flat faces shade correctly.
     let cube: Mesh =
@@ -54,11 +59,17 @@ module Meshes =
         let vertices = ResizeArray<Vertex>()
         let indices = ResizeArray<uint32>()
 
+        let faceUvs =
+            [| Vector2(0f, 0f)
+               Vector2(1f, 0f)
+               Vector2(1f, 1f)
+               Vector2(0f, 1f) |]
+
         for normal, corners in faces do
             let baseIndex = uint32 vertices.Count
 
-            for corner in corners do
-                vertices.Add(vertex corner normal)
+            for index in 0 .. 3 do
+                vertices.Add(vertexUv corners[index] normal faceUvs[index])
 
             // Counter-clockwise when viewed from outside the cube.
             indices.Add baseIndex
@@ -75,10 +86,10 @@ module Meshes =
     /// Ground plane of the given half extent on the XZ plane, facing +Y.
     let plane (halfExtent: float32) : Mesh =
         { Vertices =
-            [| vertex (Vector3(-halfExtent, 0f, -halfExtent)) Vector3.UnitY
-               vertex (Vector3(-halfExtent, 0f, halfExtent)) Vector3.UnitY
-               vertex (Vector3(halfExtent, 0f, halfExtent)) Vector3.UnitY
-               vertex (Vector3(halfExtent, 0f, -halfExtent)) Vector3.UnitY |]
+            [| vertexUv (Vector3(-halfExtent, 0f, -halfExtent)) Vector3.UnitY (Vector2(0f, 0f))
+               vertexUv (Vector3(-halfExtent, 0f, halfExtent)) Vector3.UnitY (Vector2(0f, 1f))
+               vertexUv (Vector3(halfExtent, 0f, halfExtent)) Vector3.UnitY (Vector2(1f, 1f))
+               vertexUv (Vector3(halfExtent, 0f, -halfExtent)) Vector3.UnitY (Vector2(1f, 0f)) |]
           Indices = [| 0u; 1u; 2u; 0u; 2u; 3u |]
           BoundsRadius = halfExtent }
 

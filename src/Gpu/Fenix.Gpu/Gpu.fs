@@ -492,13 +492,14 @@ type GpuDevice
 
     /// Creates a texture with an explicit sample count. Use 1 for sampled textures
     /// and the MSAA count for render attachments that resolve into a sample-1 target.
-    member this.CreateTextureWithSamples
+    member private this.CreateTextureInternal
         (
             width: int,
             height: int,
             format: TextureFormat,
             usage: TextureUsage,
             sampleCount: int,
+            mipLevels: int,
             label: string
         ) : GpuTexture =
         let mutable descriptor = TextureDescriptor()
@@ -510,7 +511,7 @@ type GpuDevice
         size.DepthOrArrayLayers <- 1u
         descriptor.Size <- size
         descriptor.Format <- format
-        descriptor.MipLevelCount <- 1u
+        descriptor.MipLevelCount <- uint32 (max 1 mipLevels)
         descriptor.SampleCount <- uint32 (max 1 sampleCount)
         let bytes = this.TextureBytes(width, height, format, sampleCount)
         let release = this.Track ($"texture:{label}") bytes
@@ -533,9 +534,44 @@ type GpuDevice
             release ()
             reraise ()
 
+    member this.CreateTextureWithSamples
+        (
+            width: int,
+            height: int,
+            format: TextureFormat,
+            usage: TextureUsage,
+            sampleCount: int,
+            label: string
+        ) : GpuTexture =
+        this.CreateTextureInternal(width, height, format, usage, sampleCount, 1, label)
+
+    member this.CreateTextureWithMips
+        (
+            width: int,
+            height: int,
+            format: TextureFormat,
+            usage: TextureUsage,
+            mipLevels: int,
+            label: string
+        ) : GpuTexture =
+        this.CreateTextureInternal(width, height, format, usage, 1, mipLevels, label)
+
+    member this.WriteTexture
+        (
+            texture: GpuTexture,
+            x: int,
+            y: int,
+            width: int,
+            height: int,
+            bytesPerRow: int,
+            data: byte[]
+        ) =
+        this.WriteTexture(texture, 0, x, y, width, height, bytesPerRow, data)
+
     member _.WriteTexture
         (
             texture: GpuTexture,
+            mipLevel: int,
             x: int,
             y: int,
             width: int,
@@ -566,7 +602,7 @@ type GpuDevice
 
             let mutable destination = ImageCopyTexture()
             destination.Texture <- texture.Handle
-            destination.MipLevel <- 0u
+            destination.MipLevel <- uint32 mipLevel
             destination.Origin <- origin
             destination.Aspect <- TextureAspect.All
 
@@ -589,7 +625,44 @@ type GpuDevice
                 &extent
             )
 
+    member this.CreateSampler
+        (
+            addressModeU: AddressMode,
+            addressModeV: AddressMode,
+            magFilter: FilterMode,
+            minFilter: FilterMode
+        ) : GpuSampler =
+        let release = this.Track "resource" 0L
+        let mutable descriptor = SamplerDescriptor()
+        descriptor.AddressModeU <- addressModeU
+        descriptor.AddressModeV <- addressModeV
+        descriptor.AddressModeW <- addressModeU
+        descriptor.MagFilter <- magFilter
+        descriptor.MinFilter <- minFilter
+
+        descriptor.MipmapFilter <-
+            if minFilter = FilterMode.Linear then
+                MipmapFilterMode.Linear
+            else
+                MipmapFilterMode.Nearest
+
+        descriptor.LodMinClamp <- 0f
+        descriptor.LodMaxClamp <- 32f
+        descriptor.Compare <- CompareFunction.Undefined
+        descriptor.MaxAnisotropy <- 8us
+
+        try
+            let handle = api.DeviceCreateSampler(device, &descriptor)
+            Native.checkPointer "sampler" handle
+            new GpuSampler(api, handle, release)
+        with _ ->
+            release ()
+            reraise ()
+
     member this.CreateSampler() : GpuSampler =
+        this.CreateSampler(AddressMode.ClampToEdge, AddressMode.ClampToEdge, FilterMode.Linear, FilterMode.Linear)
+
+    member this.CreateComparisonSampler() : GpuSampler =
         let release = this.Track "resource" 0L
         let mutable descriptor = SamplerDescriptor()
         descriptor.AddressModeU <- AddressMode.ClampToEdge
@@ -600,12 +673,12 @@ type GpuDevice
         descriptor.MipmapFilter <- MipmapFilterMode.Linear
         descriptor.LodMinClamp <- 0f
         descriptor.LodMaxClamp <- 32f
-        descriptor.Compare <- CompareFunction.Undefined
-        descriptor.MaxAnisotropy <- 1us
+        descriptor.Compare <- CompareFunction.LessEqual
+        descriptor.MaxAnisotropy <- 8us
 
         try
             let handle = api.DeviceCreateSampler(device, &descriptor)
-            Native.checkPointer "sampler" handle
+            Native.checkPointer "comparison sampler" handle
             new GpuSampler(api, handle, release)
         with _ ->
             release ()
