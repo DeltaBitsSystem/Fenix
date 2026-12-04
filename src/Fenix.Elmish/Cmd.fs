@@ -142,3 +142,53 @@ module Cmd =
     let cancelKey (registry: CancellationRegistry) (key: string) : Cmd<'msg> = [ fun _ -> registry.Cancel key ]
 
     let cancelAll (registry: CancellationRegistry) : Cmd<'msg> = [ fun _ -> registry.CancelAll() ]
+
+    /// Runs `effect` with the dispatch function (Elmish `Cmd.ofEffect`).
+    let ofEffect (effect: ('msg -> unit) -> unit) : Cmd<'msg> = [ effect ]
+
+    let map (f: 'a -> 'msg) (cmd: Cmd<'a>) : Cmd<'msg> =
+        cmd |> List.map (fun effect -> fun dispatch -> effect (f >> dispatch))
+
+    /// Elmish-compatible async commands, so update functions written for
+    /// Elmish/Fable/FuncUI port unchanged. Dispatch is marshalled to the UI
+    /// thread by the Fenix runtime.
+    module OfAsync =
+        let either (task: 'a -> Async<'b>) (arg: 'a) (ofSuccess: 'b -> 'msg) (ofError: exn -> 'msg) : Cmd<'msg> =
+            perform (async { return! task arg }) ofSuccess ofError
+
+        /// Dispatches on success; failures are logged.
+        let perform (task: 'a -> Async<'b>) (arg: 'a) (ofSuccess: 'b -> 'msg) : Cmd<'msg> =
+            [ fun dispatch ->
+                  Async.Start(
+                      async {
+                          match! Async.Catch(task arg) with
+                          | Choice1Of2 value -> dispatch (ofSuccess value)
+                          | Choice2Of2(:? OperationCanceledException) -> ()
+                          | Choice2Of2 error -> logFailure error
+                      }
+                  ) ]
+
+        /// Dispatches only on failure.
+        let attempt (task: 'a -> Async<unit>) (arg: 'a) (ofError: exn -> 'msg) : Cmd<'msg> =
+            [ fun dispatch ->
+                  Async.Start(
+                      async {
+                          match! Async.Catch(task arg) with
+                          | Choice2Of2(:? OperationCanceledException)
+                          | Choice1Of2 _ -> ()
+                          | Choice2Of2 error -> dispatch (ofError error)
+                      }
+                  ) ]
+
+    module OfTask =
+        let private wrap (task: 'a -> Task<'b>) (arg: 'a) =
+            async { return! task arg |> Async.AwaitTask }
+
+        let either (task: 'a -> Task<'b>) (arg: 'a) (ofSuccess: 'b -> 'msg) (ofError: exn -> 'msg) : Cmd<'msg> =
+            OfAsync.either (wrap task) arg ofSuccess ofError
+
+        let perform (task: 'a -> Task<'b>) (arg: 'a) (ofSuccess: 'b -> 'msg) : Cmd<'msg> =
+            OfAsync.perform (wrap task) arg ofSuccess
+
+        let attempt (task: 'a -> Task<unit>) (arg: 'a) (ofError: exn -> 'msg) : Cmd<'msg> =
+            OfAsync.attempt (wrap task) arg ofError

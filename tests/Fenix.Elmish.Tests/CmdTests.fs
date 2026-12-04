@@ -37,6 +37,54 @@ let tests =
     testList
         "Cmd"
         [ test "Cmd.none is empty" { Expect.isEmpty (Cmd.none: Cmd<int>) "Cmd.none should be empty list" }
+          testList
+              "Elmish compatibility"
+              [ let run (cmd: Cmd<string>) =
+                    let received = new Collections.Concurrent.BlockingCollection<string>()
+
+                    for effect in cmd do
+                        effect received.Add
+
+                    let mutable value = null
+
+                    if received.TryTake(&value, TimeSpan.FromSeconds 5.0) then
+                        Some value
+                    else
+                        None
+
+                test "ofEffect runs with dispatch" {
+                    Expect.equal (run (Cmd.ofEffect (fun dispatch -> dispatch "hi"))) (Some "hi") "effect"
+                }
+
+                test "map transforms dispatched messages" {
+                    Expect.equal (run (Cmd.ofMsg 2 |> Cmd.map (fun n -> string (n * 2)))) (Some "4") "mapped"
+                }
+
+                test "OfAsync.either dispatches success and failure" {
+                    Expect.equal
+                        (run (Cmd.OfAsync.either (fun x -> async { return x + 1 }) 1 string (fun e -> e.Message)))
+                        (Some "2")
+                        "success"
+
+                    Expect.equal
+                        (run (
+                            Cmd.OfAsync.either (fun () -> async { return failwith "boom" }) () string (fun e ->
+                                e.Message)
+                        ))
+                        (Some "boom")
+                        "failure"
+                }
+
+                test "OfAsync.attempt dispatches only failures" {
+                    Expect.equal
+                        (run (Cmd.OfAsync.attempt (fun () -> async { failwith "bad" }) () (fun e -> e.Message)))
+                        (Some "bad")
+                        "failure"
+                }
+
+                test "OfTask.perform dispatches the result" {
+                    Expect.equal (run (Cmd.OfTask.perform (fun x -> Task.FromResult(x * 3)) 3 string)) (Some "9") "task"
+                } ]
           test "Cmd.ofMsg dispatches the message" {
               let mutable received = None
               let dispatch msg = received <- Some msg

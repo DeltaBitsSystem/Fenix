@@ -56,6 +56,9 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 
 ### Developer tools
 
+- Added Elmish-compatible `Cmd.ofEffect`, `Cmd.map`, `Cmd.OfAsync` and
+  `Cmd.OfTask`, so Elmish update functions port by changing one `open`.
+
 - Updated Fantomas to 7.0.3 so F# 8 shorthand lambdas (`_.Heading`) format.
 
 - `Fenix.Desktop.App.run` replaces the window/presenter boilerplate and adds

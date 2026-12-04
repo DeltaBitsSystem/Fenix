@@ -158,3 +158,12 @@ The request runs off the UI thread, the result is dispatched through
 results, keyed cancellation, explicit cancellation, failure isolation and
 registry disposal. HTTP integration tests should use a local `HttpListener` or
 the `FakeServer` pattern from `Fenix.Ai.Tests`; never hit the network in CI.
+
+## Porting from Elmish
+
+Update functions written for Elmish (Fable, Avalonia.FuncUI, Elmish.WPF) use
+the same command names in Fenix: `Cmd.none`, `Cmd.ofMsg`, `Cmd.batch`,
+`Cmd.map`, `Cmd.ofEffect`, `Cmd.OfAsync.either/perform/attempt` and
+`Cmd.OfTask.either/perform/attempt`. Replace `open Elmish` with
+`open Fenix.Elmish`. Subscriptions use `Sub.every`/`Sub.create` instead of
+Elmish's `(id, start)` tuples.
