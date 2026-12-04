@@ -11,22 +11,30 @@ type SplitDirection =
     | Horizontal
     | Vertical
 
+type DockedPane =
+    | DockFirst
+    | DockSecond
+
 module Splitter =
+    let minDockedSize = 120f
+    let dividerHitSize = 5f
+
     [<Sealed>]
     type private DragState() =
         member val Active: (Point * float32) option = None with get, set
 
-    let create
+    type private Sizing =
+        | Ratio of float32
+        | Docked of DockedPane * float32
+
+    let private build
         (theme: ExtendedTheme)
         (direction: SplitDirection)
-        (initialRatio: float32)
+        (sizing: Sizing)
         (props: Prop list)
         (first: Element)
         (second: Element)
         : Element =
-        let ratio = max 0.1f (min 0.9f initialRatio)
-        let secondRatio = 1f - ratio
-
         let dir =
             match direction with
             | Horizontal -> Direction.Row
@@ -34,8 +42,27 @@ module Splitter =
 
         let dividerStyle =
             match direction with
-            | Horizontal -> [ width 4f; heightFill; shrink 0f; background { Color = theme.Border.Default } ]
-            | Vertical -> [ height 4f; widthFill; shrink 0f; background { Color = theme.Border.Default } ]
+            | Horizontal -> [ width dividerHitSize; heightFill; shrink 0f; justify Justify.Center ]
+            | Vertical -> [ height dividerHitSize; widthFill; shrink 0f; justify Justify.Center ]
+
+        let dividerLine =
+            match direction with
+            | Horizontal ->
+                hstack
+                    [ widthFill; heightFill; justify Justify.Center ]
+                    [ vstack
+                          [ width theme.BorderWidth
+                            heightFill
+                            background { Color = theme.Border.Default } ]
+                          [] ]
+            | Vertical ->
+                vstack
+                    [ widthFill; heightFill; justify Justify.Center ]
+                    [ hstack
+                          [ height theme.BorderWidth
+                            widthFill
+                            background { Color = theme.Border.Default } ]
+                          [] ]
 
         let baseElem =
             { Element.Default with
@@ -60,33 +87,37 @@ module Splitter =
             | Some rect -> if direction = Horizontal then rect.Width else rect.Height
             | None -> 0f
 
-        let firstMin =
+        let axisMin (element: Element) =
             match direction with
-            | Horizontal -> first.Style.MinWidth |> Option.defaultValue 0f
-            | Vertical -> first.Style.MinHeight |> Option.defaultValue 0f
+            | Horizontal -> element.Style.MinWidth |> Option.defaultValue 0f
+            | Vertical -> element.Style.MinHeight |> Option.defaultValue 0f
 
-        let secondMin =
-            match direction with
-            | Horizontal -> second.Style.MinWidth |> Option.defaultValue 0f
-            | Vertical -> second.Style.MinHeight |> Option.defaultValue 0f
+        let firstMin = axisMin first
+        let secondMin = axisMin second
 
-        let clampRatio value =
-            let extent = axisExtent ()
-
-            if extent <= 0f then
+        let clamp lower upper value =
+            if lower >= upper then
                 value
             else
-                let lower = max 0.05f (firstMin / extent)
-                let upper = min 0.95f (1f - secondMin / extent)
+                max lower (min upper value)
 
-                if lower >= upper then
-                    value
-                else
-                    max lower (min upper value)
+        let startValue, valueAt =
+            match sizing with
+            | Ratio ratio ->
+                ratio,
+                fun start delta extent ->
+                    clamp (max 0.05f (firstMin / extent)) (min 0.95f (1f - secondMin / extent)) (start + delta / extent)
+            | Docked(side, size) ->
+                let fixedMin, flexibleMin, sign =
+                    match side with
+                    | DockFirst -> max minDockedSize firstMin, secondMin, 1f
+                    | DockSecond -> max minDockedSize secondMin, firstMin, -1f
+
+                size, (fun start delta extent -> clamp fixedMin (extent - flexibleMin) (start + sign * delta))
 
         let moveTo (point: Point) =
             match (drag ()).Active with
-            | Some(start, startRatio) ->
+            | Some(start, startSize) ->
                 let extent = axisExtent ()
 
                 if extent > 0f then
@@ -96,10 +127,11 @@ module Splitter =
                         else
                             point.Y - start.Y
 
-                    emit (clampRatio (startRatio + delta / extent))
+                    emit (valueAt startSize delta extent)
             | None -> ()
 
-        let handlePointerDown (point: Point) = (drag ()).Active <- Some(point, ratio)
+        let handlePointerDown (point: Point) =
+            (drag ()).Active <- Some(point, startValue)
 
         let handlePointerMove (point: Point) = moveTo point
 
@@ -119,7 +151,8 @@ module Splitter =
                 Theme = Some theme
                 OnPointerDown = Some handlePointerDown
                 OnPointerMove = Some handlePointerMove
-                OnPointerUp = Some handlePointerUp }
+                OnPointerUp = Some handlePointerUp
+                Children = [ dividerLine ] }
 
         let divider =
             List.fold (fun e p -> p e) divider dividerStyle
@@ -145,42 +178,38 @@ module Splitter =
                 if index < result.Children.Length then
                     Paint.paint measureText canvas child result.Children.[index])
 
-        let firstStyled =
-            { first with
+        let sized (element: Element) basis grow shrinkFactor =
+            { element with
                 Style =
-                    { first.Style with
-                        Basis = Some(Px 0f)
+                    { element.Style with
+                        Basis = Some(Px basis)
                         MinWidth =
                             if direction = Horizontal then
                                 Some 0f
                             else
-                                first.Style.MinWidth
+                                element.Style.MinWidth
                         MinHeight =
                             if direction = Vertical then
                                 Some 0f
                             else
-                                first.Style.MinHeight
-                        Grow = ratio
-                        Shrink = 0f } }
+                                element.Style.MinHeight
+                        Grow = grow
+                        Shrink = shrinkFactor } }
 
-        let secondStyled =
-            { second with
-                Style =
-                    { second.Style with
-                        Basis = Some(Px 0f)
-                        MinWidth =
-                            if direction = Horizontal then
-                                Some 0f
-                            else
-                                second.Style.MinWidth
-                        MinHeight =
-                            if direction = Vertical then
-                                Some 0f
-                            else
-                                second.Style.MinHeight
-                        Grow = secondRatio
-                        Shrink = 0f } }
+        let firstStyled, secondStyled =
+            match sizing with
+            | Ratio ratio ->
+                let ratio = max 0.1f (min 0.9f ratio)
+                sized first 0f ratio 0f, sized second 0f (1f - ratio) 0f
+            | Docked(DockFirst, size) -> sized first size 0f 1f, sized second 0f 1f 0f
+            | Docked(DockSecond, size) -> sized first 0f 1f 0f, sized second size 0f 1f
 
         { configured with
             Children = [ firstStyled; divider; secondStyled ]
             RenderCallback = Some renderCallback }
+
+    let create theme direction (initialRatio: float32) props first second =
+        build theme direction (Ratio initialRatio) props first second
+
+    let docked theme direction side (size: float32) props first second =
+        build theme direction (Docked(side, max minDockedSize size)) props first second

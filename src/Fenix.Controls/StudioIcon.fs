@@ -258,3 +258,19 @@ module StudioIcon =
                                 Tint = color }
                         )
                     | None -> paintFallback icon color canvas layout.Rect) }
+
+    let button (theme: ExtendedTheme) icon (label: string) color available action =
+        { Fenix.Dsl.Leaves.button
+              ""
+              [ width 28f
+                height 28f
+                shrink 0f
+                padding 0f
+                ghost
+                enabled available
+                tooltip label
+                accessibleName label
+                onClick action ] with
+            Text = None
+            Children =
+                [ create icon (if available then color else theme.Text.Muted.Color) [ width 16f; height 16f; shrink 0f ] ] }

@@ -13,37 +13,40 @@ module NumberInput =
         | true, value when Single.IsFinite value && value >= minimum && value <= maximum -> Some value
         | _ -> None
 
-    let create (theme: ExtendedTheme) (value: float32) minimum maximum props onChanged =
+    let createWith (theme: ExtendedTheme) (value: string) (placeholder: string) minimum maximum props onChanged =
         let inputKey =
             (List.fold (fun element prop -> prop element) Element.Default props).Key
             |> Option.defaultValue "number.input"
 
-        let step delta =
-            max minimum (min maximum (value + delta))
+        let current =
+            tryValue minimum maximum value
+            |> Option.orElse (tryValue minimum maximum placeholder)
+            |> Option.defaultValue minimum
 
         let control label delta =
-            let next = step delta
+            let next = max minimum (min maximum (current + delta))
 
             button
                 label
-                [ width 24f
+                [ width 22f
                   height 26f
                   shrink 0f
+                  ghost
+                  accessibleName label
                   textStyle (toTextStyle theme.Text.Secondary)
                   onClick (fun () ->
-                      if next <> value then
+                      if next <> current || value = "" then
                           onChanged next) ]
 
         hstack
-            ([ gap 2f; height 28f ] @ props)
-            [ TextInput.create
-                  theme
-                  (value.ToString(CultureInfo.InvariantCulture))
-                  "Numero"
-                  [ key (inputKey + ".text"); grow 1f; height 26f ]
-                  (fun text -> tryValue minimum maximum text |> Option.iter onChanged)
+            ([ gap 2f; height 28f; align Align.Center ] @ props)
+            [ TextInput.create theme value placeholder [ key (inputKey + ".text"); grow 1f; height 26f ] (fun text ->
+                  tryValue minimum maximum text |> Option.iter onChanged)
               control "-" -1f
               control "+" 1f ]
+
+    let create (theme: ExtendedTheme) (value: float32) minimum maximum props onChanged =
+        createWith theme (value.ToString(CultureInfo.InvariantCulture)) "0" minimum maximum props onChanged
 
 module ColorInput =
     let tryColor (text: string) =
@@ -60,24 +63,70 @@ module ColorInput =
 
             Some(Color.rgb (channel 1) (channel 3) (channel 5))
 
-    let create (theme: ExtendedTheme) value props onChanged =
+    let createWith (theme: ExtendedTheme) (swatch: Color) (value: string) (placeholder: string) accept props onChanged =
         let inputKey =
             (List.fold (fun element prop -> prop element) Element.Default props).Key
             |> Option.defaultValue "color.input"
 
-        let color = tryColor value |> Option.defaultValue theme.Surface
-
         hstack
-            ([ gap 4f; height 28f ] @ props)
+            ([ gap 6f; height 28f; align Align.Center ] @ props)
             [ vstack
-                  [ width 20f
-                    height 20f
+                  [ width 18f
+                    height 18f
                     shrink 0f
-                    background { Color = color }
+                    cornerRadius 4f
+                    background { Color = swatch }
                     border
                         { Width = 1f
                           Color = theme.Border.Default } ]
                   []
-              TextInput.create theme value "#RRGGBB" [ key (inputKey + ".text"); grow 1f; height 26f ] (fun text ->
-                  if tryColor text |> Option.isSome then
-                      onChanged (text.ToUpperInvariant())) ]
+              TextInput.create theme value placeholder [ key (inputKey + ".text"); grow 1f; height 26f ] (fun text ->
+                  if accept text then
+                      onChanged text) ]
+
+    let create (theme: ExtendedTheme) value props onChanged =
+        createWith
+            theme
+            (tryColor value |> Option.defaultValue theme.Surface)
+            value
+            "#RRGGBB"
+            (fun text -> tryColor text |> Option.isSome)
+            props
+            (fun (text: string) -> onChanged (text.ToUpperInvariant()))
+
+module Segmented =
+    let create (theme: ExtendedTheme) (options: (string * bool * (unit -> unit)) list) (props: Prop list) =
+        let segment (label: string, active, handler) =
+            button
+                label
+                ([ height 22f
+                   grow 1f
+                   shrink 1f
+                   minWidth 0f
+                   paddingHorizontal 6f
+                   ghost
+                   accessibleName label
+                   textStyle
+                       { toTextStyle theme.Text.Secondary with
+                           Size = 12f
+                           Bold = active
+                           Color =
+                               if active then
+                                   theme.Text.Primary.Color
+                               else
+                                   theme.Text.Muted.Color }
+                   onClick handler ]
+                 @ (if active then
+                        [ background { Color = theme.Background } ]
+                    else
+                        []))
+
+        hstack
+            ([ shrink 0f
+               align Align.Center
+               padding 2f
+               gap 2f
+               cornerRadius theme.Metrics.ControlRadius
+               background { Color = theme.SurfaceRaised } ]
+             @ props)
+            (options |> List.map segment)

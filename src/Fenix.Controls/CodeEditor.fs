@@ -377,7 +377,7 @@ module CodeEditor =
           mutable LastClickPoint: Point }
 
     let private clickTrackers =
-        System.Collections.Generic.Dictionary<string, ClickTracker>()
+        System.Collections.Concurrent.ConcurrentDictionary<string, ClickTracker>()
 
     let private toEditState (state: CodeEditorState) =
         { Buffer = state.Buffer
@@ -972,15 +972,12 @@ module CodeEditor =
             let position = positionAt point
 
             let tracker =
-                match clickTrackers.TryGetValue clickKey with
-                | true, tracker -> tracker
-                | _ ->
-                    let tracker =
+                clickTrackers.GetOrAdd(
+                    clickKey,
+                    fun _ ->
                         { LastClickTicks = 0L
                           LastClickPoint = { X = 0f; Y = 0f } }
-
-                    clickTrackers.[clickKey] <- tracker
-                    tracker
+                )
 
             let now = DateTime.UtcNow.Ticks
 

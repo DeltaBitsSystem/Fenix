@@ -126,8 +126,59 @@ let tests =
               Expect.floatClose
                   Accuracy.medium
                   (float layout.Children.[0].Rect.Width)
-                  249.0
+                  (float ((1000f - Splitter.dividerHitSize) / 4f))
                   "A quarter of the available pane width"
+          }
+          test "a docked pane keeps its pixel size and the other pane takes the rest" {
+              let measure _ _ : TextMetrics =
+                  { Width = 0f
+                    Height = 0f
+                    Baseline = 0f }
+
+              let widths splitter =
+                  let layout =
+                      LayoutCompute.compute { Width = 1000f; Height = 500f } (ToLayout.toLayoutNode measure splitter)
+
+                  layout.Children.[0].Rect.Width, layout.Children.[2].Rect.Width
+
+              let firstWidth, secondWidth =
+                  widths (Splitter.docked theme Horizontal DockFirst 260f [] Element.Default Element.Default)
+
+              Expect.floatClose Accuracy.medium (float firstWidth) 260.0 "Docked first pane"
+              Expect.floatClose Accuracy.medium (float secondWidth) (float (740f - Splitter.dividerHitSize)) "Rest"
+
+              let firstWidth, secondWidth =
+                  widths (Splitter.docked theme Horizontal DockSecond 300f [] Element.Default Element.Default)
+
+              Expect.floatClose Accuracy.medium (float secondWidth) 300.0 "Docked second pane"
+              Expect.floatClose Accuracy.medium (float firstWidth) (float (700f - Splitter.dividerHitSize)) "Rest"
+          }
+          test "dragging a docked divider reports pixel sizes" {
+              let drag side (fromX: float32) (toX: float32) =
+                  let mutable reported = []
+
+                  let splitter =
+                      Splitter.docked
+                          theme
+                          Horizontal
+                          side
+                          300f
+                          [ key "docked-drag"
+                            onValueChanged (fun value -> reported <- value :: reported) ]
+                          Element.Default
+                          Element.Default
+
+                  renderHorizontal splitter
+                  let divider = splitter.Children.[1]
+                  divider.OnPointerDown.Value { X = fromX; Y = 50f }
+                  divider.OnPointerMove.Value { X = toX; Y = 50f }
+                  List.head reported
+
+              Expect.equal (drag DockFirst 300f 350f) 350f "Dragging right grows a left pane"
+              Expect.equal (drag DockSecond 700f 650f) 350f "Dragging left grows a right pane"
+              Expect.equal (drag DockFirst 300f 0f) Splitter.minDockedSize "Never below the minimum"
+              Expect.equal (drag DockSecond 700f 2000f) Splitter.minDockedSize "Never below the minimum"
+              Expect.equal (drag DockFirst 300f 5000f) 1000f "Never beyond the container"
           }
           test "Splitter.create returns Element with Kind = Box" {
               let first = Element.Default

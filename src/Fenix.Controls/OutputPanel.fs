@@ -17,6 +17,11 @@ type OutputMessage =
       Kind: OutputKind
       Text: string }
 
+type OutputPanelLabels = { Title: string; Clear: string }
+
+module OutputPanelLabels =
+    let defaultLabels = { Title = "Output"; Clear = "Clear" }
+
 module OutputPanel =
     type private PanelState =
         { Offset: float32
@@ -72,8 +77,9 @@ module OutputPanel =
         | Build -> ">"
         | Debug -> "?"
 
-    let create
+    let createWithLabels
         (theme: ExtendedTheme)
+        (labels: OutputPanelLabels)
         (messages: OutputMessage list)
         (props: Prop list)
         (onClear: unit -> unit)
@@ -108,7 +114,7 @@ module OutputPanel =
                     Size = 13f }
 
             let monoTs =
-                { FontFamily = "Consolas, Courier New, monospace"
+                { FontFamily = theme.Typography.MonoFamily
                   Size = 12f
                   Color = theme.Text.Secondary.Color
                   Bold = false
@@ -116,7 +122,7 @@ module OutputPanel =
                 : TextStyle
 
             let clearTs = { monoTs with Size = 11f }
-            let clearText = "Clear"
+            let clearText = labels.Clear
             let clearMetrics = mt clearText clearTs
 
             lastRect <- Some rect
@@ -131,10 +137,10 @@ module OutputPanel =
                 None
             )
 
-            let headerMetrics = mt "Output" headerTs
+            let headerMetrics = mt labels.Title headerTs
 
             canvas.DrawText(
-                "Output",
+                labels.Title,
                 { X = rect.X + 8f
                   Y = TextLayout.lineBaseline rect.Y headerHeight headerMetrics },
                 headerTs
@@ -289,3 +295,6 @@ module OutputPanel =
             { Semantics.Default with
                 Role = Some Role.Log
                 Items = messages |> List.map (fun message -> Semantics.item message.Text) }
+
+    let create (theme: ExtendedTheme) (messages: OutputMessage list) (props: Prop list) (onClear: unit -> unit) =
+        createWithLabels theme OutputPanelLabels.defaultLabels messages props onClear

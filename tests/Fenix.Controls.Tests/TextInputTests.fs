@@ -113,7 +113,7 @@ let private caretLines (canvas: RecordingCanvas) =
 let private selectionRects (canvas: RecordingCanvas) =
     canvas.Calls
     |> List.choose (function
-        | DrawnRect(area, Some fill, None) when fill.Color = theme.Accent.Subtle -> Some area
+        | DrawnRect(area, Some fill, None) when fill.Color = theme.Input.Selection -> Some area
         | _ -> None)
 
 let private drawnTexts (canvas: RecordingCanvas) =
