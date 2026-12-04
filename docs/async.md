@@ -1,4 +1,38 @@
-# Async commands
+# Async commands and subscriptions
+
+## Thread-safe dispatch
+
+The `dispatch` the runtime hands to `view`, commands and subscriptions can be
+called from any thread. Off the UI thread it posts to the window's
+`IDispatcher`, so background work never touches the model directly.
+
+| Helper | Use |
+|---|---|
+| `Cmd.perform work ofOk ofError` | Run `Async<'a>` once; dispatch `ofOk value` or `ofError exn` |
+| `Cmd.performTask work ofOk ofError` | Same for `unit -> Task<'a>` |
+
+## Subscriptions
+
+A program can declare long-running sources (timers, sockets, device callbacks)
+as a function of the model. The runtime diffs the list by id after every model
+change: new ids start, missing ids are disposed, ids that stay keep running.
+
+```fsharp
+let subscribe model =
+    Sub.batch
+        [ if model.Streaming then
+              Sub.every "meter" (TimeSpan.FromMilliseconds 50.0) (fun () -> MeterTick)
+          Sub.ofAsync "discovery" (fun dispatch token -> discoveryLoop dispatch token) ]
+
+Program.mkProgram init update view |> Program.withSubscription subscribe
+```
+
+`Sub.create id (fun dispatch -> disposable)` wraps any callback API;
+`Sub.map "child" ChildMsg childSubs` nests a child program's subscriptions.
+A subscription that dispatches while starting is safe: the runtime queues the
+re-entrant diff. All subscriptions stop when the window's loop ends.
+
+## Dispatcher-based helpers
 
 `Cmd<'msg>` stays a plain list of functions, so the runtime and existing
 programs are unchanged. Async helpers start work off the UI thread and deliver
