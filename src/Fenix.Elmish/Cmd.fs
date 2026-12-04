@@ -77,6 +77,24 @@ module Cmd =
                   }
               ) ]
 
+    /// Runs `work` in the background and dispatches its result. The Fenix
+    /// runtime marshals dispatch to the UI thread, so no dispatcher is needed.
+    let perform (work: Async<'a>) (ofOk: 'a -> 'msg) (ofError: exn -> 'msg) : Cmd<'msg> =
+        [ fun dispatch ->
+              Async.Start(
+                  async {
+                      let! result = Async.Catch work
+
+                      match result with
+                      | Choice1Of2 value -> dispatch (ofOk value)
+                      | Choice2Of2(:? OperationCanceledException) -> ()
+                      | Choice2Of2 error -> dispatch (ofError error)
+                  }
+              ) ]
+
+    let performTask (work: unit -> Task<'a>) (ofOk: 'a -> 'msg) (ofError: exn -> 'msg) : Cmd<'msg> =
+        perform (async { return! work () |> Async.AwaitTask }) ofOk ofError
+
     let ofTask (dispatcher: IDispatcher) (work: unit -> Task<'msg>) : Cmd<'msg> =
         ofAsync
             dispatcher

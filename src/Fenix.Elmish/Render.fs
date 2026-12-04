@@ -47,7 +47,16 @@ module Render =
         let overlayState = DebugOverlayState.create ()
         let mutable overlayConfig = DebugOverlayConfig.defaults
 
-        let rec dispatch (msg: 'msg) =
+        let dispatchRef = ref (fun (_: 'msg) -> ())
+        let subscriptions = new SubscriptionManager<'msg>(fun msg -> dispatchRef.Value msg)
+
+        let syncSubscriptions () =
+            try
+                subscriptions.Update(program.Subscribe stateModel)
+            with error ->
+                Logger.warn LogArea.Elmish (obj ()) (sprintf "Subscribe failed: %O" error)
+
+        let rec dispatchOnUi (msg: 'msg) =
             let oldModel = stateModel
             let newModel, newCmd = program.Update msg stateModel
             stateModel <- newModel
@@ -55,10 +64,19 @@ module Render =
             if not (Unchecked.equals oldModel newModel) then
                 modelVersion <- modelVersion + 1L
                 viewDirty <- true
+                syncSubscriptions ()
                 window.RequestFrame()
 
             for cmdF in newCmd do
                 cmdF dispatch
+
+        and dispatch (msg: 'msg) =
+            if window.Dispatcher.CheckAccess() then
+                dispatchOnUi msg
+            else
+                window.Dispatcher.Post(fun () -> dispatchOnUi msg)
+
+        dispatchRef.Value <- dispatch
 
         let rec findElementByKey (element: Element) (key: string) : Element option =
             if element.Key = Some key then
@@ -74,6 +92,7 @@ module Render =
             viewDirty <- false
 
             Logger.info LogArea.Elmish (obj ()) (sprintf "Model initialized, %d commands" initCmd.Length)
+            syncSubscriptions ()
 
             for cmdF in initCmd do
                 cmdF dispatch
@@ -696,7 +715,11 @@ module Render =
                         presenter.EndFrame())
 
         window.RequestFrame()
-        window.Scheduler.Run()
+
+        try
+            window.Scheduler.Run()
+        finally
+            subscriptions.Dispose()
 
     let runWithTheme
         (window: IWindow)
