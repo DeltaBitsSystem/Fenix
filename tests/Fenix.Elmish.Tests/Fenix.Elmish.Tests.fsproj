@@ -11,6 +11,7 @@
     <Compile Include="InteractionTests.fs" />
     <Compile Include="ThemeTests.fs" />
     <Compile Include="SubTests.fs" />
+    <Compile Include="ProfilerTests.fs" />
     <Compile Include="Tests.fs" />
   </ItemGroup>
   <ItemGroup>

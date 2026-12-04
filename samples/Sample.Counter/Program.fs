@@ -110,7 +110,7 @@ let private capture (path: string) =
         Paint.paint measure canvas element layout)
 
 let private run () =
-    Logger.setSink (StdErrSink(LogLevel.Debug, []) :> ILogSink)
+    Logger.setSink (StdErrSink(LogLevel.Information, []) :> ILogSink)
     Logger.info LogArea.Platform (obj ()) "Counter sample starting"
     let program = Program.mkProgram init update view
     use application = new SdlApplicationHost()

@@ -1,5 +1,6 @@
 namespace Fenix.Elmish
 
+open System
 open System.Diagnostics
 open System.Threading
 open Fenix.Core
@@ -8,6 +9,7 @@ open Fenix.Render
 open Fenix.Presentation
 open Fenix.Layout
 open Fenix.Dsl
+open Fenix.Elmish.Diagnostics
 
 module Render =
     let injectTheme = ElementTree.injectTheme
@@ -47,6 +49,7 @@ module Render =
         let overlayState = DebugOverlayState.create ()
         let mutable overlayConfig = DebugOverlayConfig.defaults
 
+        let profiler, profilePath = FrameProfiler.FromEnvironment()
         let dispatchRef = ref (fun (_: 'msg) -> ())
         let subscriptions = new SubscriptionManager<'msg>(fun msg -> dispatchRef.Value msg)
 
@@ -58,7 +61,13 @@ module Render =
 
         let rec dispatchOnUi (msg: 'msg) =
             let oldModel = stateModel
-            let newModel, newCmd = program.Update msg stateModel
+
+            let newModel, newCmd =
+                if profiler.Enabled then
+                    profiler.Measure(profiler.MessageName(box msg), "update", (fun () -> program.Update msg stateModel))
+                else
+                    program.Update msg stateModel
+
             stateModel <- newModel
 
             if not (Unchecked.equals oldModel newModel) then
@@ -573,6 +582,8 @@ module Render =
                       Elapsed = elapsed
                       Metrics = metrics }
 
+                let frameStart = System.Diagnostics.Stopwatch.GetTimestamp()
+
                 match presenter.BeginFrame frameInfo with
                 | None -> ()
                 | Some canvas ->
@@ -594,7 +605,13 @@ module Render =
                                     match inputView with
                                     | Some(version, tree) when version = modelVersion -> tree
                                     | _ ->
-                                        program.View stateModel dispatch |> KeyboardNavigation.withKeysIn controlState
+                                        profiler.Measure(
+                                            "view",
+                                            "frame",
+                                            fun () ->
+                                                program.View stateModel dispatch
+                                                |> KeyboardNavigation.withKeysIn controlState
+                                        )
 
                                 inputView <- None
                                 viewDirty <- false
@@ -628,7 +645,16 @@ module Render =
                             if elementChanged || themeChanged then
                                 Measure.resetStats ()
                                 let mt txt ts = canvas.MeasureText(txt, ts)
-                                cachedLayoutNode <- Some(ToLayout.toLayoutNode mt themedView)
+
+                                cachedLayoutNode <-
+                                    Some(
+                                        profiler.Measure(
+                                            "toLayout",
+                                            "frame",
+                                            fun () -> ToLayout.toLayoutNode mt themedView
+                                        )
+                                    )
+
                                 cachedElement <- Some stateView
                                 cachedTheme <- Some activeTheme
 
@@ -645,7 +671,14 @@ module Render =
                                             themeChanged)
 
                                     let sw = Stopwatch.StartNew()
-                                    let r = LayoutCompute.compute size cachedLayoutNode.Value
+
+                                    let r =
+                                        profiler.Measure(
+                                            "layout",
+                                            "frame",
+                                            fun () -> LayoutCompute.compute size cachedLayoutNode.Value
+                                        )
+
                                     sw.Stop()
                                     cachedResult <- Some r
                                     cachedMetrics <- Some metrics
@@ -697,7 +730,7 @@ module Render =
                                 |> markInteraction hoveredPaths pressedPaths []
                                 |> markFocus focusState.FocusedKey
 
-                            Paint.paint mt canvas painted result
+                            profiler.Measure("paint", "frame", (fun () -> Paint.paint mt canvas painted result))
 
                             if Tooltip.visible tooltipClock.Elapsed tooltip then
                                 Tooltip.paint (theme stateModel) canvas size tooltip
@@ -712,14 +745,55 @@ module Render =
 
                             reraise ()
                     finally
-                        presenter.EndFrame())
+                        profiler.Measure("present", "frame", presenter.EndFrame)
+
+                        profiler.Record(
+                            "frame",
+                            "frame",
+                            frameStart,
+                            System.Diagnostics.Stopwatch.GetTimestamp() - frameStart
+                        ))
 
         window.RequestFrame()
+
+        let mutable profileFlushed = false
+
+        let flushProfile () =
+            match profilePath with
+            | Some path when profiler.Enabled && not profileFlushed ->
+                profileFlushed <- true
+
+                try
+                    profiler.WriteTrace path
+                    eprintfn "%s" (profiler.SummaryText())
+                    eprintfn "Trace: %s (open in https://ui.perfetto.dev)" path
+                with error ->
+                    Logger.warn LogArea.Render (obj ()) (sprintf "Writing profile failed: %O" error)
+            | _ -> ()
+
+        let onProcessExit = EventHandler(fun _ _ -> flushProfile ())
+        AppDomain.CurrentDomain.ProcessExit.AddHandler onProcessExit
+
+        use quitTimer =
+            match Double.TryParse(Environment.GetEnvironmentVariable "FENIX_QUIT_AFTER") with
+            | true, seconds when seconds > 0.0 ->
+                new Timer(
+                    (fun _ -> window.Dispatcher.Post(fun () -> window.Close())),
+                    null,
+                    TimeSpan.FromSeconds seconds,
+                    Timeout.InfiniteTimeSpan
+                )
+                :> IDisposable
+            | _ ->
+                { new IDisposable with
+                    member _.Dispose() = () }
 
         try
             window.Scheduler.Run()
         finally
             subscriptions.Dispose()
+            flushProfile ()
+            AppDomain.CurrentDomain.ProcessExit.RemoveHandler onProcessExit
 
     let runWithTheme
         (window: IWindow)

@@ -48,6 +48,7 @@ let tests =
               let sub: Sub<int> =
                   Sub.create "tick" (fun dispatch ->
                       dispatch 7
+
                       { new IDisposable with
                           member _.Dispose() = () })
 
@@ -61,8 +62,7 @@ let tests =
           test "every dispatches from a timer until disposed" {
               use ticked = new CountdownEvent(3)
 
-              let sub =
-                  Sub.every "timer" (TimeSpan.FromMilliseconds 5.0) (fun () -> ())
+              let sub = Sub.every "timer" (TimeSpan.FromMilliseconds 5.0) (fun () -> ())
 
               use manager =
                   new SubscriptionManager<unit>(fun () ->
