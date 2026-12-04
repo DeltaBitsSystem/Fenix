@@ -28,6 +28,22 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - Documented the platform support matrix (`50b6157`) and deferred native Wayland
   layer-shell support (`1a95510`).
 
+### Terminal helper
+
+- Fixed a deadlock when pasting large input into a program that echoes it: the
+  Unix helper now uses a non-blocking master with a bounded input queue.
+- Restored default `SIGPIPE`/`SIGCHLD` dispositions and the signal mask in the
+  shell; `yes | head` no longer reports broken pipes.
+- Reported shell exit through `SIGCHLD` even when background processes keep
+  the pseudo terminal open.
+- Coalesced terminal output into fewer, larger `Data` frames written with one
+  system call each (27x fewer frames for bulk output).
+- Windows: replaced the 10 ms stdin polling loop with blocking threads,
+  removed the 2 s delay on every shell exit, fixed the pseudoconsole attribute
+  value and a dangling stack pointer in `Ready`/`Exit`, created the child
+  suspended before assigning the job, resolved bare program names on `PATH`
+  and guarded console handles against use after close.
+
 ### Renderer
 
 - Added the WebGPU UI stack and the first engine slice (`70d4d10`).
@@ -40,6 +56,11 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - Fixed layout invalidation and cache semantics (`dd80b4e`).
 - Cleaned measure hot paths (`b4d8f27`).
 - Added text wrapping and multi-line paint (`2fdb73d`) and a wrapped text alignment regression test (`b79d628`).
+- Fixed cross-axis measurement: auto-sized children now measure within the
+  available width, so wrapped text and wrap rows no longer overflow.
+- Capped grow children by the space left after fixed siblings, so a fixed-basis
+  pane measures its content at the basis width.
+- Text padding now adds to the measured size and offsets the painted text.
 
 ### Controls
 
@@ -53,6 +74,15 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - Added English default labels with `createWithLabels` for built-in controls (`aa6bff1`).
 - Refreshed the interactive samples and completed roadmap phase P2 (`72dca89`).
 - Fixed IDE search after the shared editing core change (`4aa983c`).
+- Fixed an infinite loop in `Paint.paint` when an element had more children than layout results.
+- Fixed the saved theme being overwritten when a project opened.
+- Added theme recipes (Ember, Paper, Graphite) with contrast-checked accents and density metrics.
+- Added the `ghost` button variant and the `tooltip` prop; tooltips appear after
+  450 ms of hover and close on key, click or wheel.
+- Added docked Splitter panes sized in pixels (`Splitter.docked`).
+- Added `OutputPanel.createWithLabels`; the panel uses the theme mono family.
+- The toolbox palette uses English default labels and accepts a translation function.
+- Fixed `CodeEditor` click tracking under concurrent use.
 
 ### Designer
 
@@ -65,6 +95,23 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - Split the IDE into model update and view (`0d1b6b8`).
 - Added a real project system (`e554ac9`) and build and run from the IDE (`b7f03bb`).
 - Checkpointed Studio and task runtime work (`2323df7`).
+- Reworked the Studio shell after `docs/design-language.md`: menus Archivo,
+  Editar, Ver, Navegar, Código, Proyecto, Compilar, Agente and Ayuda; one
+  accent button (Run); icon rail with tooltips; side, right and bottom panels
+  docked in pixels and remembered per project.
+- The agent chat stays visible when switching side panels; in Diseño the right
+  panel switches between Agente and Inspector.
+- Moved the DeepSeek API key to Ajustes.
+- The bottom panel has Problemas, Output, Terminal and Buscar tabs; the status
+  bar shows the problem count and opens Problemas.
+- Added `StudioUi` primitives (header, section, field, input, segmented, tab, icon
+  button) so panels share one look.
+- Fixed Spanish accents in Studio, designer and agent tool messages.
+- Added English as a Studio language next to Spanish, selected in Ajustes and
+  saved with the layout; `Loc.fs` holds the tables and a test checks coverage.
+- Polished the Studio chrome: 4 px grid, `StudioType` scale with an 11 pt
+  minimum, one icon size, the accent limited to Run, focus and the ember
+  working dot, keycaps for shortcuts and a simpler API key section.
 
 ### AI
 
@@ -101,3 +148,5 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 
 - Fixed layout invalidation and cache semantics (`dd80b4e`).
 - Fixed IDE search after the shared editing core change (`4aa983c`).
+- Fixed an infinite loop in `Paint.paint` when an element had more children than layout results.
+- Fixed the saved theme being overwritten when a project opened.
