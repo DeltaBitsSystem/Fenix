@@ -49,7 +49,7 @@ let card (title: string) (children: Element list) =
           padding 20f
           widthFill
           themed (fun t ->
-              [ background { Color = t.SurfaceRaised }
+              [ background { Color = t.Surface }
                 border { Width = 1f; Color = t.Border.Default }
                 cornerRadius 12f ]) ]
         (text title [ typography _.Heading ] :: children)
@@ -76,6 +76,18 @@ let view model dispatch =
                 text "Fenix Gallery" [ typography _.Title ]
                 text "controls, icons and text styles" [ textColor _.Muted ] ]
           card "Icons" [ iconGrid ]
+          card
+              "Buttons"
+              [ hstack
+                    [ gap 12f; align Align.Center ]
+                    [ IconButton.create (Some Icons.play) "Start" []
+                      IconButton.create
+                          (Some Icons.record)
+                          "Record"
+                          [ themed (fun t -> [ background { Color = t.Danger }; foreground Color.White ]) ]
+                      IconButton.create (Some Icons.copy) "Copy" [ ghost ]
+                      IconButton.create (Some Icons.refresh) "" [ ghost ]
+                      IconButton.create None "Text only" [] ] ]
           hstack
               [ gap 16f; widthFill ]
               [ card

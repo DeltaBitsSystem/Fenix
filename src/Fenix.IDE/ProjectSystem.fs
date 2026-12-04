@@ -303,7 +303,8 @@ module ProjectSystem =
             with _ ->
                 false
 
-        let needsRefresh (projectFile: string) = needsRefreshFrom (tryFeed ()) projectFile
+        let needsRefresh (projectFile: string) =
+            needsRefreshFrom (tryFeed ()) projectFile
 
         let fsproj (project: FenixProject) =
             let element name (value: string) = XElement(XName.Get name, value)

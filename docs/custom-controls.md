@@ -65,6 +65,10 @@ Make your own from SVG path data (all commands, arcs included):
 let bolt = Icon.ofSvg "bolt" [ "M13 2L4 14h7l-1 8 9-12h-7Z" ]
 ```
 
+`IconButton.create (Some Icons.copy) "Copy" [ ghost ]` makes a button with an
+icon and a label (either can be omitted). Text props on the button
+(`foreground`, `fontSize`) apply to both.
+
 Invalid data fails when the icon is defined, not when it is painted.
 `SvgPath.parse` gives you the `Path` directly for custom drawings.
 

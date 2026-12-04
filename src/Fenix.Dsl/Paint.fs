@@ -200,6 +200,8 @@ module Paint =
                 elif hovered then ThemeControlState.Hover
                 else ThemeControlState.Normal
 
+            let ghostRadius = flag ElementKeys.Ghost element
+
             let buttonStyle =
                 if flag ElementKeys.Ghost element then
                     theme.GhostButton.For visualState
@@ -259,19 +261,31 @@ module Paint =
                 else
                     element.Border
 
+            let cornerRadius =
+                match element.CornerRadius with
+                | Some radius -> Some radius
+                | None when isButton ->
+                    Some(
+                        if ghostRadius then
+                            theme.GhostButton.Radius
+                        else
+                            theme.Button.Radius
+                    )
+                | None -> None
+
             element.Shadow
             |> Option.iter (fun shadow ->
-                match element.CornerRadius with
+                match cornerRadius with
                 | Some r -> canvas.DrawRoundedRectShadow(result.Rect, r, shadow, None, None)
                 | None -> canvas.DrawRectShadow(result.Rect, shadow, None, None))
 
             match gradient, background with
             | Some value, _ ->
-                match element.CornerRadius with
+                match cornerRadius with
                 | Some r -> canvas.DrawRoundedRectGradient(result.Rect, r, value, border)
                 | None -> canvas.DrawRectGradient(result.Rect, value, border)
             | _, Some bg ->
-                match element.CornerRadius with
+                match cornerRadius with
                 | Some r -> canvas.DrawRoundedRect(result.Rect, r, Some bg, border)
                 | None -> canvas.DrawRect(result.Rect, Some bg, border)
             | None, None -> ()
@@ -279,7 +293,7 @@ module Paint =
             border
             |> Option.iter (fun br ->
                 if background.IsNone && gradient.IsNone then
-                    match element.CornerRadius with
+                    match cornerRadius with
                     | Some r -> canvas.DrawRoundedRect(result.Rect, r, None, Some br)
                     | None -> canvas.DrawRect(result.Rect, None, Some br))
 

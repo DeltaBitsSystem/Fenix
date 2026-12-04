@@ -123,6 +123,51 @@ let tests =
                     Expect.throws (fun () -> Icon.ofSvg "broken" [ "Q" ] |> ignore) "throws"
                 } ]
           testList
+              "IconButton"
+              [ test "icon and label inherit the button's text props" {
+                    let red = Color.rgb 255uy 0uy 0uy
+
+                    let button =
+                        IconButton.create (Some Icons.copy) "Copy" [ Props.foreground red; Props.fontSize 20f ]
+                        |> Fenix.Elmish.ElementTree.injectTheme theme
+
+                    match button.Children with
+                    | [ icon; label ] ->
+                        Expect.equal icon.TextStyle.Value.Color red "icon color"
+                        Expect.equal label.TextStyle.Value.Color red "label color"
+                        Expect.equal label.TextStyle.Value.Size 20f "label size"
+                    | other -> failtestf "unexpected %A" other
+                }
+                test "children default to the theme button foreground" {
+                    let button =
+                        IconButton.create (Some Icons.copy) "Copy" []
+                        |> Fenix.Elmish.ElementTree.injectTheme theme
+
+                    for child in button.Children do
+                        Expect.equal child.TextStyle.Value.Color theme.Button.Normal.Foreground "button foreground"
+
+                    let ghostButton =
+                        IconButton.create None "Copy" [ Props.ghost ]
+                        |> Fenix.Elmish.ElementTree.injectTheme theme
+
+                    Expect.equal
+                        ghostButton.Children.Head.TextStyle.Value.Color
+                        theme.GhostButton.Normal.Foreground
+                        "ghost foreground"
+                }
+                test "clicks, semantics and layout" {
+                    let mutable clicked = false
+
+                    let button =
+                        IconButton.create (Some Icons.plus) "" [ Props.onClick (fun () -> clicked <- true) ]
+
+                    button.OnClick.Value()
+                    Expect.isTrue clicked "clicked"
+                    Expect.equal button.Semantics.Name (Some "plus") "icon name as accessible name"
+                    let result = layoutOf button
+                    Expect.isGreaterThan result.Rect.Width 16f "sized by content and padding"
+                } ]
+          testList
               "LevelMeter"
               [ test "lights segments in proportion to the level" {
                     let canvas = paint (LevelMeter.create 0.5f [ Props.width 240f ])

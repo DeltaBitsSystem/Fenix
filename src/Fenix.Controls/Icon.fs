@@ -237,3 +237,75 @@ module Icons =
           search
           clock
           activity ]
+
+/// Buttons with an icon and/or a label. Children take the button's text
+/// props (`foreground`, `fontSize`, `bold`, ...) and otherwise the theme's
+/// button foreground, so icon and label always match.
+module IconButton =
+    let private inheritText (parent: Element) (child: Element) =
+        let child =
+            match parent.TextStyle with
+            | Some style when child.TextStyle.IsNone -> { child with TextStyle = Some style }
+            | _ -> child
+
+        let child =
+            match parent.Extra.TryFind ElementKeys.TextAdjust with
+            | Some adjust ->
+                { child with
+                    Extra = child.Extra.Add(ElementKeys.TextAdjust, adjust) }
+            | None -> child
+
+        let ghost = parent.Extra.ContainsKey ElementKeys.Ghost
+
+        child
+        |> Props.themed (fun theme ->
+            [ fun element ->
+                  match element.TextStyle with
+                  | Some _ -> element
+                  | None ->
+                      let control = if ghost then theme.GhostButton else theme.Button
+
+                      { element with
+                          TextStyle =
+                              Some
+                                  { toTextStyle theme.Text.Primary with
+                                      Color = control.Normal.Foreground } } ])
+
+    /// `glyph` before `label`; either may be omitted (`None`, `""`).
+    let create (glyph: IconGlyph option) (label: string) (props: Prop list) : Element =
+        let element =
+            Leaves.button
+                label
+                ([ Props.key ("button." + label + (glyph |> Option.map _.IconName |> Option.defaultValue "")) ]
+                 @ props)
+
+        let iconSize =
+            match element.TextStyle with
+            | Some style -> style.Size + 2f
+            | None -> 16f
+
+        let children =
+            [ match glyph with
+              | Some glyph -> Icon.view glyph [ Props.width iconSize; Props.height iconSize ]
+              | None -> ()
+              if label <> "" then
+                  Leaves.text label [] ]
+            |> List.map (inheritText element)
+
+        { element with
+            Text = None
+            Children = children
+            Style =
+                { element.Style with
+                    Direction = Direction.Row
+                    Gap = (if element.Style.Gap = 0f then 8f else element.Style.Gap) } }
+        |> Semantics.withDefaults
+            { Semantics.Default with
+                Role = Some Role.Button
+                Name =
+                    Some(
+                        if label <> "" then
+                            label
+                        else
+                            glyph |> Option.map _.IconName |> Option.defaultValue ""
+                    ) }

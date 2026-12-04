@@ -131,6 +131,9 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   `textColor`, `foreground`, `fontSize`, `fontFamily`, `bold`, `italic`, `mono`
   and the general `themed`.
 - Added `Sample.Gallery`, a control catalog with dark and light scenes.
+- Added `IconButton.create` (icon and/or label; children follow the button's
+  text props and theme foreground).
+- Buttons use the theme button radius unless `cornerRadius` is set.
 
 ### Designer
 

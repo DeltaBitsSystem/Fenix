@@ -285,6 +285,34 @@ let tests =
               Expect.equal texts.Length 1 "Only maxLines lines paint"
               Expect.isTrue (texts.Head.EndsWith("...")) "The last visible line ends with an ellipsis"
           }
+          test "buttons use the theme radius unless cornerRadius is set" {
+              let radiusOf (elem: Element) =
+                  let calls = ref []
+                  let canvas = RecordingCanvas(calls) :> ICanvas
+
+                  Fenix.Dsl.Paint.paint
+                      (fun _ _ ->
+                          { Width = 20f
+                            Height = 16f
+                            Baseline = 13f })
+                      canvas
+                      elem
+                      (makeResult (0f, 0f, 80f, 32f))
+
+                  calls.Value
+                  |> List.tryPick (function
+                      | RecordedCall.DrawRoundedRect(_, radius, Some _, _) -> Some radius
+                      | _ -> None)
+
+              let button =
+                  { Element.Default with
+                      Kind = Button
+                      Text = Some "Go"
+                      Background = Some { Color = Color.White } }
+
+              Expect.equal (radiusOf button) (Some ExtendedTheme.Default.Button.Radius) "theme radius"
+              Expect.equal (radiusOf { button with CornerRadius = Some 3f }) (Some 3f) "explicit radius"
+          }
           test "button hover paints the interactive hover background" {
               let calls = ref []
               let canvas = RecordingCanvas(calls) :> ICanvas
@@ -309,7 +337,8 @@ let tests =
               let fills =
                   calls.Value
                   |> List.choose (function
-                      | RecordedCall.DrawRect(_, Some fill, _) -> Some fill.Color
+                      | RecordedCall.DrawRect(_, Some fill, _)
+                      | RecordedCall.DrawRoundedRect(_, _, Some fill, _) -> Some fill.Color
                       | _ -> None)
 
               Expect.sequenceEqual fills [ theme.Interactive.HoverBackground ] "Hover paints the theme hover background"
@@ -338,7 +367,8 @@ let tests =
               let fills =
                   calls.Value
                   |> List.choose (function
-                      | RecordedCall.DrawRect(_, Some fill, _) -> Some fill.Color
+                      | RecordedCall.DrawRect(_, Some fill, _)
+                      | RecordedCall.DrawRoundedRect(_, _, Some fill, _) -> Some fill.Color
                       | _ -> None)
 
               Expect.sequenceEqual
@@ -374,7 +404,8 @@ let tests =
               let strokes =
                   calls.Value
                   |> List.choose (function
-                      | RecordedCall.DrawRect(_, _, Some stroke) -> Some stroke.Color
+                      | RecordedCall.DrawRect(_, _, Some stroke)
+                      | RecordedCall.DrawRoundedRect(_, _, _, Some stroke) -> Some stroke.Color
                       | _ -> None)
 
               Expect.sequenceEqual strokes [ theme.Interactive.HoverBorder ] "Hover paints the theme hover border"
@@ -408,7 +439,8 @@ let tests =
               let fill, stroke =
                   calls.Value
                   |> List.pick (function
-                      | RecordedCall.DrawRect(_, Some fill, Some stroke) -> Some(fill.Color, stroke.Color)
+                      | RecordedCall.DrawRect(_, Some fill, Some stroke)
+                      | RecordedCall.DrawRoundedRect(_, _, Some fill, Some stroke) -> Some(fill.Color, stroke.Color)
                       | _ -> None)
 
               let text =
