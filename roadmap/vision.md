@@ -166,3 +166,14 @@ and the number of F# desktop applications built with Fenix outside the repo.
    exist for agents.
 6. **Docs describe reality.** Update documentation in the same change that
    changes behavior. A stale doc is a bug.
+7. **Simple first.** Simplicity is already hard; complexity must pay rent. Prefer
+   the smallest design a newcomer can read in one sitting over a clever one.
+8. **Spend rigor where it matters.** Safety, data integrity and hot paths get
+   tests, bounds and benchmarks. Everything else ships once it works and is
+   simple; iterate instead of polishing.
+9. **Framework and Studio move together.** When Studio needs something the
+   toolkit lacks, the toolkit gains it in the same change. Studio is the first
+   and harshest app built with Fenix.
+10. **The goal is productive, safe F# every day.** A feature earns its place if
+    it makes building real F# apps faster or safer for a person working with a
+    modern AI agent.

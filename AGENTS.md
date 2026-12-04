@@ -33,6 +33,14 @@ To filter tests, use Expecto's own CLI args: `dotnet run --project tests/Fenix.L
 
 ---
 
+## How we build
+
+Read the decision principles at the end of `roadmap/vision.md` before changing
+anything. In short: simple first, rigor where it matters (safety, data, hot
+paths), pragmatism elsewhere, and the toolkit and Studio evolve together.
+
+---
+
 ## Project Identity
 
 - **Fenix** is a native desktop application toolkit and IDE for F#.
