@@ -241,8 +241,7 @@ let main _ =
     use application = new SdlApplicationHost()
 
     let host =
-        (application :> IApplicationHost)
-            .CreateWindow("Fenix Todo App", { Width = 600f; Height = 600f })
+        (application :> IApplicationHost).CreateWindow("Fenix Todo App", { Width = 600f; Height = 600f })
 
     use presenter = new WebGpuSdlPresenter(host, None)
     Render.run host presenter surfaceColor ExtendedTheme.Default mapInputToMsg view program

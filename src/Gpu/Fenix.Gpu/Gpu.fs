@@ -481,13 +481,8 @@ type GpuDevice
         * int64 bytesPerPixel
 
     member this.CreateTexture
-        (
-            width: int,
-            height: int,
-            format: TextureFormat,
-            usage: TextureUsage,
-            label: string
-        ) : GpuTexture =
+        (width: int, height: int, format: TextureFormat, usage: TextureUsage, label: string)
+        : GpuTexture =
         this.CreateTextureWithSamples(width, height, format, usage, 1, label)
 
     /// Creates a texture with an explicit sample count. Use 1 for sampled textures
@@ -535,50 +530,23 @@ type GpuDevice
             reraise ()
 
     member this.CreateTextureWithSamples
-        (
-            width: int,
-            height: int,
-            format: TextureFormat,
-            usage: TextureUsage,
-            sampleCount: int,
-            label: string
-        ) : GpuTexture =
+        (width: int, height: int, format: TextureFormat, usage: TextureUsage, sampleCount: int, label: string)
+        : GpuTexture =
         this.CreateTextureInternal(width, height, format, usage, sampleCount, 1, label)
 
     member this.CreateTextureWithMips
-        (
-            width: int,
-            height: int,
-            format: TextureFormat,
-            usage: TextureUsage,
-            mipLevels: int,
-            label: string
-        ) : GpuTexture =
+        (width: int, height: int, format: TextureFormat, usage: TextureUsage, mipLevels: int, label: string)
+        : GpuTexture =
         this.CreateTextureInternal(width, height, format, usage, 1, mipLevels, label)
 
     member this.WriteTexture
-        (
-            texture: GpuTexture,
-            x: int,
-            y: int,
-            width: int,
-            height: int,
-            bytesPerRow: int,
-            data: byte[]
-        ) =
+        (texture: GpuTexture, x: int, y: int, width: int, height: int, bytesPerRow: int, data: byte[])
+        =
         this.WriteTexture(texture, 0, x, y, width, height, bytesPerRow, data)
 
     member _.WriteTexture
-        (
-            texture: GpuTexture,
-            mipLevel: int,
-            x: int,
-            y: int,
-            width: int,
-            height: int,
-            bytesPerRow: int,
-            data: byte[]
-        ) =
+        (texture: GpuTexture, mipLevel: int, x: int, y: int, width: int, height: int, bytesPerRow: int, data: byte[])
+        =
         if width > 0 && height > 0 && data.Length > 0 then
             // WebGPU requires the source row pitch to be a multiple of 256 bytes.
             let alignedBytesPerRow = ((bytesPerRow + 255) / 256) * 256
@@ -626,12 +594,8 @@ type GpuDevice
             )
 
     member this.CreateSampler
-        (
-            addressModeU: AddressMode,
-            addressModeV: AddressMode,
-            magFilter: FilterMode,
-            minFilter: FilterMode
-        ) : GpuSampler =
+        (addressModeU: AddressMode, addressModeV: AddressMode, magFilter: FilterMode, minFilter: FilterMode)
+        : GpuSampler =
         let release = this.Track "resource" 0L
         let mutable descriptor = SamplerDescriptor()
         descriptor.AddressModeU <- addressModeU

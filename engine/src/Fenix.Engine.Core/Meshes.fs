@@ -11,8 +11,7 @@ module Meshes =
           Normal = normal
           Uv = uv }
 
-    let private vertex position normal =
-        vertexUv position normal Vector2.Zero
+    let private vertex position normal = vertexUv position normal Vector2.Zero
 
     /// Unit cube with hard per-face normals so flat faces shade correctly.
     let cube: Mesh =
@@ -60,15 +59,12 @@ module Meshes =
         let indices = ResizeArray<uint32>()
 
         let faceUvs =
-            [| Vector2(0f, 0f)
-               Vector2(1f, 0f)
-               Vector2(1f, 1f)
-               Vector2(0f, 1f) |]
+            [| Vector2(0f, 0f); Vector2(1f, 0f); Vector2(1f, 1f); Vector2(0f, 1f) |]
 
         for normal, corners in faces do
             let baseIndex = uint32 vertices.Count
 
-            for index in 0 .. 3 do
+            for index in 0..3 do
                 vertices.Add(vertexUv corners[index] normal faceUvs[index])
 
             // Counter-clockwise when viewed from outside the cube.

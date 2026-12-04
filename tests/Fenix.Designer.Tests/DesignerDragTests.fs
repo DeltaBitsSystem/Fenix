@@ -386,8 +386,7 @@ let tests =
 
               let hoverOutline =
                   match
-                      (DesignerCanvas.renderDesignerNodeWithHover theme hoverState ignore (fun _ -> ()) header)
-                          .Border
+                      (DesignerCanvas.renderDesignerNodeWithHover theme hoverState ignore (fun _ -> ()) header).Border
                   with
                   | Some value -> value
                   | None -> failtest "The hover needs an outline"

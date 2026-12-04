@@ -290,8 +290,7 @@ module StudioAi =
             if not (validKey key) then
                 Error "El archivo no contiene una API key válida."
             else
-                (TokenStore.createDefault ())
-                    .Save(ProviderSettings.credentialKey keySettings, key)
+                (TokenStore.createDefault ()).Save(ProviderSettings.credentialKey keySettings, key)
         with _ ->
             Error "No se pudo importar la clave al keyring. No se guardó en el proyecto."
 

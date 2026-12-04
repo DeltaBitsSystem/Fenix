@@ -189,11 +189,8 @@ type ModelCatalog(httpClient: HttpClient, ?options: ModelCatalogOptions) =
     member _.Clear() = cache.Clear()
 
     member private _.FetchCached
-        (
-            provider: ProviderSettings,
-            refresh: bool,
-            fetch: unit -> Task<Result<CatalogModel list, AiError>>
-        ) =
+        (provider: ProviderSettings, refresh: bool, fetch: unit -> Task<Result<CatalogModel list, AiError>>)
+        =
         task {
             let key = cacheKey provider
 
@@ -218,12 +215,8 @@ type ModelCatalog(httpClient: HttpClient, ?options: ModelCatalogOptions) =
         }
 
     member this.FetchOpenAiAsync
-        (
-            provider: ProviderSettings,
-            apiKey: string option,
-            refresh: bool,
-            ct: CancellationToken
-        ) =
+        (provider: ProviderSettings, apiKey: string option, refresh: bool, ct: CancellationToken)
+        =
         this.FetchCached(
             provider,
             refresh,
@@ -241,12 +234,8 @@ type ModelCatalog(httpClient: HttpClient, ?options: ModelCatalogOptions) =
         this.FetchCached(provider, refresh, (fun () -> ModelCatalog.fetchChatGptPlanAsync options auth session ct))
 
     member this.FetchAsync
-        (
-            provider: ProviderSettings,
-            credentials: ModelCatalogCredentials,
-            refresh: bool,
-            ct: CancellationToken
-        ) : Task<Result<CatalogResult, AiError>> =
+        (provider: ProviderSettings, credentials: ModelCatalogCredentials, refresh: bool, ct: CancellationToken)
+        : Task<Result<CatalogResult, AiError>> =
         match CatalogProviderKind.ofProviderId provider.ProviderId with
         | Anthropic ->
             Task.FromResult(

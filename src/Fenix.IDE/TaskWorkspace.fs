@@ -263,9 +263,7 @@ module TaskWorkspace =
                               RepositoryRoot = workspace
                               Root = target
                               ProjectFile =
-                                Path
-                                    .Combine(target, Path.GetRelativePath(workspace, project))
-                                    .Replace('\\', '/')
+                                Path.Combine(target, Path.GetRelativePath(workspace, project)).Replace('\\', '/')
                               ProjectRelative = Path.GetRelativePath(workspace, project).Replace('\\', '/')
                               Branch = ""
                               BaseRef = ""
@@ -313,11 +311,7 @@ module TaskWorkspace =
                     let parts = relative.Split('/')
 
                     not (parts |> Array.exists excludedDirectories.Contains)
-                    && not (
-                        Path
-                            .GetFileName(path)
-                            .EndsWith(".Generated.fs", StringComparison.OrdinalIgnoreCase)
-                    ))
+                    && not (Path.GetFileName(path).EndsWith(".Generated.fs", StringComparison.OrdinalIgnoreCase)))
                 |> Seq.map (fun path -> Path.GetRelativePath(root, path).Replace('\\', '/'))
                 |> Seq.truncate 120
                 |> Seq.toList

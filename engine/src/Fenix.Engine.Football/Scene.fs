@@ -74,7 +74,7 @@ module MatchScene =
 
     /// Horizontal direction that shadows fall towards, opposite the sun.
     let private shadowDirection =
-        - Vector3.Normalize(Vector3(sunDirection.X, 0f, sunDirection.Z))
+        -Vector3.Normalize(Vector3(sunDirection.X, 0f, sunDirection.Z))
 
     let private shadowRotation =
         Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-shadowDirection.Z, shadowDirection.X))

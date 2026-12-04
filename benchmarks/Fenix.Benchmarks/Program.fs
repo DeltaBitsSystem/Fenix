@@ -20,8 +20,6 @@ let main args =
                 .AddExporter(JsonExporter.Full)
 
         let _ =
-            BenchmarkSwitcher
-                .FromAssembly(typeof<LayoutBenchmarks.LayoutBench>.Assembly)
-                .RunAll(config, args)
+            BenchmarkSwitcher.FromAssembly(typeof<LayoutBenchmarks.LayoutBench>.Assembly).RunAll(config, args)
 
         0

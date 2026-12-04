@@ -992,8 +992,7 @@ let tests =
                   "Completing a save must not reset newer edits"
 
               Expect.isTrue
-                  (completed.Project.Files |> List.find (fun file -> file.Kind = Designer))
-                      .IsDirty
+                  (completed.Project.Files |> List.find (fun file -> file.Kind = Designer)).IsDirty
                   "The newer design remains dirty"
 
           testCase "headless CLI applies transactions and returns machine readable errors"

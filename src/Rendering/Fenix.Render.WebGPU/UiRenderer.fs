@@ -2163,12 +2163,8 @@ type WebGpuUiRenderer
         trimTransientPool ()
 
     member private _.DrawPathWith
-        (
-            path: Path,
-            fill: FillStyle option,
-            stroke: StrokeStyle option,
-            options: PathStrokeOptions
-        ) =
+        (path: Path, fill: FillStyle option, stroke: StrokeStyle option, options: PathStrokeOptions)
+        =
         let emit (mesh: PathMesh) (color: Vector4) =
             if not mesh.IsEmpty then
                 flushQuads ()

@@ -118,8 +118,7 @@ let private runWindow () =
     use application = new SdlApplicationHost()
 
     let window =
-        (application :> IApplicationHost)
-            .CreateWindow("Fenix Engine · Scene 3D", { Width = 1280f; Height = 720f })
+        (application :> IApplicationHost).CreateWindow("Fenix Engine · Scene 3D", { Width = 1280f; Height = 720f })
 
     use presenter =
         new WebGpuSdlPresenter(window, Some(fun gpu -> new WebGpuSceneRenderer(gpu, Demo.sceneAt) :> ISceneRenderer))

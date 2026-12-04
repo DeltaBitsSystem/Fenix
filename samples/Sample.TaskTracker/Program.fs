@@ -321,8 +321,7 @@ let main _ =
     use application = new SdlApplicationHost()
 
     let host =
-        (application :> IApplicationHost)
-            .CreateWindow("Fenix Task Tracker", { Width = 640f; Height = 780f })
+        (application :> IApplicationHost).CreateWindow("Fenix Task Tracker", { Width = 640f; Height = 780f })
 
     use presenter = new WebGpuSdlPresenter(host, None)
     Render.run host presenter (Color.rgb 15uy 23uy 42uy) theme mapInputToMsg view program

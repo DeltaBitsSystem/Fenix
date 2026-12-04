@@ -75,9 +75,7 @@ module ProjectSystem =
 
     let private isWithin (rootPath: string) (fullPath: string) =
         let root =
-            Path
-                .GetFullPath(rootPath)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            Path.GetFullPath(rootPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
 
         let rootPrefix = root + separator
         fullPath.StartsWith(rootPrefix, comparison) || samePath fullPath root

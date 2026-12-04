@@ -49,7 +49,10 @@ type Transform =
         * Matrix4x4.CreateTranslation(this.Position)
 
 [<Struct>]
-type Vertex = { Position: Vector3; Normal: Vector3; Uv: Vector2 }
+type Vertex =
+    { Position: Vector3
+      Normal: Vector3
+      Uv: Vector2 }
 
 type Mesh =
     { Vertices: Vertex[]

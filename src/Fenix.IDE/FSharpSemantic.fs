@@ -174,10 +174,7 @@ type FSharpSemantic(projectFile: string, root: string) =
                     let value =
                         checker.ParseAndCheckProject(options)
                         |> fun work ->
-                            Async
-                                .StartAsTask(work, cancellationToken = cancellation)
-                                .GetAwaiter()
-                                .GetResult()
+                            Async.StartAsTask(work, cancellationToken = cancellation).GetAwaiter().GetResult()
 
                     cached <- Some value
                     Ok value

@@ -51,8 +51,7 @@ let tests =
               let mutable frames = 0
 
               use _subscription =
-                  (window :> IWindow)
-                      .Scheduler.FrameRequested.Subscribe(fun _ -> frames <- frames + 1)
+                  (window :> IWindow).Scheduler.FrameRequested.Subscribe(fun _ -> frames <- frames + 1)
 
               (window :> IWindow).RequestFrame()
               (window :> IWindow).RequestFrame()
@@ -68,8 +67,7 @@ let tests =
               let mutable frames = 0
 
               use _subscription =
-                  (window :> IWindow)
-                      .Scheduler.FrameRequested.Subscribe(fun _ -> frames <- frames + 1)
+                  (window :> IWindow).Scheduler.FrameRequested.Subscribe(fun _ -> frames <- frames + 1)
 
               (window :> IWindow).Scheduler.Run()
               Expect.equal frames 0 "No frame without a request"
@@ -651,10 +649,7 @@ let tests =
                               window.PublishInput(keyEvent KeyX { noModifiers with Ctrl = true })
                               snapshot ()
 
-                              (window :> IWindow)
-                                  .Clipboard.SetText("pasted", CancellationToken.None)
-                                  .AsTask()
-                                  .Wait()
+                              (window :> IWindow).Clipboard.SetText("pasted", CancellationToken.None).AsTask().Wait()
 
                               window.PublishInput(keyEvent KeyV { noModifiers with Ctrl = true }))
                   )

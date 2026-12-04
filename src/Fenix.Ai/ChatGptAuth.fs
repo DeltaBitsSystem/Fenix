@@ -1016,11 +1016,8 @@ type ChatGptAuthClient
         | Error message -> Error(TokenStoreFailure message)
 
     member private _.GetAsync
-        (
-            endpoint: Uri,
-            accessToken: string option,
-            ct: CancellationToken
-        ) : Task<Result<string, ChatGptError>> =
+        (endpoint: Uri, accessToken: string option, ct: CancellationToken)
+        : Task<Result<string, ChatGptError>> =
         task {
             try
                 use request = new HttpRequestMessage(HttpMethod.Get, endpoint)
@@ -1045,11 +1042,8 @@ type ChatGptAuthClient
         }
 
     member private _.PostFormAsync
-        (
-            endpoint: Uri,
-            values: (string * string) list,
-            ct: CancellationToken
-        ) : Task<Result<string, ChatGptError>> =
+        (endpoint: Uri, values: (string * string) list, ct: CancellationToken)
+        : Task<Result<string, ChatGptError>> =
         task {
             try
                 use request = new HttpRequestMessage(HttpMethod.Post, endpoint)
@@ -1095,12 +1089,8 @@ type ChatGptAuthClient
         }
 
     member private this.ValidateIdToken
-        (
-            expectedAudience: string,
-            expectedNonce: string,
-            idToken: string,
-            ct: CancellationToken
-        ) : Task<Result<Jwt.Identity, ChatGptError>> =
+        (expectedAudience: string, expectedNonce: string, idToken: string, ct: CancellationToken)
+        : Task<Result<Jwt.Identity, ChatGptError>> =
         task {
             match Jwt.decode idToken with
             | Error error -> return Error error
@@ -1126,10 +1116,8 @@ type ChatGptAuthClient
         }
 
     member this.ExchangeCodeAsync
-        (
-            grant: AuthorizationGrant,
-            ct: CancellationToken
-        ) : Task<Result<ChatGptSession, ChatGptError>> =
+        (grant: AuthorizationGrant, ct: CancellationToken)
+        : Task<Result<ChatGptSession, ChatGptError>> =
         task {
             let values =
                 [ "grant_type", "authorization_code"
@@ -1176,10 +1164,8 @@ type ChatGptAuthClient
         }
 
     member this.RefreshAsync
-        (
-            session: ChatGptSession,
-            ct: CancellationToken
-        ) : Task<Result<ChatGptSession, ChatGptError>> =
+        (session: ChatGptSession, ct: CancellationToken)
+        : Task<Result<ChatGptSession, ChatGptError>> =
         task {
             match session.Tokens.RefreshToken with
             | None ->
@@ -1227,10 +1213,8 @@ type ChatGptAuthClient
         }
 
     member this.EnsureFreshAsync
-        (
-            session: ChatGptSession,
-            ct: CancellationToken
-        ) : Task<Result<ChatGptSession, ChatGptError>> =
+        (session: ChatGptSession, ct: CancellationToken)
+        : Task<Result<ChatGptSession, ChatGptError>> =
         task {
             if session.Tokens.AccessTokenExpiresAt - clock () > TimeSpan.FromMinutes 2.0 then
                 return Ok session
@@ -1268,10 +1252,8 @@ type ChatGptAuthClient
         }
 
     member this.DiscoverModelsAsync
-        (
-            session: ChatGptSession,
-            ct: CancellationToken
-        ) : Task<Result<ChatGptModel list, ChatGptError>> =
+        (session: ChatGptSession, ct: CancellationToken)
+        : Task<Result<ChatGptModel list, ChatGptError>> =
         task {
             let! fresh = this.EnsureFreshAsync(session, ct)
 

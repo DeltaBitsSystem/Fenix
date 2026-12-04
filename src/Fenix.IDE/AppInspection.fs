@@ -69,9 +69,7 @@ module AppInspection =
                     new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds 90.0)
 
                 let isIde =
-                    Path
-                        .GetFileName(project)
-                        .Equals("Fenix.IDE.fsproj", StringComparison.OrdinalIgnoreCase)
+                    Path.GetFileName(project).Equals("Fenix.IDE.fsproj", StringComparison.OrdinalIgnoreCase)
 
                 if isIde then
                     let request =

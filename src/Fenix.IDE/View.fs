@@ -1816,9 +1816,7 @@ module IdeView =
                           theme
                           (Loc.languages
                            |> List.map (fun language ->
-                               Loc.name language,
-                               state.Language = language,
-                               fun () -> dispatch (SetLanguage language))))
+                               Loc.name language, state.Language = language, fun () -> dispatch (SetLanguage language))))
                   StudioUi.field
                       theme
                       (Loc.t "Tema")

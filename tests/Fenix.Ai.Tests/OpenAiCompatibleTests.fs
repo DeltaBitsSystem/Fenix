@@ -178,11 +178,7 @@ let tests =
                   "the tool description should be sent"
 
               Expect.equal
-                  (tool
-                      .GetProperty("function")
-                      .GetProperty("parameters")
-                      .GetProperty("type")
-                      .GetString())
+                  (tool.GetProperty("function").GetProperty("parameters").GetProperty("type").GetString())
                   "object"
                   "the parameters schema should be embedded"
 

@@ -182,8 +182,7 @@ let main _ =
     use application = new SdlApplicationHost()
 
     let host =
-        (application :> IApplicationHost)
-            .CreateWindow("Fenix HTTP", { Width = 720f; Height = 620f })
+        (application :> IApplicationHost).CreateWindow("Fenix HTTP", { Width = 720f; Height = 620f })
 
     use presenter = new WebGpuSdlPresenter(host, None)
     let program = Program.mkProgram init (update host.Dispatcher) view

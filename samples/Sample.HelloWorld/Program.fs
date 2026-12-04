@@ -80,8 +80,7 @@ let main _ =
     use application = new SdlApplicationHost()
 
     let host =
-        (application :> IApplicationHost)
-            .CreateWindow("Fenix HelloWorld", { Width = 800f; Height = 600f })
+        (application :> IApplicationHost).CreateWindow("Fenix HelloWorld", { Width = 800f; Height = 600f })
 
     use presenter = new WebGpuSdlPresenter(host, None)
     Render.run host presenter (Color.rgb 30uy 41uy 59uy) ExtendedTheme.Default mapInputToMsg view program

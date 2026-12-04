@@ -8,9 +8,7 @@ open Fenix.Platform.Headless
 open Fenix.Platform.Sdl
 
 let private createWindow (app: HeadlessApplicationHost) =
-    (app :> IApplicationHost)
-        .CreateWindow("services", { Width = 320f; Height = 200f })
-    :?> HeadlessWindow
+    (app :> IApplicationHost).CreateWindow("services", { Width = 320f; Height = 200f }) :?> HeadlessWindow
 
 let tests =
     testList
