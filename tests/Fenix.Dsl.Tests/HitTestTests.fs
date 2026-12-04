@@ -26,7 +26,36 @@ let private makeResult (x, y, w, h) =
 let tests =
     testList
         "HitTest"
-        [ test "point inside clickable element returns it" {
+        [ test "overlapping siblings resolve to the topmost (last) one" {
+              let below =
+                  { Element.Default with
+                      Key = Some "below"
+                      OnClick = Some ignore }
+
+              let above =
+                  { Element.Default with
+                      Key = Some "above"
+                      OnClick = Some ignore }
+
+              let root =
+                  { Element.Default with
+                      Children = [ below; above ] }
+
+              let result =
+                  { makeResult (0f, 0f, 100f, 100f) with
+                      Children = [| makeResult (0f, 0f, 100f, 100f); makeResult (50f, 50f, 50f, 50f) |] }
+
+              Expect.equal
+                  ((findTarget root result { X = 60f; Y = 60f }) |> Option.bind _.Key)
+                  (Some "above")
+                  "toast over content"
+
+              Expect.equal
+                  ((findTarget root result { X = 10f; Y = 10f }) |> Option.bind _.Key)
+                  (Some "below")
+                  "content outside the overlay"
+          }
+          test "point inside clickable element returns it" {
               let onClick () = ()
 
               let elem =
