@@ -71,4 +71,7 @@ pub fn main(init: std.process.Init.Minimal) u8 {
 
 test {
     _ = @import("protocol.zig");
+    _ = @import("input_queue.zig");
+    _ = @import("command_line.zig");
+    if (builtin.os.tag != .windows) _ = @import("unix.zig");
 }

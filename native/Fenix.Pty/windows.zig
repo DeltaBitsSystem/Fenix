@@ -1,23 +1,52 @@
 const std = @import("std");
-const windows = std.os.windows;
 const protocol = @import("protocol.zig");
+const command_line = @import("command_line.zig");
 const Options = @import("options.zig").Options;
 
-const HANDLE = windows.HANDLE;
-const DWORD = windows.DWORD;
-const BOOL = windows.BOOL;
-const LPCWSTR = windows.LPCWSTR;
-const SECURITY_ATTRIBUTES = windows.SECURITY_ATTRIBUTES;
-const STARTUPINFOW = windows.STARTUPINFOW;
-const PROCESS_INFORMATION = windows.PROCESS.INFORMATION;
-
+const BOOL = c_int;
+const DWORD = u32;
+const WORD = u16;
+const HANDLE = *anyopaque;
 const HPCON = *anyopaque;
 const HRESULT = i32;
+const LPCWSTR = [*:0]const u16;
+const LPWSTR = [*:0]u16;
+
 const COORD = extern struct { X: i16, Y: i16 };
+
+const SRWLOCK = extern struct { ptr: ?*anyopaque = null };
+
+const STARTUPINFOW = extern struct {
+    cb: DWORD,
+    lpReserved: ?LPWSTR,
+    lpDesktop: ?LPWSTR,
+    lpTitle: ?LPWSTR,
+    dwX: DWORD,
+    dwY: DWORD,
+    dwXSize: DWORD,
+    dwYSize: DWORD,
+    dwXCountChars: DWORD,
+    dwYCountChars: DWORD,
+    dwFillAttribute: DWORD,
+    dwFlags: DWORD,
+    wShowWindow: WORD,
+    cbReserved2: WORD,
+    lpReserved2: ?*u8,
+    hStdInput: ?HANDLE,
+    hStdOutput: ?HANDLE,
+    hStdError: ?HANDLE,
+};
 
 const STARTUPINFOEXW = extern struct {
     StartupInfo: STARTUPINFOW,
     lpAttributeList: ?*anyopaque,
+};
+
+const PROCESS_INFORMATION = extern struct {
+    hProcess: HANDLE,
+    hThread: HANDLE,
+    dwProcessId: DWORD,
+    dwThreadId: DWORD,
 };
 
 const JOBOBJECT_BASIC_LIMIT_INFORMATION = extern struct {
@@ -58,65 +87,68 @@ extern "kernel32" fn GetModuleHandleW(name: ?LPCWSTR) callconv(.winapi) ?HANDLE;
 extern "kernel32" fn GetProcAddress(module: HANDLE, name: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
 extern "kernel32" fn GetStdHandle(which: DWORD) callconv(.winapi) ?HANDLE;
 extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) DWORD;
-extern "kernel32" fn CreatePipe(read: *HANDLE, write: *HANDLE, attributes: ?*SECURITY_ATTRIBUTES, size: DWORD) callconv(.winapi) BOOL;
-extern "kernel32" fn SetHandleInformation(object: HANDLE, mask: DWORD, flags: DWORD) callconv(.winapi) BOOL;
+extern "kernel32" fn GetLastError() callconv(.winapi) DWORD;
+extern "kernel32" fn CloseHandle(handle: HANDLE) callconv(.winapi) BOOL;
+extern "kernel32" fn CreatePipe(read: *HANDLE, write: *HANDLE, attributes: ?*anyopaque, size: DWORD) callconv(.winapi) BOOL;
 extern "kernel32" fn ReadFile(file: HANDLE, buffer: [*]u8, count: DWORD, read: ?*DWORD, overlapped: ?*anyopaque) callconv(.winapi) BOOL;
 extern "kernel32" fn WriteFile(file: HANDLE, buffer: [*]const u8, count: DWORD, written: ?*DWORD, overlapped: ?*anyopaque) callconv(.winapi) BOOL;
-extern "kernel32" fn PeekNamedPipe(pipe: HANDLE, buffer: ?*anyopaque, size: DWORD, read: ?*DWORD, available: ?*DWORD, left: ?*DWORD) callconv(.winapi) BOOL;
-extern "kernel32" fn CreateJobObjectW(attributes: ?*SECURITY_ATTRIBUTES, name: ?LPCWSTR) callconv(.winapi) ?HANDLE;
+extern "kernel32" fn CreateEventW(attributes: ?*anyopaque, manual_reset: BOOL, initial_state: BOOL, name: ?LPCWSTR) callconv(.winapi) ?HANDLE;
+extern "kernel32" fn SetEvent(event: HANDLE) callconv(.winapi) BOOL;
+extern "kernel32" fn WaitForSingleObject(handle: HANDLE, milliseconds: DWORD) callconv(.winapi) DWORD;
+extern "kernel32" fn WaitForMultipleObjects(count: DWORD, handles: [*]const HANDLE, wait_all: BOOL, milliseconds: DWORD) callconv(.winapi) DWORD;
+extern "kernel32" fn CreateJobObjectW(attributes: ?*anyopaque, name: ?LPCWSTR) callconv(.winapi) ?HANDLE;
 extern "kernel32" fn SetInformationJobObject(job: HANDLE, class: DWORD, info: *anyopaque, length: DWORD) callconv(.winapi) BOOL;
 extern "kernel32" fn AssignProcessToJobObject(job: HANDLE, process: HANDLE) callconv(.winapi) BOOL;
 extern "kernel32" fn TerminateJobObject(job: HANDLE, code: u32) callconv(.winapi) BOOL;
-extern "kernel32" fn GetExitCodeProcess(process: HANDLE, code: *DWORD) callconv(.winapi) BOOL;
-extern "kernel32" fn WaitForSingleObject(handle: HANDLE, milliseconds: DWORD) callconv(.winapi) DWORD;
 extern "kernel32" fn TerminateProcess(process: HANDLE, code: u32) callconv(.winapi) BOOL;
+extern "kernel32" fn GetExitCodeProcess(process: HANDLE, code: *DWORD) callconv(.winapi) BOOL;
+extern "kernel32" fn ResumeThread(thread: HANDLE) callconv(.winapi) DWORD;
 extern "kernel32" fn InitializeProcThreadAttributeList(list: ?*anyopaque, count: DWORD, flags: DWORD, size: *usize) callconv(.winapi) BOOL;
 extern "kernel32" fn UpdateProcThreadAttribute(list: *anyopaque, flags: DWORD, attribute: usize, value: *const anyopaque, size: usize, previous: ?*anyopaque, returned: ?*usize) callconv(.winapi) BOOL;
 extern "kernel32" fn DeleteProcThreadAttributeList(list: *anyopaque) callconv(.winapi) void;
-extern "kernel32" fn Sleep(milliseconds: DWORD) callconv(.winapi) void;
+extern "kernel32" fn CreateProcessW(application: ?LPCWSTR, command_line: ?LPWSTR, process_attributes: ?*anyopaque, thread_attributes: ?*anyopaque, inherit_handles: BOOL, flags: DWORD, environment: ?*anyopaque, directory: ?LPCWSTR, startup: *STARTUPINFOW, information: *PROCESS_INFORMATION) callconv(.winapi) BOOL;
+extern "kernel32" fn GetEnvironmentVariableW(name: LPCWSTR, buffer: ?[*]u16, size: DWORD) callconv(.winapi) DWORD;
+extern "kernel32" fn GetFileAttributesW(path: LPCWSTR) callconv(.winapi) DWORD;
+extern "kernel32" fn AcquireSRWLockExclusive(lock: *SRWLOCK) callconv(.winapi) void;
+extern "kernel32" fn ReleaseSRWLockExclusive(lock: *SRWLOCK) callconv(.winapi) void;
 
 const PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: usize = 0x00020016;
 const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: DWORD = 0x00002000;
 const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: DWORD = 9;
-const HANDLE_FLAG_INHERIT: DWORD = 0x00000001;
+const EXTENDED_STARTUPINFO_PRESENT: DWORD = 0x00080000;
+const CREATE_SUSPENDED: DWORD = 0x00000004;
+const CREATE_UNICODE_ENVIRONMENT: DWORD = 0x00000400;
+const STARTF_USESTDHANDLES: DWORD = 0x00000100;
 const STD_INPUT_HANDLE: DWORD = @bitCast(@as(i32, -10));
 const STD_OUTPUT_HANDLE: DWORD = @bitCast(@as(i32, -11));
 const STD_ERROR_HANDLE: DWORD = @bitCast(@as(i32, -12));
+const INVALID_HANDLE_VALUE: usize = std.math.maxInt(usize);
+const INVALID_FILE_ATTRIBUTES: DWORD = 0xffffffff;
+const FILE_ATTRIBUTE_DIRECTORY: DWORD = 0x10;
 const WAIT_OBJECT_0: DWORD = 0;
+const WAIT_TIMEOUT: DWORD = 0x102;
 const INFINITE: DWORD = 0xffffffff;
+const STILL_ACTIVE: DWORD = 259;
+const TRUE: BOOL = 1;
+const FALSE: BOOL = 0;
 
-const SpinLock = struct {
-    locked: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
+const terminate_grace_milliseconds: DWORD = 2000;
+const max_io_chunk: usize = 1024 * 1024;
 
-    fn lock(self: *SpinLock) void {
-        while (self.locked.swap(true, .acquire)) {
-            while (self.locked.load(.monotonic)) std.atomic.spinLoopHint();
-        }
-    }
+var output_frame: [protocol.max_data_frame_length]u8 = undefined;
+var client_payload: [protocol.max_data_length]u8 = undefined;
+var active_session: Session = undefined;
+var active_input: InputContext = undefined;
 
-    fn unlock(self: *SpinLock) void {
-        self.locked.store(false, .release);
-    }
-};
+fn stdHandle(which: DWORD) ?HANDLE {
+    const handle = GetStdHandle(which) orelse return null;
+    if (@intFromPtr(handle) == INVALID_HANDLE_VALUE) return null;
+    return handle;
+}
 
-var stdout_lock: SpinLock = .{};
-
-const ConPtyApi = struct {
-    create: CreatePseudoConsoleFn,
-    resize: ResizePseudoConsoleFn,
-    close: ClosePseudoConsoleFn,
-};
-
-const State = struct {
-    api: ConPtyApi,
-    console: HPCON,
-    input: HANDLE,
-    output: HANDLE,
-    process: HANDLE,
-    job: HANDLE,
-    pid: u32,
-    console_open: bool = true,
-};
+fn closeHandle(handle: HANDLE) void {
+    _ = CloseHandle(handle);
+}
 
 const HandleWriter = struct {
     handle: HANDLE,
@@ -125,402 +157,315 @@ const HandleWriter = struct {
         var offset: usize = 0;
         while (offset < bytes.len) {
             var written: DWORD = 0;
-            const count: DWORD = @intCast(@min(bytes.len - offset, 1024 * 1024));
-            if (!WriteFile(self.handle, bytes.ptr + offset, count, &written, null).toBool()) return error.WriteFailed;
+            const count: DWORD = @intCast(@min(bytes.len - offset, max_io_chunk));
+            if (WriteFile(self.handle, bytes.ptr + offset, count, &written, null) == FALSE) return error.WriteFailed;
             if (written == 0) return error.WriteZero;
             offset += written;
         }
     }
 };
 
-fn stderrHandle() ?HANDLE {
-    return GetStdHandle(STD_ERROR_HANDLE);
-}
-
-fn stdoutHandle() !HANDLE {
-    return GetStdHandle(STD_OUTPUT_HANDLE) orelse error.StdoutUnavailable;
-}
-
-pub fn diag(comptime fmt: []const u8, args: anytype) void {
-    const handle = stderrHandle() orelse return;
-    var buffer: [512]u8 = undefined;
-    const message = std.fmt.bufPrint(&buffer, "fenix-pty: " ++ fmt ++ "\n", args) catch return;
-    _ = WriteFile(handle, message.ptr, @intCast(message.len), null, null);
-}
-
-fn writeFrame(writer: HandleWriter, frame_type: protocol.FrameType, payload: []const u8) !void {
-    stdout_lock.lock();
-    defer stdout_lock.unlock();
-    try protocol.writeFrame(writer, frame_type, payload);
-}
-
-pub fn writeStdoutError(message: []const u8) void {
-    const handle = stdoutHandle() catch return;
-    writeFrame(HandleWriter{ .handle = handle }, .error_frame, message) catch {};
-}
-
-fn loadConPtyApi() !ConPtyApi {
-    const module_name = std.unicode.utf8ToUtf16LeStringLiteral("kernel32.dll");
-    const module = GetModuleHandleW(module_name) orelse return error.Kernel32Unavailable;
-
-    const create_raw = GetProcAddress(module, "CreatePseudoConsole") orelse return error.ConPtyUnavailable;
-    const resize_raw = GetProcAddress(module, "ResizePseudoConsole") orelse return error.ConPtyUnavailable;
-    const close_raw = GetProcAddress(module, "ClosePseudoConsole") orelse return error.ConPtyUnavailable;
-
-    return .{
-        .create = @ptrCast(@alignCast(create_raw)),
-        .resize = @ptrCast(@alignCast(resize_raw)),
-        .close = @ptrCast(@alignCast(close_raw)),
-    };
-}
-
-fn writeAllHandle(handle: HANDLE, bytes: []const u8) !void {
-    try (HandleWriter{ .handle = handle }).writeAll(bytes);
-}
-
 fn readExact(handle: HANDLE, buffer: []u8) !void {
     var offset: usize = 0;
     while (offset < buffer.len) {
         var read: DWORD = 0;
-        const count: DWORD = @intCast(@min(buffer.len - offset, 1024 * 1024));
-        if (!ReadFile(handle, buffer.ptr + offset, count, &read, null).toBool()) return error.ReadFailed;
+        const count: DWORD = @intCast(@min(buffer.len - offset, max_io_chunk));
+        if (ReadFile(handle, buffer.ptr + offset, count, &read, null) == FALSE) return error.EndOfStream;
         if (read == 0) return error.EndOfStream;
         offset += read;
     }
 }
 
+pub fn diag(comptime fmt: []const u8, args: anytype) void {
+    const handle = stdHandle(STD_ERROR_HANDLE) orelse return;
+    var buffer: [512]u8 = undefined;
+    const message = std.fmt.bufPrint(&buffer, "fenix-pty: " ++ fmt ++ "\n", args) catch return;
+    (HandleWriter{ .handle = handle }).writeAll(message) catch {};
+}
+
+pub fn writeStdoutError(message: []const u8) void {
+    const handle = stdHandle(STD_OUTPUT_HANDLE) orelse return;
+    protocol.writeError(HandleWriter{ .handle = handle }, message);
+}
+
+const ConPtyApi = struct {
+    create: CreatePseudoConsoleFn,
+    resize: ResizePseudoConsoleFn,
+    close: ClosePseudoConsoleFn,
+};
+
+fn loadConPtyApi() !ConPtyApi {
+    const module = GetModuleHandleW(std.unicode.utf8ToUtf16LeStringLiteral("kernel32.dll")) orelse return error.Kernel32Unavailable;
+    const create = GetProcAddress(module, "CreatePseudoConsole") orelse return error.ConPtyUnavailable;
+    const resize = GetProcAddress(module, "ResizePseudoConsole") orelse return error.ConPtyUnavailable;
+    const close = GetProcAddress(module, "ClosePseudoConsole") orelse return error.ConPtyUnavailable;
+    return .{
+        .create = @ptrCast(@alignCast(create)),
+        .resize = @ptrCast(@alignCast(resize)),
+        .close = @ptrCast(@alignCast(close)),
+    };
+}
+
 fn coordFor(columns: u16, rows: u16) !COORD {
-    const max: u16 = @intCast(std.math.maxInt(i16));
+    const max: u16 = std.math.maxInt(i16);
     if (columns == 0 or rows == 0 or columns > max or rows > max) return error.InvalidSize;
     return .{ .X = @intCast(columns), .Y = @intCast(rows) };
 }
 
-fn appendRepeated(allocator: std.mem.Allocator, list: *std.ArrayList(u8), byte: u8, count: usize) !void {
-    var index: usize = 0;
-    while (index < count) : (index += 1) try list.append(allocator, byte);
+const FileProbe = struct {
+    allocator: std.mem.Allocator,
+
+    pub fn isFile(self: FileProbe, path: []const u8) bool {
+        const wide = std.unicode.utf8ToUtf16LeAllocZ(self.allocator, path) catch return false;
+        defer self.allocator.free(wide);
+        const attributes = GetFileAttributesW(wide.ptr);
+        return attributes != INVALID_FILE_ATTRIBUTES and attributes & FILE_ATTRIBUTE_DIRECTORY == 0;
+    }
+};
+
+fn searchPath(allocator: std.mem.Allocator) ![]u8 {
+    const name = std.unicode.utf8ToUtf16LeStringLiteral("PATH");
+    const length = GetEnvironmentVariableW(name, null, 0);
+    if (length == 0) return allocator.dupe(u8, "");
+    const wide = try allocator.alloc(u16, length);
+    defer allocator.free(wide);
+    const written = GetEnvironmentVariableW(name, wide.ptr, length);
+    if (written == 0 or written >= length) return allocator.dupe(u8, "");
+    return std.unicode.utf16LeToUtf8Alloc(allocator, wide[0..written]);
 }
 
-fn appendQuoted(allocator: std.mem.Allocator, list: *std.ArrayList(u8), argument: []const u8) !void {
-    try list.append(allocator, '"');
-    var backslashes: usize = 0;
+fn resolveProgram(allocator: std.mem.Allocator, program: []const u8) ![:0]u16 {
+    const path = try searchPath(allocator);
+    defer allocator.free(path);
+    const resolved = try command_line.resolve(allocator, program, path, FileProbe{ .allocator = allocator }) orelse return error.ProgramNotFound;
+    defer allocator.free(resolved);
+    return std.unicode.utf8ToUtf16LeAllocZ(allocator, resolved);
+}
 
-    for (argument) |character| {
-        if (character == '\\') {
-            backslashes += 1;
-        } else if (character == '"') {
-            try appendRepeated(allocator, list, '\\', backslashes * 2 + 1);
-            try list.append(allocator, '"');
-            backslashes = 0;
-        } else {
-            if (backslashes > 0) {
-                try appendRepeated(allocator, list, '\\', backslashes);
-                backslashes = 0;
-            }
-            try list.append(allocator, character);
-        }
+const Console = struct {
+    lock: SRWLOCK = .{},
+    api: ConPtyApi,
+    handle: HPCON,
+    input: HANDLE,
+    open: bool = true,
+
+    fn write(self: *Console, bytes: []const u8) void {
+        AcquireSRWLockExclusive(&self.lock);
+        defer ReleaseSRWLockExclusive(&self.lock);
+        if (self.open) (HandleWriter{ .handle = self.input }).writeAll(bytes) catch {};
     }
 
-    if (backslashes > 0) try appendRepeated(allocator, list, '\\', backslashes * 2);
-    try list.append(allocator, '"');
-}
-
-fn buildCommandLine(allocator: std.mem.Allocator, options: Options) ![:0]u16 {
-    var line: std.ArrayList(u8) = .empty;
-    defer line.deinit(allocator);
-    try appendQuoted(allocator, &line, options.program);
-    for (options.arguments) |argument| {
-        try line.append(allocator, ' ');
-        try appendQuoted(allocator, &line, argument);
+    fn resize(self: *Console, columns: u16, rows: u16) void {
+        const coord = coordFor(columns, rows) catch return;
+        AcquireSRWLockExclusive(&self.lock);
+        defer ReleaseSRWLockExclusive(&self.lock);
+        if (self.open and self.api.resize(self.handle, coord) < 0) diag("ResizePseudoConsole failed", .{});
     }
-    return std.unicode.utf8ToUtf16LeAllocZ(allocator, line.items);
+
+    fn close(self: *Console) void {
+        AcquireSRWLockExclusive(&self.lock);
+        defer ReleaseSRWLockExclusive(&self.lock);
+        if (!self.open) return;
+        self.open = false;
+        self.api.close(self.handle);
+        closeHandle(self.input);
+    }
+};
+
+const Session = struct {
+    console: Console,
+    output: HANDLE,
+    process: HANDLE,
+    job: HANDLE,
+    pid: u32,
+};
+
+fn createJob() !HANDLE {
+    const job = CreateJobObjectW(null, null) orelse return error.CreateJobFailed;
+    errdefer closeHandle(job);
+    var limits = std.mem.zeroes(JOBOBJECT_EXTENDED_LIMIT_INFORMATION);
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (SetInformationJobObject(job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS, @ptrCast(&limits), @sizeOf(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)) == FALSE) {
+        return error.ConfigureJobFailed;
+    }
+    return job;
 }
 
-fn spawn(options: Options, allocator: std.mem.Allocator) !State {
+fn spawn(options: Options, allocator: std.mem.Allocator) !Session {
     const api = try loadConPtyApi();
+    const size = try coordFor(options.columns, options.rows);
+
+    const application = try resolveProgram(allocator, options.program);
+    defer allocator.free(application);
+    const line_utf8 = try command_line.build(allocator, options.program, options.arguments);
+    defer allocator.free(line_utf8);
+    const line = try std.unicode.utf8ToUtf16LeAllocZ(allocator, line_utf8);
+    defer allocator.free(line);
 
     var input_read: HANDLE = undefined;
     var input_write: HANDLE = undefined;
+    if (CreatePipe(&input_read, &input_write, null, 0) == FALSE) return error.CreatePipeFailed;
+    defer closeHandle(input_read);
+    errdefer closeHandle(input_write);
+
     var output_read: HANDLE = undefined;
     var output_write: HANDLE = undefined;
-
-    if (!CreatePipe(&input_read, &input_write, null, 0).toBool()) return error.CreatePipeFailed;
-    var input_read_open = true;
-    errdefer if (input_read_open) windows.CloseHandle(input_read);
-    errdefer windows.CloseHandle(input_write);
-
-    if (!CreatePipe(&output_read, &output_write, null, 0).toBool()) return error.CreatePipeFailed;
-    var output_write_open = true;
-    errdefer windows.CloseHandle(output_read);
-    errdefer if (output_write_open) windows.CloseHandle(output_write);
-
-    _ = SetHandleInformation(input_write, HANDLE_FLAG_INHERIT, 0);
-    _ = SetHandleInformation(output_read, HANDLE_FLAG_INHERIT, 0);
+    if (CreatePipe(&output_read, &output_write, null, 0) == FALSE) return error.CreatePipeFailed;
+    defer closeHandle(output_write);
+    errdefer closeHandle(output_read);
 
     var console: HPCON = undefined;
-    const size = try coordFor(options.columns, options.rows);
     if (api.create(size, input_read, output_write, 0, &console) < 0) return error.CreatePseudoConsoleFailed;
-    const console_open = true;
-    errdefer if (console_open) api.close(console);
+    errdefer api.close(console);
 
-    windows.CloseHandle(input_read);
-    input_read_open = false;
-    windows.CloseHandle(output_write);
-    output_write_open = false;
-
-    const job = CreateJobObjectW(null, null) orelse return error.CreateJobFailed;
-    errdefer windows.CloseHandle(job);
-
-    var limits = std.mem.zeroes(JOBOBJECT_EXTENDED_LIMIT_INFORMATION);
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!SetInformationJobObject(job, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS, @ptrCast(&limits), @sizeOf(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)).toBool()) {
-        return error.ConfigureJobFailed;
-    }
+    const job = try createJob();
+    errdefer closeHandle(job);
 
     var attribute_size: usize = 0;
     _ = InitializeProcThreadAttributeList(null, 1, 0, &attribute_size);
     if (attribute_size == 0) return error.AttributeListFailed;
-
-    const words = (attribute_size + @sizeOf(usize) - 1) / @sizeOf(usize);
-    const attribute_memory = try allocator.alloc(usize, words);
+    const attribute_memory = try allocator.alignedAlloc(u8, .of(usize), attribute_size);
     defer allocator.free(attribute_memory);
-
     const attribute_list: *anyopaque = @ptrCast(attribute_memory.ptr);
-    if (!InitializeProcThreadAttributeList(attribute_list, 1, 0, &attribute_size).toBool()) {
-        return error.AttributeListFailed;
-    }
+    if (InitializeProcThreadAttributeList(attribute_list, 1, 0, &attribute_size) == FALSE) return error.AttributeListFailed;
     defer DeleteProcThreadAttributeList(attribute_list);
-
-    if (!UpdateProcThreadAttribute(attribute_list, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, @ptrCast(&console), @sizeOf(HPCON), null, null).toBool()) {
+    if (UpdateProcThreadAttribute(attribute_list, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, console, @sizeOf(HPCON), null, null) == FALSE) {
         return error.AttributeListFailed;
     }
 
     var startup = std.mem.zeroes(STARTUPINFOEXW);
     startup.StartupInfo.cb = @sizeOf(STARTUPINFOEXW);
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = @ptrFromInt(INVALID_HANDLE_VALUE);
+    startup.StartupInfo.hStdOutput = @ptrFromInt(INVALID_HANDLE_VALUE);
+    startup.StartupInfo.hStdError = @ptrFromInt(INVALID_HANDLE_VALUE);
     startup.lpAttributeList = attribute_list;
 
-    const program = try std.unicode.utf8ToUtf16LeAllocZ(allocator, options.program);
-    defer allocator.free(program);
-    const command_line = try buildCommandLine(allocator, options);
-    defer allocator.free(command_line);
-
     var info: PROCESS_INFORMATION = undefined;
-    const flags = windows.CreateProcessFlags{ .extended_startupinfo_present = true };
-    const created = windows.kernel32.CreateProcessW(
-        program.ptr,
-        command_line.ptr,
-        null,
-        null,
-        .FALSE,
-        flags,
-        null,
-        null,
-        @ptrCast(&startup),
-        &info,
-    );
-    if (!created.toBool()) return error.CreateProcessFailed;
-
-    windows.CloseHandle(info.hThread);
-
-    if (!AssignProcessToJobObject(job, info.hProcess).toBool()) {
-        _ = TerminateProcess(info.hProcess, 1);
-        windows.CloseHandle(info.hProcess);
-        return error.AssignJobFailed;
+    const flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT;
+    if (CreateProcessW(application.ptr, line.ptr, null, null, FALSE, flags, null, null, &startup.StartupInfo, &info) == FALSE) {
+        diag("CreateProcessW failed with error {d}", .{GetLastError()});
+        return error.CreateProcessFailed;
     }
+    defer closeHandle(info.hThread);
+    errdefer closeHandle(info.hProcess);
+    errdefer _ = TerminateProcess(info.hProcess, 1);
+
+    if (AssignProcessToJobObject(job, info.hProcess) == FALSE) return error.AssignJobFailed;
+    if (ResumeThread(info.hThread) == INFINITE) return error.ResumeFailed;
 
     return .{
-        .api = api,
-        .console = console,
-        .input = input_write,
+        .console = .{ .api = api, .handle = console, .input = input_write },
         .output = output_read,
         .process = info.hProcess,
         .job = job,
         .pid = info.dwProcessId,
-        .console_open = console_open,
     };
-}
-
-fn closeConsole(state: *State) void {
-    if (state.console_open) {
-        state.api.close(state.console);
-        state.console_open = false;
-    }
 }
 
 const OutputContext = struct {
     output: HANDLE,
     stdout: HANDLE,
-    done: *std.atomic.Value(bool),
 };
 
-fn outputLoop(context: *OutputContext) void {
-    var buffer: [64 * 1024]u8 = undefined;
+fn outputLoop(context: *const OutputContext) void {
+    const writer = HandleWriter{ .handle = context.stdout };
+    const payload = protocol.dataPayload(&output_frame);
     while (true) {
         var read: DWORD = 0;
-        if (!ReadFile(context.output, &buffer, buffer.len, &read, null).toBool()) break;
-        if (read == 0) break;
-        writeFrame(HandleWriter{ .handle = context.stdout }, .data, buffer[0..read]) catch break;
+        if (ReadFile(context.output, payload.ptr, @intCast(payload.len), &read, null) == FALSE) return;
+        if (read == 0) return;
+        writer.writeAll(protocol.encodeDataFrame(&output_frame, read)) catch return;
     }
-    context.done.store(true, .release);
 }
 
-fn readClientFrame(handle: HANDLE) !?protocol.Header {
-    var header_bytes: [protocol.header_length]u8 = undefined;
-    readExact(handle, &header_bytes) catch return null;
-    const header = try protocol.decodeHeader(&header_bytes);
-    try protocol.validateClientFrame(header);
-    return header;
-}
+const InputContext = struct {
+    stdin: HANDLE,
+    console: *Console,
+    stop: HANDLE,
+    rejected: std.atomic.Value(bool) = .init(false),
+};
 
-fn readPayload(handle: HANDLE, header: protocol.Header, buffer: []u8) ![]const u8 {
-    const length: usize = @intCast(header.length);
-    try readExact(handle, buffer[0..length]);
-    return buffer[0..length];
-}
+fn inputLoop(context: *InputContext) void {
+    defer _ = SetEvent(context.stop);
+    while (true) {
+        var header_bytes: [protocol.header_length]u8 = undefined;
+        readExact(context.stdin, &header_bytes) catch return;
 
-fn waitForProcess(state: *State, milliseconds: u32) bool {
-    var waited: u32 = 0;
-    while (waited < milliseconds) {
-        if (WaitForSingleObject(state.process, 0) == WAIT_OBJECT_0) return true;
-        Sleep(20);
-        waited += 20;
+        const header = protocol.decodeHeader(&header_bytes) catch |err| return reject(context, err);
+        protocol.validateClientFrame(header) catch |err| return reject(context, err);
+
+        const payload = client_payload[0..header.length];
+        readExact(context.stdin, payload) catch return;
+
+        switch (header.frame_type) {
+            .client_data => context.console.write(payload),
+            .resize => {
+                const size = protocol.parseResize(payload) catch continue;
+                context.console.resize(size.columns, size.rows);
+            },
+            .terminate => return,
+            else => unreachable,
+        }
     }
-    return WaitForSingleObject(state.process, 0) == WAIT_OBJECT_0;
+}
+
+fn reject(context: *InputContext, err: anyerror) void {
+    diag("invalid frame from the client: {s}", .{@errorName(err)});
+    context.rejected.store(true, .release);
+}
+
+fn finishProcess(session: *Session) DWORD {
+    if (WaitForSingleObject(session.process, terminate_grace_milliseconds) != WAIT_OBJECT_0) {
+        _ = TerminateJobObject(session.job, 1);
+        _ = WaitForSingleObject(session.process, INFINITE);
+    }
+    var exit_code: DWORD = 1;
+    if (GetExitCodeProcess(session.process, &exit_code) == FALSE or exit_code == STILL_ACTIVE) exit_code = 1;
+    return exit_code;
 }
 
 pub fn run(options: Options, allocator: std.mem.Allocator) u8 {
-    var state = spawn(options, allocator) catch |err| {
+    const stdin = stdHandle(STD_INPUT_HANDLE) orelse return 1;
+    const stdout = stdHandle(STD_OUTPUT_HANDLE) orelse return 1;
+    const writer = HandleWriter{ .handle = stdout };
+
+    active_session = spawn(options, allocator) catch |err| {
         diag("failed to start ConPTY: {s}", .{@errorName(err)});
-
-        if (err == error.ConPtyUnavailable) {
-            writeStdoutError("unsupported-platform: ConPTY requires Windows 10 version 1809 or later");
-        } else {
-            writeStdoutError("failed to start the ConPTY session");
-        }
-
+        protocol.writeError(writer, switch (err) {
+            error.ConPtyUnavailable => "unsupported-platform: ConPTY requires Windows 10 version 1809 or later",
+            error.ProgramNotFound => "the program was not found on PATH",
+            else => "failed to start the ConPTY session",
+        });
         return 1;
     };
+    defer closeHandle(active_session.process);
+    defer closeHandle(active_session.output);
+    defer active_session.console.close();
 
-    const stdout = stdoutHandle() catch {
-        closeConsole(&state);
-        windows.CloseHandle(state.input);
-        windows.CloseHandle(state.output);
-        windows.CloseHandle(state.process);
-        windows.CloseHandle(state.job);
-        return 1;
-    };
+    const stop = CreateEventW(null, TRUE, FALSE, null) orelse return 1;
 
-    writeFrame(HandleWriter{ .handle = stdout }, .ready, blk: {
-        var payload: [10]u8 = undefined;
-        std.mem.writeInt(u16, payload[0..2], protocol.version, .little);
-        std.mem.writeInt(u32, payload[2..6], state.pid, .little);
-        std.mem.writeInt(u32, payload[6..10], GetCurrentProcessId(), .little);
-        break :blk &payload;
-    }) catch {
-        closeConsole(&state);
-        return 1;
-    };
+    protocol.writeReady(writer, active_session.pid, GetCurrentProcessId()) catch return 1;
 
-    var output_done = std.atomic.Value(bool).init(false);
-    var output_context = OutputContext{
-        .output = state.output,
-        .stdout = stdout,
-        .done = &output_done,
-    };
-    const output_thread = std.Thread.spawn(.{}, outputLoop, .{&output_context}) catch {
-        closeConsole(&state);
-        return 1;
-    };
+    const output_context = OutputContext{ .output = active_session.output, .stdout = stdout };
+    const output_thread = std.Thread.spawn(.{}, outputLoop, .{&output_context}) catch return 1;
 
-    var payload_buffer: [protocol.max_data_length]u8 = undefined;
-    var terminate = false;
-
-    const stdin = GetStdHandle(STD_INPUT_HANDLE) orelse {
-        closeConsole(&state);
+    active_input = .{ .stdin = stdin, .console = &active_session.console, .stop = stop };
+    const input_thread = std.Thread.spawn(.{}, inputLoop, .{&active_input}) catch {
+        active_session.console.close();
         output_thread.join();
         return 1;
     };
+    input_thread.detach();
 
-    while (true) {
-        if (WaitForSingleObject(state.process, 0) == WAIT_OBJECT_0) break;
+    const waits = [_]HANDLE{ active_session.process, stop };
+    _ = WaitForMultipleObjects(waits.len, &waits, FALSE, INFINITE);
 
-        var available: DWORD = 0;
-        if (!PeekNamedPipe(stdin, null, 0, null, &available, null).toBool()) {
-            terminate = true;
-            break;
-        }
-
-        if (available >= protocol.header_length) {
-            const header = readClientFrame(stdin) catch |err| {
-                diag("invalid frame from the client: {s}", .{@errorName(err)});
-                writeStdoutError("invalid frame from the client");
-                terminate = true;
-                break;
-            };
-
-            if (header) |frame_header| {
-                const payload = readPayload(stdin, frame_header, &payload_buffer) catch {
-                    terminate = true;
-                    break;
-                };
-
-                switch (frame_header.frame_type) {
-                    .client_data => writeAllHandle(state.input, payload) catch {},
-                    .resize => {
-                        const size = protocol.parseResize(payload) catch continue;
-                        const coord = coordFor(size.columns, size.rows) catch continue;
-                        if (state.api.resize(state.console, coord) < 0) {
-                            diag("ResizePseudoConsole failed", .{});
-                        }
-                    },
-                    .terminate => terminate = true,
-                    else => {},
-                }
-            } else {
-                terminate = true;
-                break;
-            }
-        } else {
-            Sleep(10);
-        }
-    }
-
-    if (terminate) {
-        closeConsole(&state);
-        if (!waitForProcess(&state, 2000)) {
-            _ = TerminateJobObject(state.job, 1);
-            _ = TerminateProcess(state.process, 1);
-        }
-    }
-
-    var waited: u32 = 0;
-    while (!output_done.load(.acquire) and waited < 2000) {
-        Sleep(20);
-        waited += 20;
-    }
-
-    closeConsole(&state);
+    active_session.console.close();
+    const exit_code = finishProcess(&active_session);
     output_thread.join();
-    windows.CloseHandle(state.output);
-    windows.CloseHandle(state.input);
 
-    var exit_code: DWORD = 0;
-    _ = GetExitCodeProcess(state.process, &exit_code);
-    if (WaitForSingleObject(state.process, 0) != WAIT_OBJECT_0) {
-        _ = TerminateJobObject(state.job, 1);
-        _ = TerminateProcess(state.process, 1);
-        _ = WaitForSingleObject(state.process, INFINITE);
-        _ = GetExitCodeProcess(state.process, &exit_code);
-    }
-
-    windows.CloseHandle(state.process);
-    windows.CloseHandle(state.job);
-
-    writeFrame(HandleWriter{ .handle = stdout }, .exit, blk: {
-        var payload: [8]u8 = undefined;
-        std.mem.writeInt(i32, payload[0..4], @bitCast(exit_code), .little);
-        std.mem.writeInt(u32, payload[4..8], 0, .little);
-        break :blk &payload;
-    }) catch return 1;
-
+    if (active_input.rejected.load(.acquire)) protocol.writeError(writer, "invalid frame from the client");
+    protocol.writeExit(writer, @bitCast(exit_code), 0) catch return 1;
     return 0;
 }

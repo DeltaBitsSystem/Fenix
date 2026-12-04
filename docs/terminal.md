@@ -516,6 +516,16 @@ The helper creates a pseudo-terminal and starts the shell as a session leader:
   terminal. This is what makes job control, Ctrl+C and `isatty` work.
 - The helper reads the master and emits `Data` frames; it writes incoming
   `Data` frames to the master.
+- The helper is one thread around `poll(2)` on stdin, the master and a
+  `SIGCHLD` self-pipe. The master is non-blocking. Client input goes into a
+  bounded 256 KiB queue that drains on `POLLOUT`, so a large paste never
+  blocks output relay; stdin is only polled while the queue has room for a
+  full frame, which is the backpressure towards the client.
+- Each wakeup reads everything the master has (up to 64 KiB) into one `Data`
+  frame, written with a single `write(2)` including its header.
+- `SIGCHLD` ends the relay as soon as the shell exits; remaining output is
+  drained until the master is closed or idle for 100 ms, so background
+  processes holding the slave cannot keep the session alive.
 - `Resize` uses `ioctl(TIOCSWINSZ)`. The kernel sends `SIGWINCH` to the
   foreground process group.
 - The helper waits for the child and reports the exit status and signal.
@@ -524,6 +534,11 @@ The helper creates a pseudo-terminal and starts the shell as a session leader:
 - The shell's pid is reported in `Ready`; the F# runtime can force-kill the
   process group if the helper itself becomes unresponsive.
 - The helper ignores `SIGPIPE` and treats a closed stdout as termination.
+  The child restores `SIGPIPE` and `SIGCHLD` to their defaults and clears the
+  signal mask before `exec`, so pipelines such as `yes | head` behave as in
+  any other terminal.
+- `ioctl` request numbers come from `std.os.linux.T` on Linux (they differ per
+  architecture) and from fixed values on macOS.
 
 macOS uses the same code path. The helper is built for `osx-x64` and
 `osx-arm64`. Distribution signing and notarization are packaging tasks, not
@@ -541,6 +556,23 @@ The helper uses ConPTY:
   so closing Fenix cannot leave children behind.
 - The helper reads the pseudoconsole output pipe and writes `Data`; input is
   written to the input pipe.
+- Three threads, each blocking, with no polling: the main thread waits on the
+  child process and a stop event; an output thread is the only writer of
+  `Data` frames; an input thread reads client frames. `Ready`, `Error` and
+  `Exit` are written by the main thread only before the output thread starts
+  or after it has joined, so stdout needs no lock.
+- The pseudoconsole handle and its input pipe sit behind an `SRWLOCK` with an
+  open flag, so a resize or write that races with shutdown never touches a
+  closed handle. State shared with the detached input thread lives in static
+  storage.
+- The child is created suspended, assigned to the job and then resumed, so no
+  grandchild can escape the job. `STARTF_USESTDHANDLES` with invalid handles
+  keeps the child from inheriting the helper's redirected stdio.
+- A bare program name is resolved against `PATH` (adding `.exe` when there is
+  no extension) and never against the working directory, which may be an
+  untrusted project folder.
+- Win32 declarations are local `extern` functions with plain integer types
+  rather than `std.os.windows` bindings, which change between Zig releases.
 - The child is created without a visible console window. The helper itself is a
   hidden console process launched by Fenix.
 - `Ready` reports the child pid. `Exit` reports the process exit code.

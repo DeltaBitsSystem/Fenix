@@ -220,6 +220,40 @@ let unixTests =
                   (Some { ExitCode = 7; Signal = None })
                   "The exit code is preserved")
 
+          testCase "a large paste reaches an echoing program without deadlocking" (fun () ->
+              guardUnix ()
+              use session = startSession "/bin/cat" [] { Columns = 80; Rows = 24 }
+              use recorder = new Recorder(session)
+              let line = String('x', 99) + "\n"
+              let paste = Encoding.ASCII.GetBytes(String.replicate 5000 line)
+
+              let writer =
+                  Tasks.Task.Run(fun () ->
+                      session.Write paste
+                      session.Write [| 0x04uy |])
+
+              Expect.isTrue (writer.Wait 10000) "Writing half a megabyte to the terminal completes"
+              Expect.isTrue (recorder.Wait 10000) "cat reaches end of input and exits"
+
+              Expect.isGreaterThanOrEqual
+                  (recorder.Text |> Seq.filter ((=) 'x') |> Seq.length)
+                  (2 * 5000 * 99)
+                  "Both the echo and the program output arrive")
+
+          testCase "the shell starts with default signal dispositions" (fun () ->
+              guardUnix ()
+
+              use session =
+                  startSession "/bin/sh" [ "-c"; "yes | head -n 1 >/dev/null; echo done" ] { Columns = 80; Rows = 24 }
+
+              use recorder = new Recorder(session)
+              Expect.isTrue (recorder.Wait 10000) "The pipeline finishes"
+              Expect.stringContains recorder.Text "done" "The shell continues after the pipeline"
+
+              Expect.isFalse
+                  (recorder.Text.Contains("Broken pipe", StringComparison.OrdinalIgnoreCase))
+                  "SIGPIPE ends the writer silently instead of being ignored")
+
           testCase "a signalled child reports the signal" (fun () ->
               guardUnix ()
 
@@ -352,6 +386,29 @@ let windowsTests =
                   (terminalEvent recorder.Events)
                   (Some { ExitCode = 7; Signal = None })
                   "The exit code is preserved")
+
+          testCase "a bare program name is resolved on PATH" (fun () ->
+              guardWindows ()
+              use session = startSession "cmd" [ "/c"; "echo found" ] { Columns = 80; Rows = 24 }
+              use recorder = new Recorder(session)
+              Expect.isTrue (recorder.Wait 10000) "The shell exits"
+              Expect.stringContains recorder.Text "found" "cmd without extension or directory starts")
+
+          testCase "a large paste reaches the console without deadlocking" (fun () ->
+              guardWindows ()
+              use session = startSession "cmd.exe" [] { Columns = 80; Rows = 24 }
+              use recorder = new Recorder(session)
+
+              let paste =
+                  Encoding.ASCII.GetBytes(String.replicate 2000 ("rem " + String('x', 95) + "\r"))
+
+              let writer =
+                  Tasks.Task.Run(fun () ->
+                      session.Write paste
+                      session.Write(Encoding.ASCII.GetBytes "exit\r"))
+
+              Expect.isTrue (writer.Wait 20000) "Writing the paste completes"
+              Expect.isTrue (recorder.Wait 20000) "cmd processes the paste and exits")
 
           testCase "ConPTY accepts a resize" (fun () ->
               guardWindows ()

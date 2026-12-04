@@ -4,6 +4,7 @@ pub const version: u16 = 1;
 pub const header_length: usize = 5;
 pub const max_frame_length: usize = 1024 * 1024;
 pub const max_data_length: usize = 64 * 1024;
+pub const max_data_frame_length: usize = header_length + max_data_length;
 
 pub const FrameType = enum(u8) {
     ready = 0x01,
@@ -30,11 +31,26 @@ pub fn writeFrame(writer: anytype, frame_type: FrameType, payload: []const u8) !
     if (frame_type == .data and payload.len > max_data_length) return error.DataTooLarge;
 
     var header: [header_length]u8 = undefined;
-    header[0] = @intFromEnum(frame_type);
-    std.mem.writeInt(u32, header[1..5], @intCast(payload.len), .little);
+    encodeHeader(&header, frame_type, payload.len);
 
     try writer.writeAll(&header);
     try writer.writeAll(payload);
+}
+
+pub fn encodeHeader(destination: *[header_length]u8, frame_type: FrameType, length: usize) void {
+    std.debug.assert(length <= max_frame_length);
+    destination[0] = @backingInt(frame_type);
+    std.mem.writeInt(u32, destination[1..5], @intCast(length), .little);
+}
+
+pub fn encodeDataFrame(frame: *[max_data_frame_length]u8, length: usize) []const u8 {
+    std.debug.assert(length <= max_data_length);
+    encodeHeader(frame[0..header_length], .data, length);
+    return frame[0 .. header_length + length];
+}
+
+pub fn dataPayload(frame: *[max_data_frame_length]u8) []u8 {
+    return frame[header_length..];
 }
 
 pub fn decodeHeader(bytes: *const [header_length]u8) !Header {
@@ -61,18 +77,28 @@ pub fn validateClientFrame(header: Header) !void {
     }
 }
 
-pub fn writeReady(writer: anytype, child_pid: u32, helper_pid: u32) !void {
+pub fn readyPayload(child_pid: u32, helper_pid: u32) [10]u8 {
     var payload: [10]u8 = undefined;
     std.mem.writeInt(u16, payload[0..2], version, .little);
     std.mem.writeInt(u32, payload[2..6], child_pid, .little);
     std.mem.writeInt(u32, payload[6..10], helper_pid, .little);
+    return payload;
+}
+
+pub fn exitPayload(exit_code: i32, signal: u32) [8]u8 {
+    var payload: [8]u8 = undefined;
+    std.mem.writeInt(i32, payload[0..4], exit_code, .little);
+    std.mem.writeInt(u32, payload[4..8], signal, .little);
+    return payload;
+}
+
+pub fn writeReady(writer: anytype, child_pid: u32, helper_pid: u32) !void {
+    const payload = readyPayload(child_pid, helper_pid);
     try writeFrame(writer, .ready, &payload);
 }
 
 pub fn writeExit(writer: anytype, exit_code: i32, signal: u32) !void {
-    var payload: [8]u8 = undefined;
-    std.mem.writeInt(i32, payload[0..4], exit_code, .little);
-    std.mem.writeInt(u32, payload[4..8], signal, .little);
+    const payload = exitPayload(exit_code, signal);
     try writeFrame(writer, .exit, &payload);
 }
 
@@ -125,4 +151,25 @@ test "client frames are validated" {
     try validateClientFrame(.{ .frame_type = .resize, .length = 4 });
     try validateClientFrame(.{ .frame_type = .terminate, .length = 0 });
     try validateClientFrame(.{ .frame_type = .client_data, .length = max_data_length });
+}
+
+test "data frames are encoded in place with their header" {
+    var frame: [max_data_frame_length]u8 = undefined;
+    @memcpy(dataPayload(&frame)[0..5], "hello");
+    const encoded = encodeDataFrame(&frame, 5);
+    try std.testing.expectEqual(@as(usize, header_length + 5), encoded.len);
+    const header = try decodeHeader(encoded[0..header_length]);
+    try std.testing.expectEqual(FrameType.data, header.frame_type);
+    try std.testing.expectEqual(@as(u32, 5), header.length);
+    try std.testing.expectEqualStrings("hello", encoded[header_length..]);
+}
+
+test "ready and exit payloads are little endian" {
+    const ready = readyPayload(0x01020304, 7);
+    try std.testing.expectEqual(version, std.mem.readInt(u16, ready[0..2], .little));
+    try std.testing.expectEqual(@as(u32, 0x01020304), std.mem.readInt(u32, ready[2..6], .little));
+    try std.testing.expectEqual(@as(u32, 7), std.mem.readInt(u32, ready[6..10], .little));
+    const exit = exitPayload(-1, 15);
+    try std.testing.expectEqual(@as(i32, -1), std.mem.readInt(i32, exit[0..4], .little));
+    try std.testing.expectEqual(@as(u32, 15), std.mem.readInt(u32, exit[4..8], .little));
 }
