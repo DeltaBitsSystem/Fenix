@@ -44,6 +44,16 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   suspended before assigning the job, resolved bare program names on `PATH`
   and guarded console handles against use after close.
 
+### Packaging
+
+- Added local NuGet packaging: `scripts/pack-local.sh [--verify]` packs every
+  library into `~/.fenix/packages` with a unique dev version and builds a clean
+  consumer; `Fenix.Desktop` is the meta-package for apps (`docs/packages.md`).
+- Studio's new desktop projects consume `Fenix.Desktop` from the local feed
+  instead of referencing the checkout.
+- Packages declare FSharp.Core 10.1.300 so new apps restore without downgrade
+  errors; `Fenix.Terminal` is published because `Fenix.Controls` uses it.
+
 ### Renderer
 
 - Added the WebGPU UI stack and the first engine slice (`70d4d10`).

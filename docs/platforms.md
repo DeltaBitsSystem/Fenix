@@ -8,13 +8,13 @@ runs below pass on that platform and the date is recorded here.
 
 | Platform | Status | Window/input | Renderer | Notes |
 |---|---|---|---|---|
-| Linux X11 | Validated | SDL3 | Skia software raster | Primary development path; samples and Studio smoke-run here |
+| Linux X11 | Validated | SDL3 | WebGPU (wgpu) | Primary development path; samples and Studio smoke-run here |
 | Linux headless | Validated | `Fenix.Platform.Headless` | Fake canvas in tests | Used by the Expecto suites; no display or native assets |
-| Linux Wayland | Experimental | SDL3 (SDL-selected backend) | Skia software raster | No native Wayland validation; decision tracked by P8.T6 |
-| Windows | CI-authored, not executed | SDL3 | Skia software raster | CI matrix exists but no runner has executed it yet; DPI/IME/clipboard unverified |
-| macOS | CI-authored, not executed | SDL3 | Skia software raster | Same caveat; Retina scale and Cmd semantics unverified |
-| Android | Planned | P8.T7 | Skia (planned) | Workload and host adapter not started |
-| iOS | Planned | P8.T7 | Skia (planned) | AOT and lifecycle requirements not started |
+| Linux Wayland | Experimental | SDL3 (SDL-selected backend) | WebGPU (wgpu) | No native Wayland validation; decision tracked by P8.T6 |
+| Windows | CI-authored, not executed | SDL3 | WebGPU (wgpu) | CI matrix exists but no runner has executed it yet; DPI/IME/clipboard unverified |
+| macOS | CI-authored, not executed | SDL3 | WebGPU (wgpu) | Same caveat; Retina scale and Cmd semantics unverified |
+| Android | Planned | P8.T7 | WebGPU (planned) | Workload and host adapter not started |
+| iOS | Planned | P8.T7 | WebGPU (planned) | AOT and lifecycle requirements not started |
 
 Status meanings:
 
@@ -53,9 +53,9 @@ Status meanings:
 
 ## Rendering
 
-The validated path is CPU rasterization through Skia into an SDL window
-(`Fenix.Presentation.Skia.Sdl`). GPU surfaces and platform-native presentation
-are not validated. Mobile heads will need their own presentation adapters.
+The validated path is WebGPU (wgpu-native) presenting into an SDL3 window
+(`Fenix.Presentation.WebGPU.Sdl`). Other platforms' surfaces are not validated.
+Mobile heads will need their own presentation adapters.
 
 ## Reproduce the Linux smoke run
 
