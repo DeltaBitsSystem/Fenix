@@ -8,7 +8,11 @@
     <Compile Include="PaintTests.fs" />
     <Compile Include="SemanticsTests.fs" />
     <Compile Include="ThemeTests.fs" />
+    <Compile Include="TooltipTests.fs" />
     <Compile Include="Tests.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FsCheck" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />

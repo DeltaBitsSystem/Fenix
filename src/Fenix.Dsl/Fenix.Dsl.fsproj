@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Types.fs" />
+    <Compile Include="ThemeRecipe.fs" />
     <Compile Include="ThemeCatalog.fs" />
     <Compile Include="ControlState.fs" />
     <Compile Include="Semantics.fs" />
@@ -14,6 +15,7 @@
     <Compile Include="ToLayout.fs" />
     <Compile Include="HitTest.fs" />
     <Compile Include="Paint.fs" />
+    <Compile Include="Tooltip.fs" />
     <Compile Include="SemanticTree.fs" />
     <Compile Include="ContrastAudit.fs" />
   </ItemGroup>

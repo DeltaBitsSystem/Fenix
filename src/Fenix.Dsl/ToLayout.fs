@@ -74,10 +74,15 @@ module ToLayout =
                 match element.Text, textStyle with
                 | Some txt, Some style when textMeasureContent.IsNone ->
                     let size = TextLayout.measure measureText style false textMaxLines infinityf txt
+                    let pad = element.Style.Padding
 
                     { element.Style with
-                        Width = element.Style.Width |> Option.orElse (Some(Dim.Px size.Width))
-                        Height = element.Style.Height |> Option.orElse (Some(Dim.Px size.Height)) }
+                        Width =
+                            element.Style.Width
+                            |> Option.orElse (Some(Dim.Px(size.Width + pad.Left + pad.Right)))
+                        Height =
+                            element.Style.Height
+                            |> Option.orElse (Some(Dim.Px(size.Height + pad.Top + pad.Bottom))) }
                 | _ -> element.Style
             | TextBlock ->
                 let data = element.TextBlockData |> Option.defaultValue TextBlockData.Default

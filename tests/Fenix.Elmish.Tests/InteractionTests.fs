@@ -58,6 +58,53 @@ let tests =
               Expect.equal disabledClicks 0 "Disabled actions must not dispatch"
               Expect.equal enabledClicks 1 "Tab and Enter can activate ordinary DSL buttons"
           }
+          test "a button click is consumed before app input mapping" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable buttonClicks = 0
+              let mutable leakedInputs = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              window.PublishInput(
+                                  pointerEvent { X = 5f; Y = 5f } (Some Primary) (Set.singleton Primary)
+                              )
+
+                              window.PublishInput(pointerEvent { X = 5f; Y = 5f } (Some Primary) Set.empty))
+                  )
+
+              let view () _ =
+                  vstack
+                      []
+                      [ button
+                            "hit"
+                            [ width 200f
+                              height 32f
+                              onClick (fun () -> buttonClicks <- buttonClicks + 1) ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> (), Cmd.none) (fun () () -> (), Cmd.none) view
+
+              Render.run
+                  window
+                  presenter
+                  Color.Black
+                  theme
+                  (fun _ ->
+                      leakedInputs <- leakedInputs + 1
+                      None)
+                  view
+                  program
+
+              Expect.equal buttonClicks 1 "the button receives the click"
+
+              Expect.equal
+                  leakedInputs
+                  0
+                  "a UI click must not also reach the application input mapping"
+          }
           test "explicit focus requests apply once and do not steal later pointer focus" {
               use app = new HeadlessApplicationHost()
               let window = createWindow app

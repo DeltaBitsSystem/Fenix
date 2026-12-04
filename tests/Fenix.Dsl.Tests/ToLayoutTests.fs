@@ -34,6 +34,27 @@ let tests =
               Expect.isLessThanOrEqual label.Rect.Width 200f "The grow share constrains the wrap width"
               Expect.isGreaterThan label.Rect.Height 20f "Wrapped lines contribute their full height"
           }
+          test "text padding adds to the measured size" {
+              let measureText (txt: string) (ts: TextStyle) =
+                  { Width = float32 txt.Length * 8f
+                    Height = 16f
+                    Baseline = 12f }
+
+              let plain =
+                  toLayoutNode measureText (text "abcd" [ textStyle TextStyle.Default; padding 4f ])
+
+              Expect.equal plain.Layout.Width (Some(Dim.Px 40f)) "Content 32 plus 4 on each side"
+              Expect.equal plain.Layout.Height (Some(Dim.Px 24f)) "Content 16 plus 4 on each side"
+
+              let wrapped =
+                  vstack
+                      [ width 200f; height 200f; align Align.Start ]
+                      [ text "abcd" [ textStyle TextStyle.Default; textWrap true; paddingTop 16f ] ]
+                  |> toLayoutNode measureText
+                  |> LayoutCompute.compute { Width = 200f; Height = 200f }
+
+              Expect.equal wrapped.Children.[0].Rect.Height 32f "Wrapped text keeps its top padding"
+          }
           test "simple box with fixed size" {
               let elem =
                   { Element.Default with

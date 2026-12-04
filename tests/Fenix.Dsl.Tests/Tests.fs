@@ -16,4 +16,5 @@ let main argv =
               HitTestTests.tests
               PaintTests.tests
               SemanticsTests.tests
-              ThemeTests.tests ])
+              ThemeTests.tests
+              TooltipTests.tests ])

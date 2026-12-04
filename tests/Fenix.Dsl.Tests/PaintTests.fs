@@ -96,6 +96,33 @@ let tests =
               | RecordedCall.DrawRect _ -> ()
               | _ -> failtest "Should be DrawRect"
           }
+          test "paint stops at the last laid-out child when the tree has more children" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let child =
+                  { Element.Default with
+                      Background = Some { Color = Color.rgb 0uy 0uy 255uy } }
+
+              let elem =
+                  { Element.Default with
+                      Children = [ child; child ] }
+
+              let result =
+                  { makeResult (0f, 0f, 100f, 50f) with
+                      Children = [| makeResult (0f, 0f, 50f, 50f) |] }
+
+              let measure _ _ =
+                  { Width = 80f
+                    Height = 16f
+                    Baseline = 13f }
+
+              let painting =
+                  System.Threading.Tasks.Task.Run(fun () -> Fenix.Dsl.Paint.paint measure canvas elem result)
+
+              Expect.isTrue (painting.Wait(System.TimeSpan.FromSeconds 5.0)) "Paint finishes"
+              Expect.equal calls.Value.Length 1 "Only the laid-out child is painted"
+          }
           test "paint draws text centered" {
               let calls = ref []
               let canvas = RecordingCanvas(calls) :> ICanvas

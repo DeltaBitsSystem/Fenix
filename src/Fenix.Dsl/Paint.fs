@@ -200,7 +200,11 @@ module Paint =
                 elif hovered then ThemeControlState.Hover
                 else ThemeControlState.Normal
 
-            let buttonStyle = theme.Button.For visualState
+            let buttonStyle =
+                if flag ElementKeys.Ghost element then
+                    theme.GhostButton.For visualState
+                else
+                    theme.Button.For visualState
 
             let tint color =
                 if pressed then
@@ -322,7 +326,9 @@ module Paint =
                     let metrics = measureText (if visible.IsEmpty then "" else visible.Head) textStyle
                     let lineHeight = metrics.Height
                     let totalHeight = lineHeight * float32 visible.Length
-                    let startY = result.Rect.Y + (result.Rect.Height - totalHeight) / 2f
+                    let padding = element.Style.Padding
+                    let contentHeight = result.Rect.Height - padding.Top - padding.Bottom
+                    let startY = result.Rect.Y + padding.Top + (contentHeight - totalHeight) / 2f
 
                     visible
                     |> List.iteri (fun index line ->
@@ -339,7 +345,10 @@ module Paint =
                         let x =
                             match align with
                             | TextAlign.Left -> result.Rect.X + element.Style.Padding.Left
-                            | TextAlign.Center -> result.Rect.X + (result.Rect.Width - textSize.Width) / 2f
+                            | TextAlign.Center ->
+                                result.Rect.X
+                                + padding.Left
+                                + (result.Rect.Width - horizontalPadding - textSize.Width) / 2f
                             | TextAlign.Right ->
                                 result.Rect.X + result.Rect.Width - textSize.Width - element.Style.Padding.Right
 
@@ -353,13 +362,10 @@ module Paint =
             let mutable i = 0
             let childResults = result.Children
 
-            while not (List.isEmpty childElems) do
-                match childElems with
-                | ce :: rest when i < childResults.Length ->
-                    paint measureText canvas ce childResults.[i]
-                    childElems <- rest
-                    i <- i + 1
-                | _ -> ()
+            while i < childResults.Length && not (List.isEmpty childElems) do
+                paint measureText canvas childElems.Head childResults.[i]
+                childElems <- childElems.Tail
+                i <- i + 1
 
         let focused =
             match element.Extra.TryFind ElementKeys.IsFocused with

@@ -244,6 +244,16 @@ module Props =
             { e with
                 Extra = e.Extra.Add(ElementKeys.TextWrap, box v) }
 
+    let ghost: Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.Ghost, box true) }
+
+    let tooltip (text: string) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.Tooltip, box text) }
+
     let textMaxLines (v: int) : Prop =
         fun e ->
             { e with

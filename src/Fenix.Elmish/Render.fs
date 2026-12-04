@@ -269,6 +269,39 @@ module Render =
             pressedPath <- None
             handled
 
+        let tooltipClock = Stopwatch.StartNew()
+        let mutable tooltip = Tooltip.initial
+        let mutable tooltipTimer: Timer option = None
+
+        let scheduleTooltip () =
+            tooltipTimer |> Option.iter (fun timer -> timer.Dispose())
+
+            tooltipTimer <-
+                Some(
+                    new Timer(
+                        (fun _ -> window.Dispatcher.Post(fun () -> window.RequestFrame())),
+                        null,
+                        Tooltip.delay + System.TimeSpan.FromMilliseconds 20.0,
+                        Timeout.InfiniteTimeSpan
+                    )
+                )
+
+        let updateTooltip (point: Point) chain =
+            let now = tooltipClock.Elapsed
+            let wasVisible = Tooltip.visible now tooltip
+            let previousText = tooltip.Text
+            tooltip <- Tooltip.hover now point (Tooltip.textOf chain) tooltip
+
+            if tooltip.Text.IsSome && tooltip.Text <> previousText then
+                scheduleTooltip ()
+
+            wasVisible <> Tooltip.visible now tooltip
+
+        let dismissTooltip () =
+            let wasVisible = Tooltip.visible tooltipClock.Elapsed tooltip
+            tooltip <- Tooltip.dismiss tooltip
+            wasVisible
+
         let mutable hoveredTarget: (string option * Element) option = None
         let mutable hoveredPaths: Set<int list> = Set.empty
         let mutable hoveredCursor: Cursor option = None
@@ -326,7 +359,9 @@ module Render =
                 hoveredCursor <- cursor
                 window.Cursor.SetCursor(cursor |> Option.defaultValue Cursor.Default)
 
-            changed || cursorChanged || previousPaths <> hoveredPaths
+            let tooltipChanged = updateTooltip point (pointerChain point)
+
+            changed || cursorChanged || tooltipChanged || previousPaths <> hoveredPaths
 
         let routePointerMove (pointer: PointerEvent) =
             let hoverChanged = updateHover pointer.Position
@@ -361,6 +396,17 @@ module Render =
             Logger.verbose LogArea.Input (obj ()) (sprintf "Input: %A" (evt.GetType().Name))
             let mutable consumed = false
             let mutable repaint = false
+
+            let tooltipRepaint =
+                match evt with
+                | Key _ -> dismissTooltip ()
+                | Pointer pointer when
+                    pointer.ChangedButton.IsSome
+                    || pointer.WheelDelta.X <> 0f
+                    || pointer.WheelDelta.Y <> 0f
+                    ->
+                    dismissTooltip ()
+                | _ -> false
 
             match evt with
             | Key keyEvent ->
@@ -443,11 +489,18 @@ module Render =
                     | Some button -> pointer.Buttons.Contains button
                     | None -> false
 
-                repaint <-
+                let wasUiPress = pressedPath.IsSome
+
+                let routed =
                     if pressed then
                         routePointerPress pointer
                     else
                         routePointerRelease pointer
+
+                if routed || (not pressed && wasUiPress) then
+                    consumed <- true
+
+                repaint <- routed
             | Pointer pointer -> repaint <- routePointerMove pointer
             | TextCommitted text ->
                 match focusedElement () with
@@ -480,7 +533,7 @@ module Render =
                 | Some msg -> dispatch msg
                 | None -> ()
 
-            if repaint then
+            if repaint || tooltipRepaint then
                 window.RequestFrame()
 
         if window.Dispatcher.CheckAccess() then
@@ -626,6 +679,9 @@ module Render =
                                 |> markFocus focusState.FocusedKey
 
                             Paint.paint mt canvas painted result
+
+                            if Tooltip.visible tooltipClock.Elapsed tooltip then
+                                Tooltip.paint (theme stateModel) canvas size tooltip
 
                             DebugOverlay.update overlayState layoutMs result
                             DebugOverlay.render canvas overlayConfig overlayState size

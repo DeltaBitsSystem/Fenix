@@ -210,12 +210,12 @@ type ThemeMetrics =
           ScrollbarWidth = 8f
           FocusWidth = 2f
           BorderWidth = 1f
-          MenuBarHeight = 34f
-          ToolbarHeight = 42f
-          PanelHeaderHeight = 36f
-          TabBarHeight = 36f
-          StatusBarHeight = 26f
-          RailWidth = 84f }
+          MenuBarHeight = 32f
+          ToolbarHeight = 36f
+          PanelHeaderHeight = 32f
+          TabBarHeight = 32f
+          StatusBarHeight = 24f
+          RailWidth = 44f }
 
     static member Compact =
         { ThemeMetrics.Comfortable with
@@ -231,7 +231,13 @@ type ThemeMetrics =
             RadioSize = 14f
             SliderHeight = 4f
             SliderThumb = 12f
-            ScrollbarWidth = 8f }
+            ScrollbarWidth = 8f
+            MenuBarHeight = 28f
+            ToolbarHeight = 32f
+            PanelHeaderHeight = 28f
+            TabBarHeight = 28f
+            StatusBarHeight = 24f
+            RailWidth = 40f }
 
 type ThemeEditor =
     { Background: Color
@@ -368,6 +374,7 @@ type Theme =
       Typography: ThemeTypography
       Metrics: ThemeMetrics
       Button: ThemeControl
+      GhostButton: ThemeControl
       TextField: ThemeControl
       Checkbox: ThemeControl
       RadioButton: ThemeControl
@@ -389,361 +396,8 @@ type Theme =
       Overlay: Color
       Grid: Color }
 
-    static member Default =
-        let ts family size color bold italic =
-            { FontFamily = family
-              Size = size
-              Color = color
-              Bold = bold
-              Italic = italic }
-
-        let state background foreground border =
-            { Background = background
-              Foreground = foreground
-              Border = border }
-
-        let textPrimary = ts "Inter" 16f (Color.rgb 230uy 237uy 243uy) false false
-        let textSecondary = ts "Inter" 14f (Color.rgb 166uy 180uy 197uy) false false
-        let textMuted = ts "Inter" 12f (Color.rgb 113uy 128uy 150uy) false false
-        let textDim = ts "Inter" 14f (Color.rgb 208uy 217uy 228uy) false false
-        let textOnAccent = ts "Inter" 14f Color.White false false
-        let accent = Color.rgb 37uy 99uy 235uy
-        let accentHover = Color.rgb 29uy 78uy 216uy
-        let accentSubtle = Color.rgb 30uy 58uy 138uy
-        let surface = Color.rgb 17uy 22uy 29uy
-        let surfaceRaised = Color.rgb 26uy 33uy 43uy
-        let border = Color.rgb 42uy 52uy 65uy
-        let background = Color.rgb 11uy 15uy 20uy
-        let hoverBackground = Color.rgb 32uy 40uy 51uy
-        let pressedBackground = Color.rgb 22uy 28uy 36uy
-        let disabledBackground = Color.rgb 18uy 23uy 30uy
-        let disabledForeground = Color.rgb 100uy 115uy 134uy
-        let hoverBorder = Color.rgb 107uy 161uy 255uy
-        let pressedBorder = accent
-        let transparent = Color.Transparent
-        let metrics = ThemeMetrics.Comfortable
-
-        let typography =
-            { Display = ts "Inter" 24f textPrimary.Color true false
-              Title = ts "Inter" 20f textPrimary.Color true false
-              Heading = ts "Inter" 16f textPrimary.Color true false
-              Body = textPrimary
-              Label = ts "Inter" 12f textSecondary.Color false false
-              Caption = ts "Inter" 11f textMuted.Color false false
-              Code = ts "JetBrains Mono" 13f textPrimary.Color false false
-              UiFamily = "Inter"
-              MonoFamily = "JetBrains Mono" }
-
-        let terminal =
-            { Background = background
-              Foreground = textPrimary.Color
-              Cursor = accent
-              CursorText = Color.White
-              Selection = Color.rgba 37uy 99uy 235uy 80uy
-              SelectionText = textPrimary.Color
-              Black = Color.rgb 30uy 34uy 42uy
-              Red = Color.rgb 224uy 108uy 117uy
-              Green = Color.rgb 152uy 195uy 121uy
-              Yellow = Color.rgb 229uy 192uy 123uy
-              Blue = Color.rgb 97uy 175uy 239uy
-              Magenta = Color.rgb 198uy 120uy 221uy
-              Cyan = Color.rgb 86uy 182uy 194uy
-              White = Color.rgb 171uy 178uy 191uy
-              BrightBlack = Color.rgb 92uy 99uy 112uy
-              BrightRed = Color.rgb 255uy 121uy 128uy
-              BrightGreen = Color.rgb 186uy 230uy 150uy
-              BrightYellow = Color.rgb 255uy 224uy 138uy
-              BrightBlue = Color.rgb 130uy 200uy 255uy
-              BrightMagenta = Color.rgb 220uy 150uy 255uy
-              BrightCyan = Color.rgb 120uy 220uy 232uy
-              BrightWhite = Color.rgb 255uy 255uy 255uy
-              FontFamily = "JetBrains Mono"
-              FontSize = 13f
-              LineHeight = 1.3f
-              Padding = 8f }
-
-        let button =
-            ThemeControl.create
-                (state transparent textPrimary.Color transparent)
-                (state hoverBackground textPrimary.Color hoverBorder)
-                (state pressedBackground textPrimary.Color pressedBorder)
-                (state accent textOnAccent.Color accent)
-                (state disabledBackground disabledForeground disabledForeground)
-                (state transparent textPrimary.Color accent)
-                metrics.ControlRadius
-                (Edges.Uniform 8f)
-                metrics.ButtonHeight
-                0f
-
-        let textField =
-            ThemeControl.simple
-                pressedBackground
-                textPrimary.Color
-                border
-                pressedBackground
-                pressedBackground
-                accentSubtle
-                disabledBackground
-                disabledForeground
-                accent
-                metrics.ControlRadius
-                (Edges.Uniform 8f)
-                metrics.InputHeight
-                0f
-
-        let check =
-            ThemeControl.simple
-                transparent
-                textPrimary.Color
-                border
-                hoverBackground
-                pressedBackground
-                accent
-                disabledBackground
-                disabledForeground
-                accent
-                metrics.ControlRadius
-                Edges.Zero
-                metrics.CheckboxSize
-                metrics.CheckboxSize
-
-        let menuItem =
-            ThemeControl.simple
-                transparent
-                textDim.Color
-                transparent
-                hoverBackground
-                pressedBackground
-                accent
-                disabledBackground
-                disabledForeground
-                accent
-                metrics.ControlRadius
-                (Edges.Uniform 8f)
-                metrics.MenuItemHeight
-                0f
-
-        let tab =
-            ThemeControl.simple
-                transparent
-                textSecondary.Color
-                transparent
-                hoverBackground
-                pressedBackground
-                accent
-                disabledBackground
-                disabledForeground
-                accent
-                metrics.ControlRadius
-                (Edges.Uniform 8f)
-                metrics.TabHeight
-                0f
-
-        let tableRow =
-            ThemeControl.simple
-                background
-                textPrimary.Color
-                transparent
-                hoverBackground
-                pressedBackground
-                accentSubtle
-                disabledBackground
-                disabledForeground
-                accent
-                0f
-                Edges.Zero
-                metrics.ButtonHeight
-                0f
-
-        let treeItem =
-            ThemeControl.simple
-                transparent
-                textPrimary.Color
-                transparent
-                hoverBackground
-                pressedBackground
-                accentSubtle
-                disabledBackground
-                disabledForeground
-                accent
-                metrics.ControlRadius
-                (Edges.Uniform 4f)
-                metrics.ButtonHeight
-                0f
-
-        let tooltip =
-            ThemeControl.simple
-                surfaceRaised
-                textPrimary.Color
-                border
-                surfaceRaised
-                surfaceRaised
-                surfaceRaised
-                disabledBackground
-                disabledForeground
-                accent
-                metrics.ControlRadius
-                (Edges.Uniform 8f)
-                24f
-                0f
-
-        { Name = "Fenix Dark"
-          Variant = Dark
-          Density = Comfortable
-          Background = background
-          Surface = surface
-          SurfaceRaised = surfaceRaised
-          Accent =
-            { Primary = accent
-              Hover = accentHover
-              Subtle = accentSubtle }
-          Text =
-            { Primary = textPrimary
-              Secondary = textSecondary
-              Muted = textMuted
-              Dim = textDim
-              OnAccent = textOnAccent }
-          Border = { Default = border; Width = 1f }
-          BorderWidth = 1f
-          Danger = Color.rgb 239uy 68uy 68uy
-          Success = Color.rgb 34uy 197uy 94uy
-          Warning = Color.rgb 234uy 179uy 8uy
-          Info = Color.rgb 56uy 189uy 248uy
-          CornerRadius = metrics.ControlRadius
-          Gap = metrics.SpacingMd
-          Input =
-            { Background = pressedBackground
-              Border = border
-              Text = textPrimary.Color
-              Placeholder = textSecondary.Color
-              Caret = textPrimary.Color
-              Selection = accentSubtle
-              SelectionText = textPrimary.Color
-              HoverBorder = hoverBorder
-              FocusBorder = accent
-              DisabledBackground = disabledBackground
-              DisabledText = disabledForeground
-              Height = metrics.InputHeight
-              Radius = metrics.ControlRadius
-              Padding = Edges.Uniform 8f }
-          Slider =
-            { Track = hoverBackground
-              Fill = accent
-              Thumb = Color.White
-              ThumbHover = Color.rgb 219uy 234uy 254uy
-              ThumbPressed = Color.rgb 191uy 219uy 254uy
-              DisabledTrack = disabledBackground
-              DisabledFill = disabledForeground
-              DisabledThumb = disabledForeground
-              Height = metrics.SliderHeight
-              ThumbSize = metrics.SliderThumb }
-          Interactive =
-            { HoverBackground = hoverBackground
-              PressedBackground = pressedBackground
-              HoverBorder = hoverBorder
-              PressedBorder = pressedBorder
-              DisabledBackground = disabledBackground
-              DisabledForeground = disabledForeground }
-          Chrome =
-            { MenuBar = background
-              Toolbar = surface
-              Sidebar = Color.rgb 13uy 17uy 23uy
-              StatusBar = background
-              Canvas = background
-              Border = border }
-          Typography = typography
-          Metrics = metrics
-          Button = button
-          TextField = textField
-          Checkbox = check
-          RadioButton =
-            { check with
-                Radius = metrics.RadioSize / 2f }
-          MenuItem = menuItem
-          Tab = tab
-          TableRow = tableRow
-          TreeItem = treeItem
-          Tooltip = tooltip
-          Editor =
-            { Background = background
-              Gutter = Color.rgb 9uy 12uy 17uy
-              GutterBorder = border
-              CurrentLine = Color.rgba 255uy 255uy 255uy 8uy
-              Selection = Color.rgba 76uy 141uy 255uy 60uy
-              LineNumber = Color.rgb 74uy 90uy 109uy
-              ActiveLineNumber = textSecondary.Color
-              Cursor = accent
-              IndentGuide = Color.rgba 255uy 255uy 255uy 10uy }
-          Dialog =
-            { Surface = surfaceRaised
-              TitleBackground = pressedBackground
-              TitleText = textPrimary.Color
-              BodyText = textSecondary.Color
-              Scrim = Color.rgba 0uy 0uy 0uy 160uy
-              Border = border
-              Radius = metrics.ControlRadius }
-          Scrollbar =
-            { Track = Color.rgba 255uy 255uy 255uy 10uy
-              Thumb = Color.rgba 180uy 190uy 205uy 110uy
-              ThumbHover = Color.rgba 180uy 190uy 205uy 160uy
-              ThumbPressed = accent
-              Width = metrics.ScrollbarWidth
-              Radius = 4f }
-          Table =
-            { HeaderBackground = surface
-              HeaderText = textSecondary.Color
-              RowBackground = background
-              AlternateRowBackground = surface
-              RowText = textPrimary.Color
-              Grid = border
-              SelectedBackground = accentSubtle
-              SelectedText = textPrimary.Color }
-          Syntax =
-            { Keyword = Color.rgb 86uy 156uy 214uy
-              StringLiteral = Color.rgb 214uy 157uy 133uy
-              Comment = Color.rgb 87uy 166uy 74uy
-              NumberLiteral = Color.rgb 181uy 206uy 168uy
-              TypeName = Color.rgb 78uy 201uy 176uy
-              FunctionName = Color.rgb 220uy 220uy 170uy
-              Operator = Color.rgb 212uy 212uy 212uy
-              Punctuation = Color.rgb 160uy 160uy 160uy
-              Attribute = Color.rgb 216uy 160uy 223uy
-              MultiLineComment = Color.rgb 87uy 166uy 74uy
-              MultiLineString = Color.rgb 214uy 157uy 133uy
-              QuotedIdentifier = Color.rgb 220uy 220uy 170uy
-              LineNumber = Color.rgb 110uy 110uy 110uy
-              CurrentLine = Color.rgba 255uy 255uy 255uy 15uy
-              Selection = Color.rgba 59uy 130uy 246uy 90uy
-              Gutter = pressedBackground }
-          Diff =
-            { Addition = Color.rgb 34uy 197uy 94uy
-              Deletion = Color.rgb 239uy 68uy 68uy
-              Hunk = accent
-              Header = textPrimary.Color
-              Context = textSecondary.Color }
-          Output =
-            { Info = Color.rgb 56uy 189uy 248uy
-              Success = Color.rgb 34uy 197uy 94uy
-              Warning = Color.rgb 234uy 179uy 8uy
-              Error = Color.rgb 239uy 68uy 68uy
-              Text = textPrimary.Color
-              Background = background }
-          Terminal = terminal
-          Icons =
-            { Tint = textSecondary.Color
-              HoverTint = textPrimary.Color
-              DisabledTint = disabledForeground
-              Size = 24f }
-          Focus =
-            { Color = accent
-              Width = metrics.FocusWidth
-              Offset = 1f
-              Radius = metrics.ControlRadius }
-          Overlay = Color.rgba 0uy 0uy 0uy 160uy
-          Grid = Color.rgba 148uy 163uy 184uy 28uy }
-
 type ThemeSettings =
-    { Variant: ThemeVariant
+    { Recipe: string
       Accent: Color
       Density: ThemeDensity }
 
@@ -970,6 +624,12 @@ module ElementKeys =
 
     [<Literal>]
     let OnSubmit = "element.onSubmit"
+
+    [<Literal>]
+    let Tooltip = "element.tooltip"
+
+    [<Literal>]
+    let Ghost = "button.ghost"
 
 [<RequireQualifiedAccess>]
 type Node =
