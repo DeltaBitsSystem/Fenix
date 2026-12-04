@@ -6,7 +6,22 @@ open Fenix.Core
 let tests =
     testList
         "Fenix.Core.Types"
-        [ test "Rect Contains returns true for point inside" {
+        [ test "Color.hex parses CSS forms" {
+              Expect.equal (Color.hex "#8b5cf6") (Color.rgb 0x8buy 0x5cuy 0xf6uy) "rrggbb"
+              Expect.equal (Color.hex "fff") Color.White "rgb without #"
+              Expect.equal (Color.hex "#00000080") (Color.rgba 0uy 0uy 0uy 0x80uy) "alpha last"
+              Expect.isNone (Color.tryHex "#12345") "bad length"
+              Expect.isNone (Color.tryHex "#gg0000") "bad digit"
+              Expect.isNone (Color.tryHex null) "null"
+              Expect.throws (fun () -> Color.hex "nope" |> ignore) "hex throws"
+          }
+
+          test "Color.WithOpacity sets alpha" {
+              Expect.equal (Color.White.WithOpacity 0.5f).A 128uy "half"
+              Expect.equal (Color.White.WithOpacity 2f).A 255uy "clamped"
+          }
+
+          test "Rect Contains returns true for point inside" {
               let rect =
                   { X = 0f
                     Y = 0f

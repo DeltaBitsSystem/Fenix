@@ -104,6 +104,46 @@ type Color =
     static member Black = Color.rgb 0uy 0uy 0uy
     static member Transparent = { R = 0uy; G = 0uy; B = 0uy; A = 0uy }
 
+    /// Parses CSS hex colors: `#rgb`, `#rrggbb` or `#rrggbbaa` (alpha last).
+    static member tryHex(value: string) : Color option =
+        let hexValue (c: char) =
+            if c >= '0' && c <= '9' then int c - int '0'
+            elif c >= 'a' && c <= 'f' then int c - int 'a' + 10
+            elif c >= 'A' && c <= 'F' then int c - int 'A' + 10
+            else -1
+
+        if isNull value then
+            None
+        else
+            let digits = value.Trim().TrimStart('#')
+
+            if digits |> Seq.exists (fun c -> hexValue c < 0) then
+                None
+            else
+                let pair index =
+                    byte (hexValue digits.[index] * 16 + hexValue digits.[index + 1])
+
+                let single index = byte (hexValue digits.[index] * 17)
+
+                match digits.Length with
+                | 3 -> Some(Color.rgb (single 0) (single 1) (single 2))
+                | 6 -> Some(Color.rgb (pair 0) (pair 2) (pair 4))
+                | 8 -> Some(Color.rgba (pair 0) (pair 2) (pair 4) (pair 6))
+                | _ -> None
+
+    /// Parses CSS hex colors; throws on invalid input (use for literals).
+    static member hex(value: string) : Color =
+        match Color.tryHex value with
+        | Some color -> color
+        | None -> invalidArg (nameof value) (sprintf "'%s' is not a #rgb, #rrggbb or #rrggbbaa color." value)
+
+    /// The same color at `opacity` (0..1) of full alpha.
+    member this.WithOpacity(opacity: float32) =
+        let alpha =
+            byte (System.Math.Round(float (System.Math.Clamp(opacity, 0f, 1f)) * 255.0))
+
+        Color.rgba this.R this.G this.B alpha
+
 // ════════════════════════════════════════════════════════════
 // STYLES
 // ════════════════════════════════════════════════════════════
