@@ -6,6 +6,20 @@
     <WarningsNotAsErrors>FS0025</WarningsNotAsErrors>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <Version>0.1.0-dev</Version>
+    <FenixPackageFSharpCoreVersion>10.1.300</FenixPackageFSharpCoreVersion>
+    <Authors>DeltaBits System</Authors>
+    <Company>DeltaBits System</Company>
+    <Product>Fenix</Product>
+    <Description>Fenix: native F# GUI toolkit with an Elmish runtime, flexbox layout and WebGPU rendering.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>fsharp;gui;elmish;webgpu;sdl;desktop</PackageTags>
+    <Deterministic>true</Deterministic>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
   </ItemGroup>

@@ -81,6 +81,9 @@ dotnet run --project tests/Fenix.Ai.Tests
 # Run every gate in order (format check, build, all 7 suites, smoke runs)
 scripts/gates.sh
 
+# Pack every library into the local NuGet feed (~/.fenix/packages) and verify a consumer
+scripts/pack-local.sh --verify
+
 # Run a sample
 dotnet run --project samples/Sample.Counter
 

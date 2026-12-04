@@ -62,6 +62,16 @@ scripts/gates.sh
 FENIX_GPU_SMOKE=1 scripts/gates.sh
 ```
 
+### Use Fenix as a library
+
+```bash
+scripts/pack-local.sh --verify   # packs every Fenix.* package into ~/.fenix/packages
+```
+
+Then create an app from Studio (**New project**) or reference
+`Fenix.Desktop` `0.1.0-dev.*` with a `nuget.config` that adds the feed. See
+[docs/packages.md](docs/packages.md).
+
 ### Minimal Elmish App
 
 ```fsharp

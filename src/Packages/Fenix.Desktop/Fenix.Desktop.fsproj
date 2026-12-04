@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <Description>Fenix desktop meta-package: Elmish runtime, controls, design runtime and the SDL3 + WebGPU backends.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Package.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Fenix.Elmish\Fenix.Elmish.fsproj" />
+    <ProjectReference Include="..\..\Fenix.Designer\Fenix.Designer.fsproj" />
+    <ProjectReference Include="..\..\Platform\Fenix.Platform.Sdl\Fenix.Platform.Sdl.fsproj" />
+    <ProjectReference Include="..\..\Presentation\Fenix.Presentation.WebGPU.Sdl\Fenix.Presentation.WebGPU.Sdl.fsproj" />
+  </ItemGroup>
+</Project>

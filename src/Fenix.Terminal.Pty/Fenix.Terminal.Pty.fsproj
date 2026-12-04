@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <IsPackable>false</IsPackable>
     <PtyHelperRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</PtyHelperRid>
     <PtyHelperRid Condition="'$(PtyHelperRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</PtyHelperRid>
     <PtyHelperFileName Condition="'$(PtyHelperRid)' == 'win-x64' or '$(PtyHelperRid)' == 'win-arm64'">fenix-pty.exe</PtyHelperFileName>

@@ -41,6 +41,7 @@
     <Project Path="src/Fenix.Ai/Fenix.Ai.fsproj" />
     <Project Path="src/Fenix.Terminal.Pty/Fenix.Terminal.Pty.fsproj" />
     <Project Path="src/Fenix.Terminal/Fenix.Terminal.fsproj" />
+    <Project Path="src/Packages/Fenix.Desktop/Fenix.Desktop.fsproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fenix.Core.Tests/Fenix.Core.Tests.fsproj" />

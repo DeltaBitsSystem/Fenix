@@ -1,0 +1,24 @@
+{
+  "solution": {
+    "path": "Fenix.slnx",
+    "projects": [
+      "src/Fenix.Core/Fenix.Core.fsproj",
+      "src/Fenix.Layout/Fenix.Layout.fsproj",
+      "src/Fenix.Dsl/Fenix.Dsl.fsproj",
+      "src/Fenix.Controls/Fenix.Controls.fsproj",
+      "src/Fenix.Elmish/Fenix.Elmish.fsproj",
+      "src/Fenix.Designer/Fenix.Designer.fsproj",
+      "src/Fenix.Ai/Fenix.Ai.fsproj",
+      "src/Fenix.Terminal/Fenix.Terminal.fsproj",
+      "src/Gpu/Fenix.Gpu/Fenix.Gpu.fsproj",
+      "src/Rendering/Fenix.Render/Fenix.Render.fsproj",
+      "src/Rendering/Fenix.Render.WebGPU/Fenix.Render.WebGPU.fsproj",
+      "src/Platform/Fenix.Platform/Fenix.Platform.fsproj",
+      "src/Platform/Fenix.Platform.Headless/Fenix.Platform.Headless.fsproj",
+      "src/Platform/Fenix.Platform.Sdl/Fenix.Platform.Sdl.fsproj",
+      "src/Presentation/Fenix.Presentation/Fenix.Presentation.fsproj",
+      "src/Presentation/Fenix.Presentation.WebGPU.Sdl/Fenix.Presentation.WebGPU.Sdl.fsproj",
+      "src/Packages/Fenix.Desktop/Fenix.Desktop.fsproj"
+    ]
+  }
+}

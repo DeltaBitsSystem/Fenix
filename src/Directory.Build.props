@@ -4,4 +4,8 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <PackageReference Update="FSharp.Core" VersionOverride="$(FenixPackageFSharpCoreVersion)" />
+  </ItemGroup>
 </Project>

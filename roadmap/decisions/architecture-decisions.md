@@ -287,6 +287,14 @@
   P7.T3 proves clean-directory restore. The meta-packages are convenience
   only, so backend swaps stay possible. Package naming changes now require an
   ADR amendment.
+- Amendment (2026-12-04, local feed): the renderer is WebGPU, so the backend
+  packages are `Fenix.Gpu`, `Fenix.Render.WebGPU` and
+  `Fenix.Presentation.WebGPU.Sdl`. `Fenix.Terminal` is published because
+  `Fenix.Controls` depends on it. `Fenix.Desktop` also carries `Fenix.Designer`
+  so design-first apps get the design runtime; the code-free `Fenix` meta
+  package is deferred until an app needs the abstractions without backends.
+  Packages declare the lowest FSharp.Core of the SDK band (10.1.300). See
+  `docs/packages.md`.
 
 ## ADR-0011 — No telemetry by default
 
