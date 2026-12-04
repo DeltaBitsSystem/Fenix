@@ -104,13 +104,7 @@ let private resolveFr (children: LayoutNode[]) (availableMain: float32) isRow =
                         Layout = { c.Layout with Height = Some(Px px) } }
             | _ -> c)
 
-let private childConstraint
-    (child: LayoutNode)
-    (contentConstraint: LayoutConstraint)
-    isRow
-    (parentAlign: Align)
-    (mainCap: float32 option)
-    =
+let private childConstraint (child: LayoutNode) (contentConstraint: LayoutConstraint) isRow (mainCap: float32 option) =
     let mainAvail =
         if isRow then
             contentConstraint.MaxWidth
@@ -130,6 +124,11 @@ let private childConstraint
             | Some Dim.Fill -> mainAvail
             | _ -> mainAvail
 
+        let declared =
+            match child.Layout.Basis with
+            | Some(Px basis) when child.Layout.Grow <= 0f -> min declared basis
+            | _ -> declared
+
         match mainCap with
         | Some cap -> min declared cap
         | None -> declared
@@ -140,13 +139,7 @@ let private childConstraint
         | Some Dim.Fill -> crossAvail
         | None
         | Some Auto
-        | Some(Fr _) ->
-            let align = Option.defaultValue parentAlign child.Layout.AlignSelf
-
-            if align = Stretch && not (infinityf = crossAvail) then
-                crossAvail
-            else
-                infinityf
+        | Some(Fr _) -> crossAvail
 
     if isRow then
         { MinWidth = 0f
@@ -423,7 +416,7 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
         if node.Children.Length = 0 then
             let desired =
                 match node.MeasureContent with
-                | Some cb -> cb contentConstraint
+                | Some cb -> Size.inflate node.Layout.Padding (cb contentConstraint)
                 | None ->
                     { Width =
                         match node.Layout.Width with
@@ -511,18 +504,30 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
                 else
                     let totalGap = gap * max 0f (float32 (childrenWithFr.Length - 1))
 
+                    let fixedMain =
+                        childrenWithFr
+                        |> Array.sumBy (fun child ->
+                            if child.Layout.Grow > 0f then
+                                0f
+                            else
+                                match child.Layout.Basis, mainDim isRow child.Layout with
+                                | Some(Dim.Px basis), _ -> basis
+                                | _, Some(Dim.Px size) -> size
+                                | _ -> 0f)
+
+                    let free = max 0f (availableMain - totalGap - fixedMain)
+
                     childrenWithFr
                     |> Array.map (fun child ->
                         match child.Layout.Basis with
                         | Some(Dim.Px basis) when child.Layout.Grow > 0f ->
-                            let share = max 0f (availableMain - totalGap) * (child.Layout.Grow / totalGrow)
-                            Some(basis + share)
+                            Some(basis + free * (child.Layout.Grow / totalGrow))
                         | _ -> None)
 
             let childResults =
                 childrenWithFr
                 |> Array.mapi (fun i c ->
-                    let cc = childConstraint c contentConstraint isRow node.Layout.Align growMainCaps[i]
+                    let cc = childConstraint c contentConstraint isRow growMainCaps[i]
 
                     let result = measure cc c
                     (c, result))
