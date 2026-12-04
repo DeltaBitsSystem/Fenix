@@ -145,7 +145,9 @@ let designerTests =
                               SelectedId = Some node.Id } }
 
               let mutable changed = []
-              let inspector = PropertyInspector.create state (fun operations -> changed <- operations) ignore []
+
+              let inspector =
+                  PropertyInspector.create state (fun operations -> changed <- operations) ignore []
 
               let rec find (element: Element) =
                   if element.Key = Some "property.btn.Width.mode" then
@@ -176,7 +178,10 @@ let designerTests =
               Expect.isFalse (PropertyInspector.relevant box "FontSize") "Boxes have no text"
 
               Expect.isTrue
-                  (PropertyInspector.relevant { box with Properties = box.Properties.Add("FontSize", "12") } "FontSize")
+                  (PropertyInspector.relevant
+                      { box with
+                          Properties = box.Properties.Add("FontSize", "12") }
+                      "FontSize")
                   "A value already set stays visible"
           testCase "clearing a property restores its default and spreads over the selection"
           <| fun () ->
@@ -189,7 +194,8 @@ let designerTests =
                               SelectedId = Some "btn_1"
                               MultiSelectedIds = [ "btn_1"; "label_1" ] } }
 
-              let operations = DesignerEditing.forSelection state [ ClearProperty("btn_1", "Text") ]
+              let operations =
+                  DesignerEditing.forSelection state [ ClearProperty("btn_1", "Text") ]
 
               Expect.equal
                   operations

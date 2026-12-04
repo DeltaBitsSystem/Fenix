@@ -15,8 +15,24 @@ module PropertyInspector =
           "Size", [ "Width"; "Height"; "MinWidth"; "MinHeight"; "Grow"; "Shrink" ]
           "Typography", [ "Text"; "FontSize"; "Color"; "TextAlign"; "Bold"; "Wrap" ]
           "Appearance", [ "BgColor"; "Radius"; "BorderColor"; "BorderWidth" ]
-          "Effects", [ "GradientFrom"; "GradientTo"; "ShadowColor"; "ShadowBlur"; "ShadowOffsetX"; "ShadowOffsetY" ]
-          "Behavior", [ "Bind"; "Action"; "Slot"; "Placeholder"; "Checked"; "Selected"; "Value"; "Min"; "Max"; "Items" ] ]
+          "Effects",
+          [ "GradientFrom"
+            "GradientTo"
+            "ShadowColor"
+            "ShadowBlur"
+            "ShadowOffsetX"
+            "ShadowOffsetY" ]
+          "Behavior",
+          [ "Bind"
+            "Action"
+            "Slot"
+            "Placeholder"
+            "Checked"
+            "Selected"
+            "Value"
+            "Min"
+            "Max"
+            "Items" ] ]
 
     let private label key =
         match key with
@@ -71,7 +87,9 @@ module PropertyInspector =
                | _ -> true)
 
     let private small (theme: ExtendedTheme) =
-        textStyle { toTextStyle theme.Text.Primary with Size = 12.5f }
+        textStyle
+            { toTextStyle theme.Text.Primary with
+                Size = 12.5f }
 
     let private number (value: float32) =
         value.ToString(CultureInfo.InvariantCulture)
@@ -118,7 +136,12 @@ module PropertyInspector =
                  |> List.map (fun value -> translate (option value), value = shown, (fun () -> set value)))
                 [ fieldKey; grow 1f; shrink 1f ]
         | TextProperty ->
-            TextInput.create theme (current |> Option.defaultValue "") property.Default [ fieldKey; grow 1f; height 26f ] set
+            TextInput.create
+                theme
+                (current |> Option.defaultValue "")
+                property.Default
+                [ fieldKey; grow 1f; height 26f ]
+                set
 
     let private row
         (theme: ExtendedTheme)
@@ -171,14 +194,21 @@ module PropertyInspector =
         let choose next =
             match next with
             | "Fill" -> [ ClearProperty(id, property.Key); SetProperty(id, fill, "true") ]
-            | "px" -> [ SetProperty(id, property.Key, fixedValue |> Option.defaultValue property.Default); ClearProperty(id, fill) ]
+            | "px" ->
+                [ SetProperty(id, property.Key, fixedValue |> Option.defaultValue property.Default)
+                  ClearProperty(id, fill) ]
             | _ -> [ ClearProperty(id, property.Key); ClearProperty(id, fill) ]
 
         let modes =
             Segmented.create
                 theme
                 ([ "Auto"; "Fill"; "px" ]
-                 |> List.map (fun value -> translate value, value = mode, (fun () -> if value <> mode then emit (choose value))))
+                 |> List.map (fun value ->
+                     translate value,
+                     value = mode,
+                     (fun () ->
+                         if value <> mode then
+                             emit (choose value))))
                 [ key (sprintf "property.%s.%s.mode" id property.Key) ]
 
         let content =
@@ -186,8 +216,7 @@ module PropertyInspector =
                 [ grow 1f; height 28f; align Align.Center; gap 4f ]
                 [ modes
                   if mode = "px" then
-                      editor theme translate node property (fun value ->
-                          emit [ SetProperty(id, property.Key, value) ]) ]
+                      editor theme translate node property (fun value -> emit [ SetProperty(id, property.Key, value) ]) ]
 
         row theme translate (label property.Key) (mode <> "Auto") (fun () -> emit (choose "Auto")) content
 
@@ -225,7 +254,11 @@ module PropertyInspector =
              :: rows)
 
     let private caption (theme: ExtendedTheme) (value: string) =
-        text value [ height 16f; shrink 0f; textStyle (toTextStyle { theme.Text.Muted with Size = 11f }) ]
+        text
+            value
+            [ height 16f
+              shrink 0f
+              textStyle (toTextStyle { theme.Text.Muted with Size = 11f }) ]
 
     let private header
         (theme: ExtendedTheme)
@@ -250,8 +283,13 @@ module PropertyInspector =
                             if not (System.String.IsNullOrWhiteSpace name) then
                                 emit [ RenameNode(node.Id, name) ])
                     if node.Id <> state.RootNode.Id then
-                        StudioIcon.button theme TrashIcon (translate "Delete") theme.Text.Secondary.Color true (fun () ->
-                            onDeleteNode node.Id) ]
+                        StudioIcon.button
+                            theme
+                            TrashIcon
+                            (translate "Delete")
+                            theme.Text.Secondary.Color
+                            true
+                            (fun () -> onDeleteNode node.Id) ]
               caption theme (ControlKind.name node.Kind + " · " + node.Id)
               if count > 1 then
                   caption theme ((translate "%d selected").Replace("%d", string count)) ]
@@ -299,7 +337,10 @@ module PropertyInspector =
         (onDeleteNode: string -> unit)
         (props: Prop list)
         : Element =
-        match state.Selection.SelectedId |> Option.bind (fun id -> DesignerNode.findById id state.RootNode) with
+        match
+            state.Selection.SelectedId
+            |> Option.bind (fun id -> DesignerNode.findById id state.RootNode)
+        with
         | None ->
             vstack
                 ([ widthFill; padding 8f ] @ props)

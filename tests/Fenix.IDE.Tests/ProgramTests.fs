@@ -43,7 +43,9 @@ let tests =
           <| fun () ->
               let initial = state ()
               let oldRoot = initial.Designer.RootNode
-              let changed, _ = Ide.update (ApplyDesignerOperations [ SetProperty(oldRoot.Id, "Padding", "24") ]) initial
+
+              let changed, _ =
+                  Ide.update (ApplyDesignerOperations [ SetProperty(oldRoot.Id, "Padding", "24") ]) initial
 
               let rejected, effects =
                   Ide.update (ApplyDesignerGesture(oldRoot, [ SetProperty(oldRoot.Id, "Padding", "8") ])) changed
@@ -864,7 +866,8 @@ let tests =
                       (EditorChanged("MainForm.fs", CodeEditorState.ofUnsavedText "let userLogic = 42"))
                       (state ())
 
-              let updated, _ = Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Text", "Changed") ]) initial
+              let updated, _ =
+                  Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Text", "Changed") ]) initial
 
               Expect.equal
                   (CodeEditorState.text updated.Documents.["MainForm.fs"])
@@ -920,14 +923,18 @@ let tests =
           testCase "designer undo redo and invalid edits use shared document operations"
           <| fun () ->
               let initial = state ()
-              let rejected, _ = Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Width", "NaN") ]) initial
+
+              let rejected, _ =
+                  Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Width", "NaN") ]) initial
 
               Expect.equal
                   rejected.Designer.RootNode
                   initial.Designer.RootNode
                   "Rejected properties must not enter the model"
 
-              let changed, _ = Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Text", "Changed") ]) initial
+              let changed, _ =
+                  Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Text", "Changed") ]) initial
+
               let undone, _ = Ide.update UndoDesigner changed
               let redone, _ = Ide.update RedoDesigner undone
               Expect.equal undone.Designer.RootNode initial.Designer.RootNode "Undo restores the document"
@@ -972,7 +979,9 @@ let tests =
           testCase "late workspace save preserves newer design edits"
           <| fun () ->
               let initial = rawState ()
-              let later, _ = Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Text", "Later") ]) initial
+
+              let later, _ =
+                  Ide.update (ApplyDesignerOperations [ SetProperty("btn_1", "Text", "Later") ]) initial
 
               let completed, _ =
                   Ide.update (WorkspaceSaved(Map.empty, initial.Designer.RootNode, Ok())) later
