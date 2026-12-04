@@ -107,6 +107,33 @@ let tests =
 
                   Expect.equal opened.Snapshot.Files.Head "MainFormView.Generated.fs" "F# dependency order"
                   Expect.isError (DesktopWorkspace.create root (Some "Again")) "Never overwrite existing code")
+          testCase "desktop template consumes Fenix packages when a local feed exists"
+          <| fun () ->
+              fixture (fun root ->
+                  let feed = Path.Combine(root, "feed")
+                  let app = Path.Combine(root, "app")
+                  Directory.CreateDirectory feed |> ignore
+                  File.WriteAllText(Path.Combine(feed, "Fenix.Desktop.0.1.0-dev.1.nupkg"), "")
+                  let previous = Environment.GetEnvironmentVariable "FENIX_FEED"
+                  Environment.SetEnvironmentVariable("FENIX_FEED", feed)
+
+                  try
+                      let opened = DesktopWorkspace.create app (Some "PackagedApp") |> ok
+                      let fsproj = File.ReadAllText opened.Snapshot.ProjectFilePath
+
+                      Expect.stringContains
+                          fsproj
+                          "<PackageReference Include=\"Fenix.Desktop\""
+                          "References the package"
+
+                      Expect.isFalse (fsproj.Contains "ProjectReference") "No coupling to the toolkit checkout"
+
+                      Expect.stringContains
+                          (File.ReadAllText(Path.Combine(app, "nuget.config")))
+                          feed
+                          "nuget.config points at the local feed"
+                  finally
+                      Environment.SetEnvironmentVariable("FENIX_FEED", previous))
           testCase "adding a design preserves human code and refuses collisions"
           <| fun () ->
               fixture (fun root ->

@@ -269,6 +269,65 @@ module ProjectSystem =
 
         document.ToString()
 
+    module FenixPackages =
+        let packageId = "Fenix.Desktop"
+        let versionRange = "0.1.0-dev.*"
+
+        let feedPath () =
+            match Environment.GetEnvironmentVariable "FENIX_FEED" with
+            | feed when not (String.IsNullOrWhiteSpace feed) -> Path.GetFullPath feed
+            | _ -> Path.Combine(Environment.GetFolderPath Environment.SpecialFolder.UserProfile, ".fenix", "packages")
+
+        let tryFeed () =
+            let feed = feedPath ()
+
+            if
+                Directory.Exists feed
+                && not (Seq.isEmpty (Directory.EnumerateFiles(feed, packageId + ".*.nupkg")))
+            then
+                Some feed
+            else
+                None
+
+        let fsproj (project: FenixProject) =
+            let element name (value: string) = XElement(XName.Get name, value)
+
+            let fsFiles =
+                project.Files
+                |> List.filter (fun file -> file.Kind = FSharp)
+                |> List.map (fun file ->
+                    XElement(XName.Get "Compile", XAttribute(XName.Get "Include", file.RelativePath)))
+
+            XElement(
+                XName.Get "Project",
+                XAttribute(XName.Get "Sdk", "Microsoft.NET.Sdk"),
+                XElement(XName.Get "PropertyGroup", element "OutputType" "WinExe", element "TargetFramework" "net10.0"),
+                XElement(XName.Get "ItemGroup", fsFiles),
+                XElement(
+                    XName.Get "ItemGroup",
+                    XElement(
+                        XName.Get "PackageReference",
+                        XAttribute(XName.Get "Include", packageId),
+                        XAttribute(XName.Get "Version", versionRange)
+                    )
+                )
+            )
+                .ToString()
+
+        let nugetConfig (feed: string) =
+            XElement(
+                XName.Get "configuration",
+                XElement(
+                    XName.Get "packageSources",
+                    XElement(
+                        XName.Get "add",
+                        XAttribute(XName.Get "key", "fenix-local"),
+                        XAttribute(XName.Get "value", feed)
+                    )
+                )
+            )
+                .ToString()
+
     let saveProject (project: FenixProject) : Result<unit, string> =
         match project.ProjectFilePath with
         | Some _ -> Ok()

@@ -318,6 +318,7 @@ module DesktopWorkspace =
         |> Result.bind (fun opened ->
             let snapshot = opened.Snapshot
             let toolkit = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
+            let feed = ProjectSystem.FenixPackages.tryFeed ()
 
             let file path kind =
                 { RelativePath = path
@@ -329,7 +330,7 @@ module DesktopWorkspace =
                 { Name = snapshot.Name
                   RootPath = snapshot.RootPath
                   ProjectFilePath = None
-                  ToolkitRootPath = Some toolkit
+                  ToolkitRootPath = if feed.IsSome then None else Some toolkit
                   Files =
                     [ file "MainFormView.Generated.fs" FSharp
                       file "Program.fs" FSharp
@@ -352,7 +353,16 @@ module DesktopWorkspace =
                             Text = CodeGenerator.applicationModule }
                           { Path = Path.GetFileName snapshot.ProjectFilePath
                             ExpectedText = Some(File.ReadAllText snapshot.ProjectFilePath)
-                            Text = ProjectSystem.generateFsproj project } ]
+                            Text =
+                              match feed with
+                              | Some _ -> ProjectSystem.FenixPackages.fsproj project
+                              | None -> ProjectSystem.generateFsproj project } ]
+                        @ (feed
+                           |> Option.map (fun feed ->
+                               { Path = "nuget.config"
+                                 ExpectedText = None
+                                 Text = ProjectSystem.FenixPackages.nugetConfig feed })
+                           |> Option.toList)
 
                     BufferProtection.saveBatch writes project
                     |> Result.bind (fun () -> ProjectSystem.openProject snapshot.ProjectFilePath))))
@@ -399,18 +409,26 @@ module DesignerWorkspace =
                             let toolkit = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
                             let reference = Path.Combine(toolkit, "src/Fenix.Controls/Fenix.Controls.fsproj")
 
-                            if not (File.Exists reference) then
+                            let referencesFenixPackage =
+                                document.Descendants()
+                                |> Seq.exists (fun element ->
+                                    element.Name.LocalName = "PackageReference"
+                                    && (string (element.Attribute(XName.Get "Include")))
+                                        .StartsWith("Fenix", StringComparison.Ordinal))
+
+                            if not referencesFenixPackage && not (File.Exists reference) then
                                 Error "No se encontro Fenix.Controls para compilar la vista."
                             else
-                                document.Root.Add(
-                                    XElement(
-                                        XName.Get "ItemGroup",
+                                if not referencesFenixPackage then
+                                    document.Root.Add(
                                         XElement(
-                                            XName.Get "ProjectReference",
-                                            XAttribute(XName.Get "Include", reference)
+                                            XName.Get "ItemGroup",
+                                            XElement(
+                                                XName.Get "ProjectReference",
+                                                XAttribute(XName.Get "Include", reference)
+                                            )
                                         )
                                     )
-                                )
 
                                 BufferProtection.saveBatch
                                     [ { Path = designPath
