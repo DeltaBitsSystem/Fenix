@@ -19,6 +19,8 @@ type SurfaceSource =
     | Xlib of display: nativeint * window: uint64
     | Win32 of hwnd: nativeint * hinstance: nativeint
     | Metal of layer: nativeint
+    /// An `ANativeWindow*` obtained from `ANativeWindow_fromSurface`.
+    | AndroidNativeWindow of window: nativeint
 
 type GpuValidationError = { Kind: string; Message: string }
 
@@ -902,6 +904,11 @@ type GpuDevice
                 chainValue.Chain.SType <- SType.SurfaceDescriptorFromMetalLayer
                 chainValue.Layer <- NativePtr.toVoidPtr (NativePtr.ofNativeInt<byte> layer)
                 descriptor.NextInChain <- chain chainValue (sizeof<SurfaceDescriptorFromMetalLayer>)
+            | AndroidNativeWindow window ->
+                let mutable chainValue = SurfaceDescriptorFromAndroidNativeWindow()
+                chainValue.Chain.SType <- SType.SurfaceDescriptorFromAndroidNativeWindow
+                chainValue.Window <- NativePtr.toVoidPtr (NativePtr.ofNativeInt<byte> window)
+                descriptor.NextInChain <- chain chainValue (sizeof<SurfaceDescriptorFromAndroidNativeWindow>)
 
             let surface = api.InstanceCreateSurface(instance, &descriptor)
             Native.checkPointer "window surface" surface
