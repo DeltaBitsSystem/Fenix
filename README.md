@@ -1,46 +1,87 @@
 # Fenix
 
-**The F# Native Desktop GUI Toolkit (Alpha)**
+**Native desktop and mobile GUI toolkit, visual designer, and Studio — built in F#, rendered with WebGPU.**
 
-> Fenix is an alpha GUI framework for building native desktop applications in pure F#. The validated desktop path is Linux through SDL3 and WebGPU.
+[![.NET](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet)](global.json)
+[![F#](https://img.shields.io/badge/F%23-First-378BBA?logo=fsharp)](AGENTS.md)
+[![WebGPU](https://img.shields.io/badge/Renderer-WebGPU%20%2F%20Vulkan-2C4F7C)](src/Gpu/Fenix.Gpu/Fenix.Gpu.fsproj)
+[![Android](https://img.shields.io/badge/Android-Validated%20(arm64)-3DDC84?logo=android)](docs/platforms.md)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)](global.json)
-[![F#](https://img.shields.io/badge/F%23-10.1-378BBA?logo=fsharp)](Directory.Packages.props)
-[![WebGPU](https://img.shields.io/badge/WebGPU-wgpu--native-2C4F7C)](Directory.Packages.props)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+Fenix is an F#-native application toolkit designed from the ground up for speed, clarity, and cross-platform reach. One Elmish MVU model, one pure F# flexbox layout engine, and one WebGPU renderer drive both **native desktop applications** and **native Android applications** — alongside a self-hosted **Visual Designer** and **Fenix Studio** IDE built on the same stack.
+
+No Electron. No XAML. No CSS. No JavaScript runtime.
 
 ---
 
-## What is Fenix?
+## Why Fenix
 
-Fenix is an alpha, ground-up GUI framework for the F# ecosystem. It provides a flexbox layout engine, WebGPU rendering, an Elmish-style MVU runtime, a DSL, and a control library.
+- **F#-first by design.** Immutable models, pure `update` functions, and a composable functional DSL (`vstack`, `hstack`, `button`, `TextInput`, `ScrollContainer`). Every public API, control, sample, and Studio surface is idiomatic F#.
+- **One WebGPU pipeline everywhere.** UI, 2D vector/SDF primitives, FreeType glyph atlases, and 3D scenes (`engine/`) share a single `GpuDevice`, command encoder, and frame submission.
+- **Invalidation-driven & fluid.** Frames render only when state, metrics, or animations change — zero idle polling. On Android, `Choreographer` paces frames at native 60/90/120 Hz with touch-slop disambiguation, fling physics, edge-to-edge `SafeArea` insets, and native IME support.
+- **Toolkit and Studio evolve together.** Fenix Studio is self-hosted via `DesignRuntime` (`Studio.fenix.json`) and includes a visual drag-and-drop canvas, property inspector, F# code generator, FSharp.Compiler.Service diagnostics/rename, an embedded PTY terminal, and a deterministic CLI/JSON interface for scripts and AI agents.
+- **Strict architecture, honest validation.** Lower layers never reference higher ones; platform and rendering remain independent contracts composed only in Presentation; `TreatWarningsAsErrors` is enabled across the solution and backed by 1,300+ Expecto tests.
 
-The visual designer and Fenix Studio are working prototypes, not production tooling. The SDL3 window backend and WebGPU renderer are implemented and validated on Linux. Windows/macOS execution remains unverified. Mobile heads and a database/persistence layer are not implemented.
+---
 
-UI, 2D and 3D share one GPU context, encoder and submission. The first engine slice lives in `engine/`, with Scene3D and Football samples. Text uses packaged FreeType and embedded Inter/JetBrains Mono fonts; system font discovery is optional. A compatible WebGPU adapter/driver and SDL3 are required.
+## A Fenix App in 25 Lines
 
-The stack is **100% F#** -- no C#, JavaScript, or CSS in the source tree. APIs and behavior may still change during alpha.
+```fsharp
+open Fenix.Dsl
+open Fenix.Dsl.Leaves
+open Fenix.Dsl.Props
+open Fenix.Elmish
+open Fenix.Desktop
+
+type Msg = Increment | Decrement
+
+let init () = 0, Cmd.none
+
+let update msg count =
+    match msg with
+    | Increment -> count + 1, Cmd.none
+    | Decrement -> count - 1, Cmd.none
+
+let view count dispatch =
+    let theme = Themes.dark
+    vstack [ widthFill; heightFill; padding 24f; gap 16f; justify Justify.Center; align Align.Center ] [
+        text (sprintf "Count: %d" count) [ textStyle (toTextStyle { theme.Text.Primary with Size = 28f; Bold = true }) ]
+        hstack [ gap 12f ] [
+            button "- 1" [ width 96f; height 40f; onClick (fun () -> dispatch Decrement) ]
+            button "+ 1" [ width 96f; height 40f; onClick (fun () -> dispatch Increment) ]
+        ]
+    ]
+
+[<EntryPoint>]
+let main _ =
+    Program.mkProgram init update view
+    |> App.create "Fenix Counter"
+    |> App.withSize 420f 280f
+    |> App.withTheme (fun _ -> Themes.dark)
+    |> App.run
+```
+
+The exact same `init`, `update`, and `view` run on Android by hosting the program in `FenixActivity` with `WebGpuAndroidPresenter` and `Render.attachWithTheme` — see [samples/Sample.Counter.Android/MainActivity.fs](samples/Sample.Counter.Android/MainActivity.fs).
 
 ---
 
 ## Quick Start
 
+### Desktop (Linux)
+
+Prerequisites: **.NET SDK 11.0.100** (pinned in [global.json](global.json)), SDL3, and a Vulkan/WebGPU-capable GPU driver.
+
 ```bash
-# Prerequisite: .NET SDK 10.0.300 or a later 10.0.x (pinned by global.json)
-
-# Run these commands from the repository root
-
-# Restore tools (fantomas) and build the root solution
-dotnet tool restore
+# Build the desktop solution
 dotnet build Fenix.slnx -c Debug
 
-# Run the reference sample
+# Run the reference desktop sample
 dotnet run --project samples/Sample.Counter
 
-# Run Fenix Studio
+# Launch Fenix Studio
 dotnet run --project src/Fenix.IDE
 
-# Run tests (Expecto console apps -- use dotnet run, NEVER dotnet test)
+# Run all Expecto test suites (use dotnet run, never dotnet test)
 dotnet run --project tests/Fenix.Core.Tests
 dotnet run --project tests/Fenix.Layout.Tests
 dotnet run --project tests/Fenix.Dsl.Tests
@@ -48,273 +89,135 @@ dotnet run --project tests/Fenix.Controls.Tests
 dotnet run --project tests/Fenix.Elmish.Tests
 dotnet run --project tests/Fenix.Designer.Tests
 dotnet run --project tests/Fenix.IDE.Tests
+dotnet run --project tests/Fenix.Platform.Tests
+dotnet run --project tests/Fenix.Ai.Tests
+dotnet run --project tests/Fenix.Terminal.Tests
 
-# Filter tests (Expecto arguments)
-dotnet run --project tests/Fenix.Layout.Tests -- --filter "Align.Stretch"
-
-# Format code
-dotnet fantomas src/ tests/ samples/
-
-# Run format, build, framework/engine tests and desktop smoke runs
+# Run format check, build, test suites, and smoke runs
 scripts/gates.sh
-
-# Also require GPU renderer tests and a headless scene capture
-FENIX_GPU_SMOKE=1 scripts/gates.sh
 ```
 
-### Use Fenix as a library
+> **Wayland note:** Prefix desktop runs with `SDL_VIDEODRIVER=x11` until native Wayland validation completes.
+
+### Android (Vulkan + Choreographer)
+
+Android projects live in a dedicated solution ([Fenix.Android.slnx](Fenix.Android.slnx)) so desktop builds stay completely independent of the Android workload.
+
+Prerequisites: `.NET 11` `android` workload (`sudo dotnet workload install android`), Android SDK (API 36/37) + NDK, JDK 21, and Rust with Android targets (`aarch64-linux-android` / `x86_64-linux-android`).
 
 ```bash
-scripts/pack-local.sh --verify   # packs every Fenix.* package into ~/.fenix/packages
+# 1. Build ABI-matched libwgpu_native.so (16 KB page-aligned) and libfreetype.so
+ANDROID_ABIS=arm64-v8a ./scripts/fetch-android-natives.sh
+
+# 2. Build the Android solution
+dotnet build Fenix.Android.slnx -c Debug
+
+# 3. Install and run on a device over USB or adb wireless debugging
+dotnet build samples/Sample.Counter.Android/Sample.Counter.Android.fsproj -t:Run -c Debug
 ```
 
-Then create an app from Studio (**New project**) or reference
-`Fenix.Desktop` `0.1.0-dev.*` with a `nuget.config` that adds the feed. See
-[docs/packages.md](docs/packages.md).
+See [docs/platforms.md](docs/platforms.md) for wireless debugging setup, SDK properties, and device validation details.
 
-### Minimal Elmish App
+### Consume Fenix as a NuGet Package
 
-```fsharp
-open Fenix.Core
-open Fenix.Platform
-open Fenix.Dsl
-open Fenix.Dsl.Leaves
-open Fenix.Dsl.Props
-open Fenix.Elmish
-open Fenix.Platform.Sdl
-open Fenix.Presentation.WebGPU.Sdl
-
-type Msg = Increment
-
-let init () = 0, Cmd.none
-
-let update msg model =
-    match msg with
-    | Increment -> model + 1, Cmd.none
-
-let view model dispatch =
-    vstack [ gap 16f; padding 24f ] [
-        text (sprintf "Count: %d" model) []
-        button "Increment" [ onClick (fun () -> dispatch Increment) ]
-    ]
-
-[<EntryPoint>]
-let main _ =
-    let program = Program.mkProgram init update view
-    use application = new SdlApplicationHost()
-    let host = (application :> IApplicationHost).CreateWindow("Fenix", { Width = 420f; Height = 240f })
-    use presenter = new WebGpuSdlPresenter(host, None)
-    Render.run host presenter (Color.rgb 30uy 41uy 59uy) ExtendedTheme.Default (fun _ -> None) view program
-    0
+```bash
+scripts/pack-local.sh --verify
 ```
 
-`vstack` and `hstack` take a `Prop list` followed by an `Element list`; leaves such as `text` and `button` take their own `Prop list`. `Render.run` wires a window, a presenter, an input mapper, and the Elmish program into the frame loop. The window is created through the `IApplicationHost` interface, which is why the example casts the application host before calling `CreateWindow`.
+Packs every `Fenix.*` library into `~/.fenix/packages` and verifies a clean consumer app against `Fenix.Desktop`. See [docs/packages.md](docs/packages.md).
 
-`samples/Sample.Counter/Program.fs` is the reference v2 sample: it shows input mapping with `mapInputToMsg`, a theme toggle, and a wider set of DSL props.
+---
 
-## Public Surface (Alpha)
+## Platform Matrix
 
-The currently supported public surface is deliberately small:
+Fenix distinguishes between **validated** platforms (actually built and smoke-run on hardware) and **planned/unverified** targets. Full evidence lives in [docs/platforms.md](docs/platforms.md).
 
-- `Fenix.Core` value types such as `Size`, `Rect`, `Color`, `Dim`, `Edges`, and `Point`.
-- `Fenix.Layout` combinators and `LayoutCompute.compute` for measure/arrange layout.
-- `Fenix.Dsl` elements, `Prop`, `vstack`, `hstack`, leaves, `ExtendedTheme`, and composable props.
-- `Fenix.Elmish` `Cmd`, `Program.mkProgram`, `Program.step`, and `Render.run`.
-- `Fenix.Render` (`ICanvas`) and `Fenix.Platform` (`IWindow`, `IApplicationHost`, `IFrameScheduler`, `IDispatcher`, `InputEvent`) contracts.
-- `Fenix.Presentation` (`IPresenter`, `FrameInfo`) and the Linux-validated `Fenix.Platform.Sdl.SdlApplicationHost` plus `Fenix.Presentation.WebGPU.Sdl.WebGpuSdlPresenter` entry points.
-- `Fenix.Controls` control modules and their current `create` functions.
-
-This is the surface used by the samples and tests. Designer/IDE internals, F# project tooling, future backends, and persistence are not stable APIs.
+| Platform | Status | Window & Input | Renderer | Highlights |
+|---|---|---|---|---|
+| **Linux (X11)** | **Validated** | SDL3 | WebGPU (`wgpu`) | Primary desktop path; samples, Studio, and embedded PTY terminal validated |
+| **Linux (Headless)** | **Validated** | `Fenix.Platform.Headless` | Headless / Offscreen | Drives 1,320+ Expecto unit, layout, interaction, and IDE tests |
+| **Android (`arm64-v8a`)** | **Validated** | `Fenix.Platform.Android` (`SurfaceView` + `Choreographer`) | WebGPU Vulkan (`Fenix.Presentation.WebGPU.Android`) | Validated on Android 16 hardware: edge-to-edge `SafeArea`, touch slop & fling scrolling, scroll-aware hit testing, IME, and surface recreation |
+| **Linux (Wayland)** | Experimental | SDL3 | WebGPU (`wgpu`) | Starts via SDL; native Wayland validation pending |
+| **Windows / macOS** | CI-authored | SDL3 | WebGPU (`wgpu`) | Workflows authored in `.github/workflows/ci.yml`; hardware audit pending |
+| **iOS** | Planned | `Fenix.Platform.iOS` | WebGPU Metal | Planned under P8.T7 |
 
 ---
 
 ## Architecture
 
+```text
+Fenix.Core                              Geometry, Color, Dim, Edges, logging, undo/redo
+
+Fenix.Layout                            Pure F# flexbox engine (measure, arrange, cache)
+Fenix.Render                            Backend-neutral ICanvas contract
+Fenix.Platform                          IWindow, IApplicationHost, IDispatcher, IFrameScheduler, InputEvent
+
+Fenix.Gpu                               Shared WebGPU device, surfaces, frames, resource tracking
+Fenix.Render.WebGPU                     SDF UI renderer, FreeType glyph atlas, layers & effects
+Fenix.Platform.Sdl                      SDL3 desktop backend
+Fenix.Platform.Android                  Native Activity, SurfaceView, Choreographer, WindowInsets, IME
+Fenix.Platform.Headless                 Deterministic test fakes
+
+Fenix.Presentation                      IPresenter, FrameInfo
+Fenix.Presentation.WebGPU.Sdl           SDL3 + WebGPU presenter (UI + optional 3D scene)
+Fenix.Presentation.WebGPU.Android       ANativeWindow + WebGPU Vulkan presenter
+
+Fenix.Dsl                               Element tree, Theme, Props, ToLayout, Paint, scroll-aware HitTest
+Fenix.Controls                          TextInput, ScrollContainer, Slider, DataGrid, TreeView, CodeEditor, TerminalView, ...
+Fenix.Elmish                            MVU runtime (Cmd, Sub, Focus, TouchScroll, Render.run / Render.attach)
+
+Fenix.Designer                          Visual canvas, property inspector, DesignRuntime, F# code generator
+Fenix.IDE                               Self-hosted Fenix Studio, FCS semantic tools, PTY terminal, CLI/JSON commands
+Fenix.Ai                                BYOK provider plumbing and validated agent task loop
+engine/                                 GPU-free engine core + shared-device WebGPU 3D renderer
 ```
-Fenix.Core                          primitives, geometry, theming
 
-Fenix.Layout                        flexbox measure and arrange
-Fenix.Render                        rendering contracts (ICanvas)
-Fenix.Platform                      windowing, input, dispatch, frame scheduling
-
-Fenix.Gpu                           shared WebGPU device and GPU resource ownership
-Fenix.Render.WebGPU                  WebGPU canvas and FreeType glyph atlas
-Fenix.Platform.Sdl                  SDL3 backend for Fenix.Platform
-Fenix.Platform.Headless             headless fakes used by tests
-Fenix.Presentation                  composes a platform window with a render canvas
-Fenix.Presentation.WebGPU.Sdl        SDL surface, scene and UI composition
-
-Fenix.Dsl                           Element tree, props, paint, hit test
-Fenix.Controls                      widget library
-Fenix.Elmish                        MVU runtime (Cmd, Program, Render.run)
-
-Fenix.Designer                      visual designer
-Fenix.IDE                           Fenix Studio
-```
-
-**Dependency rule**: A lower layer never references a higher one. Render and Platform are independent sibling contracts; only Presentation composes concrete platform and renderer backends. Controls never reference WebGPU or SDL directly. Engine core stays GPU-free; its WebGPU renderer implements `ISceneRenderer`.
-
-**Cross-platform design**: `ICanvas` and `IWindow`/`IApplicationHost`/`IFrameScheduler`/`IDispatcher` stay renderer-neutral. `IPresenter` connects them. WebGPU and FreeType native assets are supplied per RID; packaging is not a claim of runtime validation on every OS.
+**Core boundary rules:**
+- Lower layers never reference higher layers.
+- `Fenix.Render` and `Fenix.Platform` are independent siblings; only `Fenix.Presentation.*` composes a platform window with a GPU renderer.
+- Controls and Elmish applications never depend on SDL, Android, or WebGPU handles.
 
 ---
 
-## Features
+## Controls & Samples
 
-### Framework (libraries)
+**Controls (`Fenix.Controls`):** `TextInput`, `ScrollContainer`, `Button`, `IconButton`, `Toggle`, `Checkbox`, `RadioButton`, `Slider`, `ComboBox`, `TabControl`, `DocumentTabs`, `ListView`, `TreeView`, `DataGrid`, `Menu`, `ToolBar`, `Splitter`, `Dialog`, `LevelMeter`, `CodeEditor`, `DiffViewer`, `OutputPanel`, `SearchPanel`, and `TerminalView`.
 
-- **Pure F#** -- Zero C#, zero JavaScript. The entire stack is written in and for F#.
-- **Backend abstractions** -- Rendering goes through `ICanvas`; windowing and input through Platform; `IPresenter` connects the two. Linux SDL3/WebGPU is validated; other platforms require runtime validation or implementation.
-- **Elmish (MVU) Architecture** -- Immutable models, pure update functions, declarative views. Predictable state management at any scale.
-- **Custom Flexbox Layout** -- A purpose-built layout engine that mirrors CSS Flexbox. No Yoga, no Taffy -- a pure F# engine with its own Expecto suite (`Fenix.Layout.Tests`).
-- **WebGPU Rendering** -- Gradients, shadows, rounded rectangles, RGBA8 images, cached FreeType text, clips and transforms. Image decoding and advanced text shaping remain follow-up work.
-- **Composable DSL** -- Build UIs with `vstack`, `hstack`, `text`, `button`, `textInput`, and composable props.
-- **Rich Control Library** -- TextInput, Checkbox, RadioButton, Slider, ComboBox, TabControl, Menu, TreeView, ListView, DataGrid, Dialog, ScrollContainer, CodeEditor, and more.
-- **Code Editor Widget** -- Built-in editor with an F# tokenizer (keywords, strings, comments, numbers, types), syntax highlighting, line numbers, and gutter.
-- **Layered Architecture** -- Core types; layout, render, and platform as sibling layers; presentation composition; DSL, controls, and Elmish above; designer and IDE on top -- separate projects with explicit references.
-
-### Visual Designer (prototype)
-
-- **Drag-and-drop canvas** -- Visually compose UIs from a toolbox palette.
-- **Property inspector** -- Edit component properties in real time.
-- **Component tree** -- Navigate the widget hierarchy.
-- **F# code generation** -- Export supported controls as a separate F# view module; save and reopen versioned JSON designs without overwriting application logic.
-- **Toolbox palette** -- Categorized controls (containers, standard, data views).
-
-### Fenix Studio (IDE prototype)
-
-- **Three-view workspace** -- Switch between Designer View, Code View, and Split View.
-- **Integrated code editor** -- F# syntax highlighting with a built-in tokenizer, line numbers, and gutter.
-- **Live preview** -- Designer canvas and code view render side by side in Split View.
-- **Project management** -- Open, save, and export F# projects.
-- **Menu bar, toolbar, sidebar panels** -- Traditional IDE chrome built in F#.
-- **Headless designer commands** -- Validate, inspect, edit, and export designs with JSON responses for scripts and AI agents (`src/Fenix.IDE/DesignCli.fs`). Current limitations and planned work are tracked in [ROADMAP.md](ROADMAP.md).
-
-### Not Implemented
-
-- Validated Windows/macOS desktop presentation and native mobile heads.
-- FSharp.Compiler.Service-powered editor features such as diagnostics and IntelliSense (the editor currently highlights with a built-in tokenizer).
-- Database or persistence infrastructure.
-- Production-ready designer, IDE, and F# project tooling.
+| Sample | Platform | Highlights |
+|---|---|---|
+| `samples/Sample.HelloWorld` | Desktop | Minimal SDL3 + WebGPU window |
+| `samples/Sample.Counter` | Desktop | Design-first counter (`DesignRuntime`), theme toggle, scenes |
+| `samples/Sample.Counter.Android` | Android | Edge-to-edge Vulkan app with `SafeArea`, `TextInput` IME, and 40-item fling-scrollable list |
+| `samples/Sample.TodoApp` | Desktop | `TextInput` editing, caret, selection, clipboard |
+| `samples/Sample.TaskTracker` | Desktop | Full control showcase (`ComboBox`, `Slider`, `TabControl`, `ListView`, `Checkbox`) |
+| `samples/Sample.Gallery` | Desktop | Control and theme catalog |
+| `samples/Sample.Http` | Desktop | Cancellable async `Cmd` work and dispatcher marshalling |
+| `engine/samples/Sample.Scene3D` | Desktop | Shared-device 3D WebGPU scene composed with Fenix UI |
 
 ---
 
-## Project Structure
+## Roadmap & Documentation
 
-```
-Fenix.slnx
-+-- src/
-|   +-- Fenix.Core/                    Primitive types (Point, Rect, Color, Theme)
-|   +-- Fenix.Layout/                  Flexbox layout engine
-|   +-- Fenix.Dsl/                     Composable UI DSL (Element, Prop, builders)
-|   +-- Fenix.Elmish/                  MVU runtime (Cmd, Program, Render)
-|   +-- Fenix.Controls/                Widget library
-|   +-- Fenix.Designer/                Visual GUI designer prototype
-|   +-- Fenix.IDE/                     Fenix Studio prototype
-|   +-- Rendering/
-|   |   +-- Fenix.Render/              Rendering abstractions (ICanvas)
-|   |   +-- Fenix.Render.WebGPU/       WebGPU canvas and FreeType text
-|   +-- Platform/
-|   |   +-- Fenix.Platform/            Platform contracts (IWindow, IApplicationHost)
-|   |   +-- Fenix.Platform.Sdl/        SDL3 implementation
-|   |   +-- Fenix.Platform.Headless/   Headless fakes for tests
-|   +-- Presentation/
-|       +-- Fenix.Presentation/        IPresenter, FrameInfo
-|       +-- Fenix.Presentation.WebGPU.Sdl/  WebGPU-over-SDL presenter
-+-- samples/
-|   +-- Sample.HelloWorld/             Minimal window
-|   +-- Sample.Counter/                Reference sample (SDL + WebGPU + Elmish)
-|   +-- Sample.TodoApp/                Todo list with TextInput
-|   +-- Sample.Dashboard/              Layout-engine demo (console output)
-|   +-- Sample.TaskTracker/            Full controls demo
-+-- tests/
-|   +-- Fenix.Core.Tests/
-|   +-- Fenix.Layout.Tests/
-|   +-- Fenix.Dsl.Tests/
-|   +-- Fenix.Elmish.Tests/
-|   +-- Fenix.Controls.Tests/
-|   +-- Fenix.Designer.Tests/
-|   +-- Fenix.IDE.Tests/
-+-- benchmarks/
-    +-- Fenix.Benchmarks/
-```
+Fenix is in active alpha development. The toolkit core, desktop runtime, and Android head are functional and tested; Fenix Studio, the visual designer, and multi-platform packaging continue to mature alongside the toolkit.
 
----
-
-## Samples
-
-| Sample | Description |
+| Document | Purpose |
 |---|---|
-| `Sample.HelloWorld` | Minimal window on the SDL3/WebGPU path |
-| `Sample.Counter` | Reference sample -- Elmish counter with gradients, shadows, and a theme toggle |
-| `Sample.TodoApp` | Todo list on the real TextInput -- caret, selection, clipboard and Enter to add |
-| `Sample.Dashboard` | Layout-engine demo -- computes a dashboard layout and prints it (console output, no window) |
-| `Sample.TaskTracker` | Interactive controls showcase -- TextInput, ComboBox, Slider, TabControl, ListView and Checkbox rows |
-| `Sample.Http` | Async HTTP fetch -- cancellable `Cmd` work, dispatcher delivery and a Stop button |
-
-See [docs/samples.md](docs/samples.md) for screenshots, what each sample demonstrates, and the exact run commands.
-
-Run any sample with:
-
-```bash
-dotnet run --project samples/Sample.Counter
-dotnet run --project samples/Sample.TodoApp
-dotnet run --project samples/Sample.TaskTracker
-dotnet run --project samples/Sample.Http
-```
-
-On Wayland sessions, prefix SDL samples with `SDL_VIDEODRIVER=x11` until the
-native Wayland backend lands.
+| [ROADMAP.md](ROADMAP.md) | Master implementation plan, milestones, and commit gates |
+| [roadmap/architecture.md](roadmap/architecture.md) | Normative layered architecture |
+| [roadmap/decisions/architecture-decisions.md](roadmap/decisions/architecture-decisions.md) | Architecture Decision Records (ADR-0001 through ADR-0023) |
+| [docs/platforms.md](docs/platforms.md) | Platform validation matrix and Android wireless debugging guide |
+| [docs/terminal.md](docs/terminal.md) | Embedded VT/PTY terminal architecture |
+| [AGENTS.md](AGENTS.md) | Coding conventions, testing rules, and AI workflow guide |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Setup, formatting, and pull request guidelines |
 
 ---
 
-## Roadmap
+## Contributing & License
 
-The authoritative plan is [ROADMAP.md](ROADMAP.md): milestones, gates, and the phase index. Task-level plans live under [roadmap/plan/](roadmap/plan/), and [roadmap/README.md](roadmap/README.md) indexes the normative references. Historical documents such as `roadmap/phases/` and `roadmap/ide-hardening.md` are superseded and kept for context only.
+Contributions are welcome. Before opening a PR:
+- Keep public surfaces and product logic pure F# (see ADR-0021 for bounded OS helpers).
+- Format with `fantomas` (`dotnet fantomas src/ tests/ samples/`) and ensure zero warnings (`TreatWarningsAsErrors=true`).
+- Run Expecto suites via `dotnet run --project tests/<Suite>` — never `dotnet test`.
+- Report security issues privately per [SECURITY.md](SECURITY.md).
 
-The roadmap documents planned work; it is not a claim that those features are production-ready. The current focus is stabilization of the alpha framework.
-
-| Area | Description | Status |
-|---|---|---|
-| Framework | Core, layout, DSL, Elmish, controls, Linux SDL3 + WebGPU desktop path | Alpha, available for experimentation |
-| Designer | Canvas, property inspector, toolbox, F# code generation | Prototype |
-| Fenix Studio | IDE shell, editor, project operations, headless commands | Prototype |
-| Additional backends | Windows, macOS, and other native backends | Not implemented |
-| Persistence | Database or application data layer | Not implemented |
-| Production hardening | Packaging, CI matrix, performance budgets, API stabilization | Planned |
-
----
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, testing, and pull request conventions, and [AGENTS.md](AGENTS.md) for development conventions, code style, testing workflow, and AI-assisted contribution guidelines. Report vulnerabilities privately through [SECURITY.md](SECURITY.md); never open a public security issue. Release history is in [CHANGELOG.md](CHANGELOG.md), the release process in [docs/release-checklist.md](docs/release-checklist.md), and the rules for adding a dependency in [docs/dependency-policy.md](docs/dependency-policy.md).
-
-Key points:
-
-- **100% F#** -- no C#, no JavaScript, no CSS
-- **No comments** in code unless logic is genuinely non-obvious
-- **No emojis** in code
-- **Expecto** for all tests -- run with `dotnet run --project`, never `dotnet test`
-- **TreatWarningsAsErrors** is enabled -- fix all warnings before committing
-- Run `dotnet fantomas` on changed files before committing
-
----
-
-## Why Fenix?
-
-| Alternative | Limitation | Fenix Advantage |
-|---|---|---|
-| **Avalonia F#** | C#-first API; no visual designer for F#; complex binding system | F#-native DSL and native rendering path |
-| **Electron / WebView** | 100+ MB overhead; not native; JavaScript dependency | Native rendering, pure F#, minimal footprint |
-| **WinForms / WPF** | Windows-only; legacy; C#-centric tooling | Cross-platform, modern architecture, F#-first |
-| **Web (Blazor)** | Browser sandbox; not native; CSS complexity | Native window, no browser, no CSS |
-| **GTK# / Qyoto** | Binding wrappers; limited F# support; no visual designer | Purpose-built for F#; designer prototype included |
-
-Fenix is **F#-native from the ground up**. The immutable MVU model, functional DSL, and interface boundaries are available for experimentation; the designer and IDE remain prototypes, and additional platform backends are future work.
-
----
-
-## Status & License
-
-Fenix is in active development. The GUI framework is alpha-quality, while the visual designer and IDE are functional prototypes. There is no database or persistence layer yet. Current focus and next steps are tracked in [ROADMAP.md](ROADMAP.md). Validated and unverified platforms are listed in [docs/platforms.md](docs/platforms.md).
-
-**License**: MIT -- see [LICENSE](LICENSE). Third-party packages and bundled fonts are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Licensed under the **MIT License** — see [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
