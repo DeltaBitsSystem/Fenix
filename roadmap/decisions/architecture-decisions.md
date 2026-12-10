@@ -593,3 +593,37 @@
   artifact and a build-time Zig SDK dependency, which P7 must sign and ship.
   Windows and macOS remain unverified until the smoke runs in
   `docs/terminal.md` pass on those systems.
+
+## ADR-0023 — Android head uses .NET Android with Choreographer and WebGPU Vulkan
+
+- Status: accepted (2026-12-08).
+- Context: Fenix needs an Android head whose apps feel native, launch fast,
+  pace frames at the display refresh rate without polling, handle soft
+  keyboards and display cutouts cleanly, and reuse the shared WebGPU renderer
+  over Vulkan without leaking Android types into shared layers.
+- Decision:
+  1. `Fenix.Platform.Android` (`net11.0-android`) implements `IWindow`,
+     `IDispatcher`, `IFrameScheduler`, `IClipboard`, `ITextInputService`, and
+     `FenixActivity` directly over `Android.App.Activity`, `SurfaceView`,
+     `Choreographer.IFrameCallback`, `WindowInsets`, `MotionEvent`, and
+     `BaseInputConnection`, referencing only `Fenix.Core` and `Fenix.Platform`.
+  2. `Fenix.Elmish.Render` exposes non-blocking `attach` / `attachWithTheme`
+     entry points alongside `run` / `runWithTheme`, handles `SurfaceChanged`
+     and `ApplicationEvent` lifecycle signals, applies `WindowMetrics.SafeArea`
+     insets, and implements touch slop disambiguation, no-sticky-hover touch
+     routing, and exponential-decay fling scrolling (`TouchScroll`).
+  3. `Fenix.Presentation.WebGPU.Android` bridges `AndroidWindow.NativeSurface`
+     to `GpuSurface` via `ANativeWindow_fromSurface` and
+     `SurfaceSource.AndroidNativeWindow`, keeping `GpuDevice` alive across
+     surface loss/recreation and rendering at 1:1 native pixels (`Supersample = 1f`,
+     `PreferSrgb = false`).
+  4. Native Android binaries (`libwgpu_native.so`, `libfreetype.so`) are
+     bundled per ABI via `<AndroidNativeLibrary>` in
+     `Fenix.Presentation.WebGPU.Android` using `scripts/fetch-android-natives.sh`.
+  5. Android projects live in `Fenix.Android.slnx` outside `Fenix.slnx` so
+     desktop CI/builds remain unaffected when the `.NET` `android` workload is
+     not installed.
+- Consequences: shared Fenix Elmish apps run on Android with the same DSL,
+  layout, controls, and WebGPU renderer. Building or deploying Android binaries
+  requires the `.NET 11` `android` workload, an Android SDK (`ANDROID_HOME`),
+  and native `.so` libraries populated by `scripts/fetch-android-natives.sh`.

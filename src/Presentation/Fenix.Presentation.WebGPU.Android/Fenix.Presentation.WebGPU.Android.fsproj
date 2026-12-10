@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <OutputType>Library</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="AndroidNativeWindow.fs" />
+    <Compile Include="WebGpuAndroidPresenter.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <AndroidNativeLibrary Include="native\android\arm64-v8a\*.so" Abi="arm64-v8a" Condition="Exists('native\android\arm64-v8a')" />
+    <AndroidNativeLibrary Include="native\android\x86_64\*.so" Abi="x86_64" Condition="Exists('native\android\x86_64')" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+    <ProjectReference Include="..\..\Platform\Fenix.Platform.Android\Fenix.Platform.Android.fsproj" />
+    <ProjectReference Include="..\Fenix.Presentation\Fenix.Presentation.fsproj" />
+    <ProjectReference Include="..\..\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\..\Gpu\Fenix.Gpu\Fenix.Gpu.fsproj" />
+    <ProjectReference Include="..\..\Rendering\Fenix.Render.WebGPU\Fenix.Render.WebGPU.fsproj" />
+  </ItemGroup>
+</Project>

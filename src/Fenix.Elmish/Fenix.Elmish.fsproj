@@ -14,6 +14,7 @@
     <Compile Include="ElementTree.fs" />
     <Compile Include="Inspection.fs" />
     <Compile Include="Focus.fs" />
+    <Compile Include="TouchScroll.fs" />
     <Compile Include="Render.fs" />
   </ItemGroup>
   <ItemGroup>

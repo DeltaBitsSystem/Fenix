@@ -16,7 +16,25 @@ module Render =
     let markFocus = ElementTree.markFocus
     let markInteraction = ElementTree.markInteraction
 
-    let private runInteractive
+    let private applySafeArea (safeArea: Edges) (element: Element) : Element =
+        if safeArea = Edges.Zero then
+            element
+        else
+            { Element.Default with
+                Kind = Box
+                Style =
+                    { Element.Default.Style with
+                        Width = Some Dim.Fill
+                        Height = Some Dim.Fill
+                        Padding = safeArea }
+                Children = [ element ] }
+
+    let private sameElement (left: Element) (right: Element) =
+        match left.Key, right.Key with
+        | Some a, Some b -> a = b
+        | _ -> obj.ReferenceEquals(left, right)
+
+    let private attachInteractive
         (window: IWindow)
         (presenter: IPresenter)
         (clearColor: Color)
@@ -194,6 +212,10 @@ module Render =
         let mutable capturedPointer: string option = None
         let mutable pressedPath: int list option = None
         let mutable activeModalKey: string option = None
+        let mutable surfaceAvailable = true
+        let mutable activeTouch: TouchScroll.ActiveTouch option = None
+        let mutable pendingTouchClick: Element option = None
+        let mutable flingState: TouchScroll.FlingState option = None
 
         let rec findModalRoot (element: Element) =
             match element.Extra.TryFind Fenix.Controls.Dialog.ModalKey with
@@ -208,24 +230,7 @@ module Render =
         let pointerPathChain (point: Point) =
             match currentResult with
             | None -> []
-            | Some result ->
-                let rec walk (current: LayoutResult) (path: int list) =
-                    if not (current.Rect.Contains point) then
-                        []
-                    else
-                        let childChain =
-                            current.Children
-                            |> Array.mapi (fun index child -> index, child)
-                            |> Array.rev
-                            |> Array.tryPick (fun (index, child) ->
-                                let chain = walk child (path @ [ index ])
-
-                                if List.isEmpty chain then None else Some chain)
-                            |> Option.defaultValue []
-
-                        childChain @ [ path ]
-
-                walk result []
+            | Some result -> HitTest.findPathChain currentElement result point
 
         let routePointerPress (pointer: PointerEvent) =
             let chain = pointerChain pointer.Position
@@ -404,6 +409,17 @@ module Render =
 
             hoverChanged || moveHandled
 
+        let scrollAtPosition (position: Point) (delta: float32) =
+            match currentResult with
+            | Some result ->
+                HitTest.findChain currentElement result position
+                |> List.tryFind (fun element -> element.OnScroll.IsSome)
+                |> Option.map (fun element ->
+                    element.OnScroll |> Option.iter (fun f -> f delta)
+                    true)
+                |> Option.defaultValue false
+            | None -> false
+
         let scrollAt (pointer: PointerEvent) =
             let delta =
                 if abs pointer.WheelDelta.Y >= abs pointer.WheelDelta.X then
@@ -411,15 +427,166 @@ module Render =
                 else
                     pointer.WheelDelta.X
 
-            match currentResult with
-            | Some result ->
-                HitTest.findChain currentElement result pointer.Position
-                |> List.tryFind (fun element -> element.OnScroll.IsSome)
-                |> Option.map (fun element ->
-                    element.OnScroll |> Option.iter (fun f -> f delta)
-                    true)
-                |> Option.defaultValue false
-            | None -> false
+            scrollAtPosition pointer.Position delta
+
+        let routeTouch (pointer: PointerEvent) =
+            let mutable handled = false
+            let mutable needsRepaint = false
+
+            if pointer.ChangedButton = Some Primary && pointer.Buttons.Contains Primary then
+                let wasFlinging = flingState.IsSome
+                flingState <- None
+                hoveredPaths <- Set.empty
+
+                let chain = pointerChain pointer.Position
+
+                let chain =
+                    if List.forall KeyboardNavigation.isEnabled chain then
+                        chain
+                    else
+                        []
+
+                let paths = pointerPathChain pointer.Position
+
+                let pathOf (target: Element) =
+                    chain
+                    |> List.tryFindIndex (fun element -> obj.ReferenceEquals(element, target))
+                    |> Option.bind (fun index -> List.tryItem index paths)
+
+                let pointerTarget =
+                    chain
+                    |> List.tryFind (fun element -> element.OnPointerDown.IsSome || element.OnPointerPressed.IsSome)
+
+                let clickTarget = chain |> List.tryFind (fun element -> element.OnClick.IsSome)
+                let hasScrollTarget = chain |> List.exists (fun element -> element.OnScroll.IsSome)
+
+                if wasFlinging && hasScrollTarget then
+                    capturedPointer <- None
+                    pressedPath <- None
+                    pendingTouchClick <- None
+
+                    activeTouch <-
+                        Some(TouchScroll.beginTouch pointer.Id pointer.Position pointer.Timestamp hasScrollTarget)
+
+                    handled <- true
+                    needsRepaint <- true
+                else
+                    pressedPath <- clickTarget |> Option.orElse pointerTarget |> Option.bind pathOf
+
+                    match pointerTarget with
+                    | Some target ->
+                        capturedPointer <- target.Key
+                        target.OnPointerPressed |> Option.iter (fun handler -> handler pointer)
+                        target.OnPointerDown |> Option.iter (fun handler -> handler pointer.Position)
+
+                        if target.OnFocus.IsSome then
+                            focusTarget target
+                        else
+                            match clickTarget with
+                            | Some clickable -> focusTarget clickable
+                            | None -> ()
+
+                        activeTouch <- None
+                        pendingTouchClick <- None
+                        handled <- true
+                        needsRepaint <- true
+                    | None ->
+                        capturedPointer <- None
+                        pendingTouchClick <- clickTarget
+
+                        activeTouch <-
+                            Some(TouchScroll.beginTouch pointer.Id pointer.Position pointer.Timestamp hasScrollTarget)
+
+                        handled <- clickTarget.IsSome || hasScrollTarget
+                        needsRepaint <- pressedPath.IsSome
+            elif pointer.ChangedButton.IsNone && pointer.Buttons.Contains Primary then
+                hoveredPaths <- Set.empty
+
+                match capturedPointer |> Option.bind (fun key -> findElementByKey currentElement key) with
+                | Some element ->
+                    element.OnPointerMove |> Option.iter (fun handler -> handler pointer.Position)
+                    handled <- element.OnPointerMove.IsSome
+                    needsRepaint <- element.OnPointerMove.IsSome
+                | None ->
+                    match activeTouch with
+                    | Some touch when touch.Id = pointer.Id ->
+                        let updated, delta = TouchScroll.moveTouch touch pointer.Position pointer.Timestamp
+
+                        activeTouch <- Some updated
+
+                        if updated.IsScrolling then
+                            pressedPath <- None
+                            pendingTouchClick <- None
+
+                        match delta with
+                        | Some scrollDelta ->
+                            let scrolled = scrollAtPosition pointer.Position scrollDelta
+                            handled <- scrolled || updated.IsScrolling
+                            needsRepaint <- scrolled || updated.IsScrolling
+                        | None ->
+                            handled <- updated.IsScrolling
+                            needsRepaint <- updated.IsScrolling
+                    | _ -> ()
+            elif pointer.ChangedButton = Some Primary && not (pointer.Buttons.Contains Primary) then
+                let wasActive = pressedPath.IsSome || activeTouch.IsSome || capturedPointer.IsSome
+
+                pressedPath <- None
+                hoveredPaths <- Set.empty
+
+                if capturedPointer.IsSome then
+                    let released = routePointerRelease pointer
+                    activeTouch <- None
+                    pendingTouchClick <- None
+                    handled <- released || wasActive
+                    needsRepaint <- released || wasActive
+                else
+                    match activeTouch with
+                    | Some touch when touch.Id = pointer.Id ->
+                        if touch.IsScrolling then
+                            flingState <- TouchScroll.endTouch touch
+                            activeTouch <- None
+                            pendingTouchClick <- None
+                            handled <- true
+                            needsRepaint <- true
+                        else
+                            let chain = pointerChain pointer.Position
+
+                            let target =
+                                pendingTouchClick
+                                |> Option.bind (fun pending ->
+                                    chain |> List.tryFind (fun candidate -> sameElement pending candidate))
+
+                            match target with
+                            | Some element when KeyboardNavigation.isEnabled element ->
+                                element.OnClick |> Option.iter (fun handler -> handler ())
+                                focusTarget element
+                                handled <- true
+                            | _ -> clearFocus ()
+
+                            activeTouch <- None
+                            pendingTouchClick <- None
+                            needsRepaint <- wasActive
+                    | _ ->
+                        activeTouch <- None
+                        pendingTouchClick <- None
+                        needsRepaint <- wasActive
+            else
+                let hadState =
+                    pressedPath.IsSome
+                    || activeTouch.IsSome
+                    || capturedPointer.IsSome
+                    || flingState.IsSome
+
+                activeTouch <- None
+                pendingTouchClick <- None
+                pressedPath <- None
+                capturedPointer <- None
+                flingState <- None
+                hoveredPaths <- Set.empty
+                handled <- hadState
+                needsRepaint <- hadState
+
+            handled, needsRepaint
 
         let handleEvent (evt: InputEvent) =
             Logger.verbose LogArea.Input (obj ()) (sprintf "Input: %A" (evt.GetType().Name))
@@ -510,6 +677,10 @@ module Render =
                             element.OnKeyDown |> Option.iter (fun f -> f key modifiers)
                             repaint <- repaint || element.OnKeyDown.IsSome
                         | None -> ()
+            | Pointer pointer when pointer.Kind = Touch ->
+                let touchConsumed, touchRepaint = routeTouch pointer
+                consumed <- touchConsumed
+                repaint <- touchRepaint
             | Pointer pointer when pointer.WheelDelta.X <> 0f || pointer.WheelDelta.Y <> 0f ->
                 repaint <- scrollAt pointer
             | Pointer pointer when pointer.ChangedButton.IsSome ->
@@ -570,190 +741,241 @@ module Render =
         else
             window.Dispatcher.Post initialize
 
-        use inputSubscription = window.InputEvents.Subscribe(handleEvent)
+        let inputSubscription = window.InputEvents.Subscribe(handleEvent)
+
+        let windowSubscription =
+            window.WindowEvents.Subscribe(fun evt ->
+                match evt with
+                | MetricsChanged _ -> window.RequestFrame()
+                | SurfaceChanged SurfaceAvailable ->
+                    surfaceAvailable <- true
+                    window.RequestFrame()
+                | SurfaceChanged SurfaceUnavailable -> surfaceAvailable <- false
+                | VisibilityChanged true -> window.RequestFrame()
+                | _ -> ())
+
+        let appSubscription =
+            window.ApplicationEvents.Subscribe(fun evt ->
+                match evt with
+                | Resumed
+                | Activated -> window.RequestFrame()
+                | _ -> ())
 
         let mutable frameCount = 0
 
-        use frameSubscription =
+        let frameSubscription =
             window.Scheduler.FrameRequested.Subscribe(fun (timestamp, elapsed) ->
-                let metrics = window.Metrics
+                if surfaceAvailable then
+                    let mutable flingContinues = false
 
-                let frameInfo =
-                    { Timestamp = timestamp
-                      Elapsed = elapsed
-                      Metrics = metrics }
+                    match flingState with
+                    | Some fling ->
+                        let dt = float32 (max 0.001 (min 0.05 elapsed.TotalSeconds))
+                        let deltaY, nextFling = TouchScroll.stepFling dt fling
+                        flingState <- nextFling
 
-                let frameStart = System.Diagnostics.Stopwatch.GetTimestamp()
+                        if deltaY <> 0f then
+                            if scrollAtPosition fling.Position deltaY then
+                                flingContinues <- nextFling.IsSome
+                            else
+                                flingState <- None
+                        else
+                            flingContinues <- nextFling.IsSome
+                    | None -> ()
 
-                match presenter.BeginFrame frameInfo with
-                | None -> ()
-                | Some canvas ->
-                    try
+                    let metrics = window.Metrics
+
+                    let frameInfo =
+                        { Timestamp = timestamp
+                          Elapsed = elapsed
+                          Metrics = metrics }
+
+                    let frameStart = System.Diagnostics.Stopwatch.GetTimestamp()
+
+                    match presenter.BeginFrame frameInfo with
+                    | None -> ()
+                    | Some canvas ->
                         try
-                            frameCount <- frameCount + 1
+                            try
+                                frameCount <- frameCount + 1
 
-                            Logger.debug
-                                LogArea.Render
-                                (obj ())
-                                (sprintf "Render callback entry (frame %d)" frameCount)
+                                Logger.debug
+                                    LogArea.Render
+                                    (obj ())
+                                    (sprintf "Render callback entry (frame %d)" frameCount)
 
-                            let size = metrics.LogicalSize
+                                let size = metrics.LogicalSize
 
-                            if viewDirty then
-                                Logger.debug LogArea.Elmish (obj ()) (sprintf "View recomputed (frame %d)" frameCount)
+                                if viewDirty then
+                                    Logger.debug
+                                        LogArea.Elmish
+                                        (obj ())
+                                        (sprintf "View recomputed (frame %d)" frameCount)
 
-                                stateView <-
-                                    match inputView with
-                                    | Some(version, tree) when version = modelVersion -> tree
-                                    | _ ->
-                                        profiler.Measure(
-                                            "view",
-                                            "frame",
-                                            fun () ->
-                                                program.View stateModel dispatch
-                                                |> KeyboardNavigation.withKeysIn controlState
+                                    stateView <-
+                                        match inputView with
+                                        | Some(version, tree) when version = modelVersion -> tree
+                                        | _ ->
+                                            profiler.Measure(
+                                                "view",
+                                                "frame",
+                                                fun () ->
+                                                    program.View stateModel dispatch
+                                                    |> KeyboardNavigation.withKeysIn controlState
+                                            )
+
+                                    inputView <- None
+                                    viewDirty <- false
+
+                                let activeTheme =
+                                    if initialized then
+                                        theme stateModel
+                                    else
+                                        ExtendedTheme.Default
+
+                                let themeChanged =
+                                    match cachedTheme with
+                                    | Some previous -> previous <> activeTheme
+                                    | None -> true
+
+                                let effectiveView = applySafeArea metrics.SafeArea stateView
+                                let themedView = injectTheme activeTheme effectiveView
+
+                                canvas.Clear clearColor
+                                Logger.debug LogArea.Render (obj ()) (sprintf "Canvas cleared (frame %d)" frameCount)
+
+                                let elementChanged =
+                                    match cachedElement with
+                                    | Some prev -> not (obj.ReferenceEquals(prev, stateView))
+                                    | None -> true
+
+                                let safeAreaChanged =
+                                    match cachedMetrics with
+                                    | Some prev -> prev.SafeArea <> metrics.SafeArea
+                                    | None -> metrics.SafeArea <> Edges.Zero
+
+                                let metricsChanged =
+                                    match cachedMetrics with
+                                    | Some prev ->
+                                        prev.LogicalSize <> size
+                                        || prev.ScaleFactor <> metrics.ScaleFactor
+                                        || prev.SafeArea <> metrics.SafeArea
+                                    | None -> true
+
+                                if elementChanged || themeChanged || safeAreaChanged then
+                                    Measure.resetStats ()
+                                    let mt txt ts = canvas.MeasureText(txt, ts)
+
+                                    cachedLayoutNode <-
+                                        Some(
+                                            profiler.Measure(
+                                                "toLayout",
+                                                "frame",
+                                                fun () -> ToLayout.toLayoutNode mt themedView
+                                            )
                                         )
 
-                                inputView <- None
-                                viewDirty <- false
+                                    cachedElement <- Some stateView
+                                    cachedTheme <- Some activeTheme
 
-                            let activeTheme =
-                                if initialized then
-                                    theme stateModel
-                                else
-                                    ExtendedTheme.Default
+                                let layoutMs =
+                                    if metricsChanged || elementChanged || themeChanged then
+                                        Logger.debug
+                                            LogArea.Layout
+                                            (obj ())
+                                            (sprintf
+                                                "Starting layout (frame %d, metricsChanged=%b, elementChanged=%b, themeChanged=%b)"
+                                                frameCount
+                                                metricsChanged
+                                                elementChanged
+                                                themeChanged)
 
-                            let themeChanged =
-                                match cachedTheme with
-                                | Some previous -> previous <> activeTheme
-                                | None -> true
+                                        let sw = Stopwatch.StartNew()
 
-                            let themedView = injectTheme activeTheme stateView
+                                        let r =
+                                            profiler.Measure(
+                                                "layout",
+                                                "frame",
+                                                fun () -> LayoutCompute.compute size cachedLayoutNode.Value
+                                            )
 
-                            canvas.Clear clearColor
-                            Logger.debug LogArea.Render (obj ()) (sprintf "Canvas cleared (frame %d)" frameCount)
+                                        sw.Stop()
+                                        cachedResult <- Some r
+                                        cachedMetrics <- Some metrics
 
-                            let elementChanged =
-                                match cachedElement with
-                                | Some prev -> not (obj.ReferenceEquals(prev, stateView))
-                                | None -> true
+                                        Logger.debug
+                                            LogArea.Layout
+                                            (obj ())
+                                            (sprintf "Layout total: %dms (frame %d)" sw.ElapsedMilliseconds frameCount)
 
-                            let metricsChanged =
-                                match cachedMetrics with
-                                | Some prev -> prev.LogicalSize <> size || prev.ScaleFactor <> metrics.ScaleFactor
-                                | None -> true
+                                        float sw.ElapsedMilliseconds
+                                    else
+                                        0.0
 
-                            if elementChanged || themeChanged then
-                                Measure.resetStats ()
+                                let result = cachedResult.Value
+                                currentElement <- effectiveView
+                                currentResult <- Some result
+
+                                let modalRoot = findModalRoot currentElement
+                                let modalKey = modalRoot |> Option.bind (fun element -> element.Key)
+
+                                if modalKey <> activeModalKey then
+                                    activeModalKey <- modalKey
+
+                                    match modalRoot with
+                                    | Some root ->
+                                        KeyboardNavigation.collectFocusable root
+                                        |> List.tryHead
+                                        |> Option.iter focusTarget
+                                    | None -> ()
+
+                                match stateView.Extra.TryFind ElementKeys.FocusRequest with
+                                | Some(:? FocusRequest as request) when appliedFocusRequest <> Some request ->
+                                    let scope = modalRoot |> Option.defaultValue currentElement
+
+                                    KeyboardNavigation.collectFocusable scope
+                                    |> List.tryFind (fun element -> element.Key = Some request.Key)
+                                    |> Option.iter (fun element ->
+                                        appliedFocusRequest <- Some request
+                                        focusTarget element)
+                                | _ -> ()
+
                                 let mt txt ts = canvas.MeasureText(txt, ts)
 
-                                cachedLayoutNode <-
-                                    Some(
-                                        profiler.Measure(
-                                            "toLayout",
-                                            "frame",
-                                            fun () -> ToLayout.toLayoutNode mt themedView
-                                        )
-                                    )
+                                let pressedPaths =
+                                    pressedPath |> Option.map Set.singleton |> Option.defaultValue Set.empty
 
-                                cachedElement <- Some stateView
-                                cachedTheme <- Some activeTheme
+                                let painted =
+                                    themedView
+                                    |> markInteraction hoveredPaths pressedPaths []
+                                    |> markFocus focusState.FocusedKey
 
-                            let layoutMs =
-                                if metricsChanged || elementChanged || themeChanged then
-                                    Logger.debug
-                                        LogArea.Layout
-                                        (obj ())
-                                        (sprintf
-                                            "Starting layout (frame %d, metricsChanged=%b, elementChanged=%b, themeChanged=%b)"
-                                            frameCount
-                                            metricsChanged
-                                            elementChanged
-                                            themeChanged)
+                                profiler.Measure("paint", "frame", (fun () -> Paint.paint mt canvas painted result))
 
-                                    let sw = Stopwatch.StartNew()
+                                if Tooltip.visible tooltipClock.Elapsed tooltip then
+                                    Tooltip.paint (theme stateModel) canvas size tooltip
 
-                                    let r =
-                                        profiler.Measure(
-                                            "layout",
-                                            "frame",
-                                            fun () -> LayoutCompute.compute size cachedLayoutNode.Value
-                                        )
+                                DebugOverlay.update overlayState layoutMs result
+                                DebugOverlay.render canvas overlayConfig overlayState size
 
-                                    sw.Stop()
-                                    cachedResult <- Some r
-                                    cachedMetrics <- Some metrics
+                                if frameCount = 1 then
+                                    Logger.info LogArea.Render (obj ()) (sprintf "First frame rendered successfully")
+                            with ex ->
+                                Logger.error LogArea.Render (obj ()) (sprintf "Frame %d failed: %O" frameCount ex)
 
-                                    Logger.debug
-                                        LogArea.Layout
-                                        (obj ())
-                                        (sprintf "Layout total: %dms (frame %d)" sw.ElapsedMilliseconds frameCount)
+                                reraise ()
+                        finally
+                            profiler.Measure("present", "frame", presenter.EndFrame)
 
-                                    float sw.ElapsedMilliseconds
-                                else
-                                    0.0
+                            profiler.Record(
+                                "frame",
+                                "frame",
+                                frameStart,
+                                System.Diagnostics.Stopwatch.GetTimestamp() - frameStart
+                            )
 
-                            let result = cachedResult.Value
-                            currentElement <- stateView
-                            currentResult <- Some result
-
-                            let modalRoot = findModalRoot currentElement
-                            let modalKey = modalRoot |> Option.bind (fun element -> element.Key)
-
-                            if modalKey <> activeModalKey then
-                                activeModalKey <- modalKey
-
-                                match modalRoot with
-                                | Some root ->
-                                    KeyboardNavigation.collectFocusable root
-                                    |> List.tryHead
-                                    |> Option.iter focusTarget
-                                | None -> ()
-
-                            match currentElement.Extra.TryFind ElementKeys.FocusRequest with
-                            | Some(:? FocusRequest as request) when appliedFocusRequest <> Some request ->
-                                let scope = modalRoot |> Option.defaultValue currentElement
-
-                                KeyboardNavigation.collectFocusable scope
-                                |> List.tryFind (fun element -> element.Key = Some request.Key)
-                                |> Option.iter (fun element ->
-                                    appliedFocusRequest <- Some request
-                                    focusTarget element)
-                            | _ -> ()
-
-                            let mt txt ts = canvas.MeasureText(txt, ts)
-
-                            let pressedPaths =
-                                pressedPath |> Option.map Set.singleton |> Option.defaultValue Set.empty
-
-                            let painted =
-                                themedView
-                                |> markInteraction hoveredPaths pressedPaths []
-                                |> markFocus focusState.FocusedKey
-
-                            profiler.Measure("paint", "frame", (fun () -> Paint.paint mt canvas painted result))
-
-                            if Tooltip.visible tooltipClock.Elapsed tooltip then
-                                Tooltip.paint (theme stateModel) canvas size tooltip
-
-                            DebugOverlay.update overlayState layoutMs result
-                            DebugOverlay.render canvas overlayConfig overlayState size
-
-                            if frameCount = 1 then
-                                Logger.info LogArea.Render (obj ()) (sprintf "First frame rendered successfully")
-                        with ex ->
-                            Logger.error LogArea.Render (obj ()) (sprintf "Frame %d failed: %O" frameCount ex)
-
-                            reraise ()
-                    finally
-                        profiler.Measure("present", "frame", presenter.EndFrame)
-
-                        profiler.Record(
-                            "frame",
-                            "frame",
-                            frameStart,
-                            System.Diagnostics.Stopwatch.GetTimestamp() - frameStart
-                        ))
+                    if flingContinues then
+                        window.RequestFrame())
 
         window.RequestFrame()
 
@@ -775,7 +997,7 @@ module Render =
         let onProcessExit = EventHandler(fun _ _ -> flushProfile ())
         AppDomain.CurrentDomain.ProcessExit.AddHandler onProcessExit
 
-        use quitTimer =
+        let quitTimer =
             match Double.TryParse(Environment.GetEnvironmentVariable "FENIX_QUIT_AFTER") with
             | true, seconds when seconds > 0.0 ->
                 new Timer(
@@ -789,12 +1011,43 @@ module Render =
                 { new IDisposable with
                     member _.Dispose() = () }
 
-        try
-            window.Scheduler.Run()
-        finally
-            subscriptions.Dispose()
-            flushProfile ()
-            AppDomain.CurrentDomain.ProcessExit.RemoveHandler onProcessExit
+        let mutable disposed = false
+
+        { new IDisposable with
+            member _.Dispose() =
+                if not disposed then
+                    disposed <- true
+                    frameSubscription.Dispose()
+                    appSubscription.Dispose()
+                    windowSubscription.Dispose()
+                    inputSubscription.Dispose()
+                    tooltipTimer |> Option.iter (fun timer -> timer.Dispose())
+                    quitTimer.Dispose()
+                    subscriptions.Dispose()
+                    flushProfile ()
+                    AppDomain.CurrentDomain.ProcessExit.RemoveHandler onProcessExit }
+
+    let attachWithTheme
+        (window: IWindow)
+        (presenter: IPresenter)
+        (clearColor: Color)
+        (theme: 'model -> Theme)
+        (mapInputToMsg: InputEvent -> 'msg option)
+        (view: 'model -> ('msg -> unit) -> Element)
+        (program: Program<'model, 'msg, Element>)
+        : IDisposable =
+        attachInteractive window presenter clearColor theme mapInputToMsg view program
+
+    let attach
+        (window: IWindow)
+        (presenter: IPresenter)
+        (clearColor: Color)
+        (theme: Theme)
+        (mapInputToMsg: InputEvent -> 'msg option)
+        (view: 'model -> ('msg -> unit) -> Element)
+        (program: Program<'model, 'msg, Element>)
+        : IDisposable =
+        attachWithTheme window presenter clearColor (fun _ -> theme) mapInputToMsg view program
 
     let runWithTheme
         (window: IWindow)
@@ -814,7 +1067,11 @@ module Render =
                     (obj ())
                     (sprintf "Inspection written: %s (%d nodes)" report.Output report.Nodes)
             | Error message -> Logger.error LogArea.Render (obj ()) ("Inspection failed: " + message)
-        | None -> runInteractive window presenter clearColor theme mapInputToMsg view program
+        | None ->
+            use _session =
+                attachInteractive window presenter clearColor theme mapInputToMsg view program
+
+            window.Scheduler.Run()
 
     let run
         (window: IWindow)

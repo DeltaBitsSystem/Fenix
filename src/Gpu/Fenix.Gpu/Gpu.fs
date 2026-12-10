@@ -865,10 +865,13 @@ type GpuDevice
         candidates
         |> Array.tryFind File.Exists
         |> Option.defaultWith (fun () ->
-            let searched = String.Join("\n", candidates)
+            if OperatingSystem.IsAndroid() then
+                fileName
+            else
+                let searched = String.Join("\n", candidates)
 
-            invalidOp
-                $"The WebGPU native runtime was not found. Looked in:\n{searched}\nBuild the application with Silk.NET.WebGPU.Native.Wgpu referenced.")
+                invalidOp
+                    $"The WebGPU native runtime was not found. Looked in:\n{searched}\nBuild the application with Silk.NET.WebGPU.Native.Wgpu referenced.")
 
     static member private CreateSurface(api: WebGPU, instance: nativeptr<Instance>, source: SurfaceSource) =
         let mutable descriptor = SurfaceDescriptor()

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <ApplicationId>com.fenix.sample.counter</ApplicationId>
+    <ApplicationTitle>Fenix Counter</ApplicationTitle>
+    <AndroidManifest>AndroidManifest.xml</AndroidManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="MainActivity.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+    <ProjectReference Include="..\..\src\Platform\Fenix.Platform.Android\Fenix.Platform.Android.fsproj" />
+    <ProjectReference Include="..\..\src\Presentation\Fenix.Presentation\Fenix.Presentation.fsproj" />
+    <ProjectReference Include="..\..\src\Presentation\Fenix.Presentation.WebGPU.Android\Fenix.Presentation.WebGPU.Android.fsproj" />
+    <ProjectReference Include="..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Controls\Fenix.Controls.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Elmish\Fenix.Elmish.fsproj" />
+  </ItemGroup>
+</Project>

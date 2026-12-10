@@ -1,0 +1,20 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/Sample.Counter.Android/Sample.Counter.Android.fsproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Fenix.Core/Fenix.Core.fsproj" />
+    <Project Path="src/Fenix.Layout/Fenix.Layout.fsproj" />
+    <Project Path="src/Rendering/Fenix.Render/Fenix.Render.fsproj" />
+    <Project Path="src/Gpu/Fenix.Gpu/Fenix.Gpu.fsproj" />
+    <Project Path="src/Rendering/Fenix.Render.WebGPU/Fenix.Render.WebGPU.fsproj" />
+    <Project Path="src/Platform/Fenix.Platform/Fenix.Platform.fsproj" />
+    <Project Path="src/Platform/Fenix.Platform.Android/Fenix.Platform.Android.fsproj" />
+    <Project Path="src/Presentation/Fenix.Presentation/Fenix.Presentation.fsproj" />
+    <Project Path="src/Presentation/Fenix.Presentation.WebGPU.Android/Fenix.Presentation.WebGPU.Android.fsproj" />
+    <Project Path="src/Fenix.Dsl/Fenix.Dsl.fsproj" />
+    <Project Path="src/Fenix.Terminal/Fenix.Terminal.fsproj" />
+    <Project Path="src/Fenix.Controls/Fenix.Controls.fsproj" />
+    <Project Path="src/Fenix.Elmish/Fenix.Elmish.fsproj" />
+  </Folder>
+</Solution>

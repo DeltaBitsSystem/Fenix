@@ -611,6 +611,9 @@ module ElementKeys =
     let IsPressed = "element.isPressed"
 
     [<Literal>]
+    let ScrollOffset = "element.scrollOffset"
+
+    [<Literal>]
     let TextWrap = "text.wrap"
 
     [<Literal>]

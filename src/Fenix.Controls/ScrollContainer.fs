@@ -179,8 +179,15 @@ module ScrollContainer =
 
             (slot ()).Entry <- { stored with OffsetY = next }
 
+        let scrollOffset () =
+            let entry = (slot ()).Entry
+            { X = entry.OffsetX; Y = entry.OffsetY }
+
         { configured with
-            Extra = extra.Add(ElementKeys.StateBinder, ControlState.bindOf cell)
+            Extra =
+                extra
+                    .Add(ElementKeys.StateBinder, ControlState.bindOf cell)
+                    .Add(ElementKeys.ScrollOffset, box scrollOffset)
             Theme = Some theme
             RenderCallback = Some renderCallback
             OnScroll = Some handleScroll }

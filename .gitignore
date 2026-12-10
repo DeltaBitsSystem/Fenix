@@ -1,6 +1,7 @@
 # Build results
 bin/
 obj/
+src/Presentation/Fenix.Presentation.WebGPU.Android/native/
 
 # Benchmark artifacts
 BenchmarkDotNet.Artifacts/

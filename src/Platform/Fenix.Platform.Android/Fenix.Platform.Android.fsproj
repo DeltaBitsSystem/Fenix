@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="AndroidDispatcher.fs" />
+    <Compile Include="AndroidFrameScheduler.fs" />
+    <Compile Include="AndroidServices.fs" />
+    <Compile Include="AndroidWindow.fs" />
+    <Compile Include="FenixActivity.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\Fenix.Platform\Fenix.Platform.fsproj" />
+  </ItemGroup>
+</Project>
