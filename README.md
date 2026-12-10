@@ -12,6 +12,73 @@ Fenix is an F#-native application toolkit designed from the ground up for speed,
 
 No Electron. No XAML. No CSS. No JavaScript runtime.
 
+![Fenix Pulse — GPU and Fleet Telemetry rendered in pure F# and WebGPU](docs/screenshots/pulse-dark.png)
+
+*Every screenshot below is captured directly from runnable Fenix applications rendered by the WebGPU backend (`--fenix-snapshots` / `--capture`).*
+
+---
+
+## Showcase
+
+### Real-Time Telemetry & Live Theming — `Sample.Pulse`
+
+Custom WebGPU Bezier charts, radial GPU gauges, segmented meters, live search filtering, and instant Dark/Light + accent re-theming — built with `Fenix.Desktop` in a single F# file.
+
+| Dark (Ember) | Light (Paper · Cobalt) |
+|---|---|
+| ![Fenix Pulse Dark](docs/screenshots/pulse-dark.png) | ![Fenix Pulse Light](docs/screenshots/pulse-light.png) |
+
+```bash
+dotnet run --project samples/Sample.Pulse
+```
+
+### Pro Audio DSP Console — `Sample.AudioRack`
+
+An 8-channel mixer with custom SDF vertical faders, 22-segment stereo VU meters with peak hold, a 40-band FFT spectrum analyzer, and a 5-band parametric EQ curve.
+
+![Fenix StudioRack — 8-Channel Audio Mixer and Parametric EQ](docs/screenshots/audiorack.png)
+
+```bash
+dotnet run --project samples/Sample.AudioRack
+```
+
+### Self-Hosted Fenix Studio & Visual Designer — `src/Fenix.IDE`
+
+Fenix Studio is built on Fenix itself (`Studio.fenix.json`), pairing a visual drag-and-drop designer and property inspector with F# syntax highlighting, FCS semantic tooling, an embedded PTY terminal, and a workspace-scoped AI agent.
+
+| Visual Designer | F# Code Editor & Agent Workspace |
+|---|---|
+| ![Fenix Studio Visual Designer](docs/screenshots/studio-designer.png) | ![Fenix Studio Code Editor](docs/screenshots/studio-code.png) |
+
+```bash
+dotnet run --project src/Fenix.IDE
+```
+
+### Shared-Device 3D Engine + HUD — `engine/samples`
+
+3D WGSL scenes and 2D Fenix HUDs share a single `GpuDevice`, command encoder, and frame submission with zero copies between passes.
+
+| 3D Match Viewer + Broadcast HUD (`Sample.Football`) | 3D Scene + Frame Telemetry (`Sample.Scene3D`) |
+|---|---|
+| ![Fenix Football 3D Match Viewer](docs/screenshots/engine-football.png) | ![Fenix Scene3D](docs/screenshots/engine-scene3d.png) |
+
+```bash
+dotnet run --project engine/samples/Sample.Football
+dotnet run --project engine/samples/Sample.Scene3D
+```
+
+### Controls, Vector Icons & Typography — `Sample.Gallery`
+
+Resolution-independent SVG path icons, buttons, toggles, segmented level meters, and typography roles across Dark and Light themes.
+
+| Dark Theme | Light Theme |
+|---|---|
+| ![Fenix Gallery Dark](docs/screenshots/gallery-dark.png) | ![Fenix Gallery Light](docs/screenshots/gallery-light.png) |
+
+```bash
+dotnet run --project samples/Sample.Gallery
+```
+
 ---
 
 ## Why Fenix
@@ -190,8 +257,11 @@ engine/                                 GPU-free engine core + shared-device Web
 | `samples/Sample.Counter.Android` | Android | Edge-to-edge Vulkan app with `SafeArea`, `TextInput` IME, and 40-item fling-scrollable list |
 | `samples/Sample.TodoApp` | Desktop | `TextInput` editing, caret, selection, clipboard |
 | `samples/Sample.TaskTracker` | Desktop | Full control showcase (`ComboBox`, `Slider`, `TabControl`, `ListView`, `Checkbox`) |
-| `samples/Sample.Gallery` | Desktop | Control and theme catalog |
+| `samples/Sample.Gallery` | Desktop | Control, vector icon, and theme catalog |
+| `samples/Sample.Pulse` | Desktop | GPU & fleet telemetry console with Bezier charts, donut gauge, and live theming |
+| `samples/Sample.AudioRack` | Desktop | 8-channel audio mixer, stereo VU meters, 40-band FFT, and 5-band parametric EQ |
 | `samples/Sample.Http` | Desktop | Cancellable async `Cmd` work and dispatcher marshalling |
+| `engine/samples/Sample.Football` | Desktop | Shared-device 3D WebGPU stadium scene composed with broadcast Fenix HUD |
 | `engine/samples/Sample.Scene3D` | Desktop | Shared-device 3D WebGPU scene composed with Fenix UI |
 
 ---
