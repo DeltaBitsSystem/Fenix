@@ -6,6 +6,8 @@
     <Project Path="samples/Sample.HelloWorld/Sample.HelloWorld.fsproj" />
     <Project Path="samples/Sample.Counter/Sample.Counter.fsproj" />
     <Project Path="samples/Sample.Gallery/Sample.Gallery.fsproj" />
+    <Project Path="samples/Sample.Pulse/Sample.Pulse.fsproj" />
+    <Project Path="samples/Sample.AudioRack/Sample.AudioRack.fsproj" />
     <Project Path="samples/Sample.Dashboard/Sample.Dashboard.fsproj" />
     <Project Path="samples/Sample.TodoApp/Sample.TodoApp.fsproj" />
     <Project Path="samples/Sample.TaskTracker/Sample.TaskTracker.fsproj" />
