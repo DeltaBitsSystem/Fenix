@@ -31,7 +31,7 @@ let tests =
               try
                   File.WriteAllText(
                       Path.Combine(root, "App.fsproj"),
-                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Main.fs\" /></ItemGroup></Project>"
+                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Main.fs\" /></ItemGroup></Project>"
                   )
 
                   File.WriteAllText(Path.Combine(root, "Main.fs"), "module Main\n\nlet value = 1\n")

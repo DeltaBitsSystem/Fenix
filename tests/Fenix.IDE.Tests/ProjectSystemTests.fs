@@ -50,7 +50,7 @@ let private writeFsproj (root: string) (name: string) (compileItems: string list
 
     let xml =
         sprintf
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup>%s</ItemGroup></Project>"
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup>%s</ItemGroup></Project>"
             items
 
     File.WriteAllText(Path.Combine(root, name + ".fsproj"), xml)

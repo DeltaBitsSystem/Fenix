@@ -234,7 +234,7 @@ let tests =
               fixture (fun root ->
                   File.WriteAllText(
                       Path.Combine(root, "App.fsproj"),
-                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Main.fs\" /><Compile Include=\"Other.fs\" /></ItemGroup></Project>"
+                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Main.fs\" /><Compile Include=\"Other.fs\" /></ItemGroup></Project>"
                   )
 
                   File.WriteAllText(
@@ -288,7 +288,7 @@ let tests =
               fixture (fun root ->
                   File.WriteAllText(
                       Path.Combine(root, "App.fsproj"),
-                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Main.fs\" /><Compile Include=\"Other.fs\" /></ItemGroup></Project>"
+                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Main.fs\" /><Compile Include=\"Other.fs\" /></ItemGroup></Project>"
                   )
 
                   File.WriteAllText(Path.Combine(root, "Main.fs"), "module Main\n\nlet answer = 42\n")
@@ -338,7 +338,7 @@ let tests =
               fixture (fun root ->
                   File.WriteAllText(
                       Path.Combine(root, "App.fsproj"),
-                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Main.fs\" /></ItemGroup></Project>"
+                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Main.fs\" /></ItemGroup></Project>"
                   )
 
                   File.WriteAllText(Path.Combine(root, "Main.fs"), "module Main\n\nlet value: int = \"wrong\"\n")
@@ -422,7 +422,7 @@ let tests =
                   fixture (fun root ->
                       File.WriteAllText(
                           Path.Combine(root, "App.fsproj"),
-                          "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>"
+                          "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>"
                       )
 
                       File.WriteAllText(Path.Combine(root, "Main.fs"), "let value = 1\n")
@@ -495,7 +495,7 @@ let tests =
               fixture (fun root ->
                   File.WriteAllText(
                       Path.Combine(root, "App.fsproj"),
-                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Program.fs\" /></ItemGroup></Project>"
+                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Program.fs\" /></ItemGroup></Project>"
                   )
 
                   File.WriteAllText(
@@ -527,7 +527,7 @@ let tests =
                   fixture (fun root ->
                       File.WriteAllText(
                           Path.Combine(root, "App.fsproj"),
-                          "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Main.fs\" /></ItemGroup></Project>"
+                          "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Main.fs\" /></ItemGroup></Project>"
                       )
 
                       File.WriteAllText(Path.Combine(root, "Main.fs"), "module Main\nlet value = 1\n")
@@ -600,7 +600,7 @@ let tests =
               fixture (fun root ->
                   File.WriteAllText(
                       Path.Combine(root, "App.fsproj"),
-                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Program.fs\" /></ItemGroup></Project>"
+                      "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup><Compile Include=\"Program.fs\" /></ItemGroup></Project>"
                   )
 
                   File.WriteAllText(Path.Combine(root, "Program.fs"), "module Program\nlet value: int = \"wrong\"\n")

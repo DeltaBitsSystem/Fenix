@@ -239,7 +239,7 @@ module ProjectSystem =
             XElement(
                 XName.Get "Project",
                 XAttribute(XName.Get "Sdk", "Microsoft.NET.Sdk"),
-                XElement(XName.Get "PropertyGroup", element "OutputType" "WinExe", element "TargetFramework" "net10.0"),
+                XElement(XName.Get "PropertyGroup", element "OutputType" "WinExe", element "TargetFramework" "net11.0"),
                 XElement(XName.Get "ItemGroup", fsFiles)
             )
 
@@ -318,7 +318,7 @@ module ProjectSystem =
             XElement(
                 XName.Get "Project",
                 XAttribute(XName.Get "Sdk", "Microsoft.NET.Sdk"),
-                XElement(XName.Get "PropertyGroup", element "OutputType" "WinExe", element "TargetFramework" "net10.0"),
+                XElement(XName.Get "PropertyGroup", element "OutputType" "WinExe", element "TargetFramework" "net11.0"),
                 XElement(XName.Get "ItemGroup", fsFiles),
                 XElement(
                     XName.Get "ItemGroup",
@@ -690,7 +690,7 @@ module ProjectSystem =
                         XElement(
                             XName.Get "PropertyGroup",
                             XElement(XName.Get "OutputType", "Exe"),
-                            XElement(XName.Get "TargetFramework", "net10.0")
+                            XElement(XName.Get "TargetFramework", "net11.0")
                         ),
                         XElement(
                             XName.Get "ItemGroup",

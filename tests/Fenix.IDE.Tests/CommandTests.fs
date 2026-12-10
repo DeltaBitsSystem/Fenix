@@ -489,7 +489,7 @@ let tests =
                       "Every line is marked"
 
                   Expect.isTrue
-                      (File.Exists(Path.Combine(projectPath, "bin", "Debug", "net10.0", "CliProcess.dll")))
+                      (File.Exists(Path.Combine(projectPath, "bin", "Debug", "net11.0", "CliProcess.dll")))
                       "Build produces the assembly"
 
                   let run = execute "run" input
