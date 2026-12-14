@@ -232,7 +232,10 @@ module SemanticTree =
         | Role.Custom name -> "custom:" + name
 
     let private writeNumber (writer: Utf8JsonWriter) (name: string) (value: float32) =
-        writer.WriteNumber(name, System.Math.Round(float value, 2))
+        if System.Single.IsFinite value then
+            writer.WriteNumber(name, System.Math.Round(float value, 2))
+        else
+            writer.WriteNull name
 
     let rec private writeNode (writer: Utf8JsonWriter) (node: SemanticNode) =
         writer.WriteStartObject()

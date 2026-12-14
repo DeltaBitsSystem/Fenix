@@ -179,6 +179,45 @@ module Paint =
 
             best
 
+    let private sideBorder (key: string) (element: Element) =
+        match element.Extra.TryFind key with
+        | Some(:? StrokeStyle as border) -> Some border
+        | _ -> None
+
+    /// Per-side borders are independent of the all-around `Border` stroke:
+    /// they paint inside the rect so a row separator does not widen layout.
+    let private paintSideBorders (canvas: ICanvas) (element: Element) (rect: Rect) =
+        let radius = element.CornerRadius |> Option.defaultValue 0f
+        let inset = min (radius / 2f) (min rect.Width rect.Height / 2f)
+
+        match sideBorder ElementKeys.BorderTop element with
+        | Some border ->
+            let y = rect.Y + border.Width / 2f
+
+            canvas.DrawLine({ X = rect.X + inset; Y = y }, { X = rect.Right - inset; Y = y }, border)
+        | None -> ()
+
+        match sideBorder ElementKeys.BorderBottom element with
+        | Some border ->
+            let y = rect.Bottom - border.Width / 2f
+
+            canvas.DrawLine({ X = rect.X + inset; Y = y }, { X = rect.Right - inset; Y = y }, border)
+        | None -> ()
+
+        match sideBorder ElementKeys.BorderLeft element with
+        | Some border ->
+            let x = rect.X + border.Width / 2f
+
+            canvas.DrawLine({ X = x; Y = rect.Y + inset }, { X = x; Y = rect.Bottom - inset }, border)
+        | None -> ()
+
+        match sideBorder ElementKeys.BorderRight element with
+        | Some border ->
+            let x = rect.Right - border.Width / 2f
+
+            canvas.DrawLine({ X = x; Y = rect.Y + inset }, { X = x; Y = rect.Bottom - inset }, border)
+        | None -> ()
+
     let rec paint
         (measureText: string -> TextStyle -> TextMetrics)
         (canvas: ICanvas)
@@ -296,6 +335,8 @@ module Paint =
                     match cornerRadius with
                     | Some r -> canvas.DrawRoundedRect(result.Rect, r, None, Some br)
                     | None -> canvas.DrawRect(result.Rect, None, Some br))
+
+            paintSideBorders canvas element result.Rect
 
             match element.Kind, element.Image with
             | Image, Some handle -> canvas.DrawImage(handle, result.Rect)

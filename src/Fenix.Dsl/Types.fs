@@ -620,6 +620,18 @@ module ElementKeys =
     let TextMaxLines = "text.maxLines"
 
     [<Literal>]
+    let BorderTop = "border.top"
+
+    [<Literal>]
+    let BorderRight = "border.right"
+
+    [<Literal>]
+    let BorderBottom = "border.bottom"
+
+    [<Literal>]
+    let BorderLeft = "border.left"
+
+    [<Literal>]
     let Cursor = "element.cursor"
 
     [<Literal>]

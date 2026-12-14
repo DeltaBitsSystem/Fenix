@@ -16,6 +16,8 @@
     <PackageReference Include="AlvorKit.FreeType.Native" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\..\..\assets\fonts\BarlowCondensed-SemiBold.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.BarlowCondensed-SemiBold.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\BarlowCondensed-ExtraBold.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.BarlowCondensed-ExtraBold.ttf" />
     <EmbeddedResource Include="..\..\..\assets\fonts\Inter-Regular.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.Inter-Regular.ttf" />
     <EmbeddedResource Include="..\..\..\assets\fonts\Inter-Bold.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.Inter-Bold.ttf" />
     <EmbeddedResource Include="..\..\..\assets\fonts\Inter-Italic.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.Inter-Italic.ttf" />
@@ -24,6 +26,7 @@
     <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-Bold.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.JetBrainsMono-Bold.ttf" />
     <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-Italic.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.JetBrainsMono-Italic.ttf" />
     <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-BoldItalic.ttf" LogicalName="Fenix.Render.WebGPU.Fonts.JetBrainsMono-BoldItalic.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\BarlowCondensed-LICENSE.txt" LogicalName="Fenix.Render.WebGPU.Fonts.BarlowCondensed-LICENSE.txt" />
     <EmbeddedResource Include="..\..\..\assets\fonts\Inter-LICENSE.txt" LogicalName="Fenix.Render.WebGPU.Fonts.Inter-LICENSE.txt" />
     <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-LICENSE.txt" LogicalName="Fenix.Render.WebGPU.Fonts.JetBrainsMono-LICENSE.txt" />
   </ItemGroup>

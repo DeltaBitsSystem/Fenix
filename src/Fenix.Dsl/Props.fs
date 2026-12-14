@@ -193,6 +193,19 @@ module Props =
             { e with
                 Style = { e.Style with Shrink = v } }
 
+    /// `flex: 1` in CSS terms: share the remaining main-axis space instead of
+    /// claiming the full available width. Equivalent to grow + shrink 1 +
+    /// basis 0, which a bare `grow` does not do because the child is measured
+    /// at the parent's maximum first.
+    let flex (weight: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Grow = weight
+                        Shrink = 1f
+                        Basis = Some(Dim.Px 0f) } }
+
     let overflow (v: Overflow) : Prop =
         fun e ->
             { e with
@@ -217,10 +230,16 @@ module Props =
     let textStyle (v: TextStyle) : Prop = fun e -> { e with TextStyle = Some v }
     let background (v: FillStyle) : Prop = fun e -> { e with Background = Some v }
     let border (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
-    let borderTop (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
-    let borderBottom (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
-    let borderLeft (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
-    let borderRight (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
+
+    let private borderSide (key: string) (v: StrokeStyle) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(key, box v) }
+
+    let borderTop (v: StrokeStyle) : Prop = borderSide ElementKeys.BorderTop v
+    let borderRight (v: StrokeStyle) : Prop = borderSide ElementKeys.BorderRight v
+    let borderBottom (v: StrokeStyle) : Prop = borderSide ElementKeys.BorderBottom v
+    let borderLeft (v: StrokeStyle) : Prop = borderSide ElementKeys.BorderLeft v
 
     let cornerRadius (v: float32) : Prop =
         fun e -> { e with CornerRadius = Some v }

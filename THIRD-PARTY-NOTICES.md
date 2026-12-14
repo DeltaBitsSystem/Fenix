@@ -34,9 +34,11 @@ their license texts are in `assets/fonts/`.
 |---|---|---|---|
 | Inter (Regular, Bold, Italic, Bold Italic) | 4.1 | Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter) | SIL Open Font License 1.1 (OFL-1.1) |
 | JetBrains Mono (Regular, Bold, Italic, Bold Italic) | 2.304 | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) | SIL Open Font License 1.1 (OFL-1.1) |
+| Barlow Condensed (SemiBold, ExtraBold) | 1.422 | Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow) | SIL Open Font License 1.1 (OFL-1.1) |
 
-Full license texts: `assets/fonts/Inter-LICENSE.txt` and
-`assets/fonts/JetBrainsMono-LICENSE.txt`.
+Full license texts: `assets/fonts/Inter-LICENSE.txt`,
+`assets/fonts/JetBrainsMono-LICENSE.txt` and
+`assets/fonts/BarlowCondensed-LICENSE.txt`.
 
 ## System libraries (not bundled)
 

@@ -470,17 +470,30 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
             measureDepth <- measureDepth - 1
             result
         else
+            // A scroll container measures its content unbounded along the
+            // scrolling axis, so content keeps its natural size and the
+            // viewport scrolls over it instead of shrinking it to fit.
+            let childContent =
+                match node.Layout.Overflow with
+                | Overflow.Scroll when isRow ->
+                    { contentConstraint with
+                        MaxWidth = infinityf }
+                | Overflow.Scroll ->
+                    { contentConstraint with
+                        MaxHeight = infinityf }
+                | _ -> contentConstraint
+
             let availableMain =
                 if isRow then
-                    contentConstraint.MaxWidth
+                    childContent.MaxWidth
                 else
-                    contentConstraint.MaxHeight
+                    childContent.MaxHeight
 
             let availableCross =
                 if isRow then
-                    contentConstraint.MaxHeight
+                    childContent.MaxHeight
                 else
-                    contentConstraint.MaxWidth
+                    childContent.MaxWidth
 
             if depth = 1 then
                 Logger.debugLazy LogArea.Layout (obj ()) (fun () ->
@@ -493,7 +506,12 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
                         availableCross)
 
             let gap = max 0f node.Layout.Gap
-            let childrenWithFr = resolveFr node.Children availableMain isRow
+
+            let childrenWithFr =
+                if System.Single.IsFinite availableMain then
+                    resolveFr node.Children availableMain isRow
+                else
+                    node.Children
 
             let totalGrow =
                 childrenWithFr |> Array.sumBy (fun child -> max 0f child.Layout.Grow)
@@ -527,7 +545,7 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
             let childResults =
                 childrenWithFr
                 |> Array.mapi (fun i c ->
-                    let cc = childConstraint c contentConstraint isRow growMainCaps[i]
+                    let cc = childConstraint c childContent isRow growMainCaps[i]
 
                     let result = measure cc c
                     (c, result))

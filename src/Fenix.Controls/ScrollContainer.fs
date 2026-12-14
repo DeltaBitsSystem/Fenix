@@ -89,6 +89,7 @@ module ScrollContainer =
                 Children = children
                 Style =
                     { Element.Default.Style with
+                        Direction = Direction.Column
                         Overflow = Overflow.Scroll } }
 
         let configured = List.fold (fun e p -> p e) baseElem props

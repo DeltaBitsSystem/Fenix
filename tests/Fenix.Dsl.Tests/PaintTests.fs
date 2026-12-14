@@ -13,6 +13,7 @@ let private theme = ExtendedTheme.Default
 type RecordedCall =
     | DrawRect of Rect * FillStyle option * StrokeStyle option
     | DrawRoundedRect of Rect * float32 * FillStyle option * StrokeStyle option
+    | DrawLine of Point * Point * StrokeStyle
     | DrawText of string * Point * TextStyle
 
 type RecordingCanvas(calls: RecordedCall list ref) =
@@ -25,7 +26,8 @@ type RecordingCanvas(calls: RecordedCall list ref) =
         member _.DrawRoundedRect(rect, r, fill, stroke) =
             calls := RecordedCall.DrawRoundedRect(rect, r, fill, stroke) :: !calls
 
-        member _.DrawLine(_p1: Point, _p2: Point, _s: StrokeStyle) = ()
+        member _.DrawLine(p1, p2, stroke) =
+            calls := RecordedCall.DrawLine(p1, p2, stroke) :: !calls
 
         member _.DrawText(txt, pt, ts) =
             calls := RecordedCall.DrawText(txt, pt, ts) :: !calls
@@ -122,6 +124,39 @@ let tests =
 
               Expect.isTrue (painting.Wait(System.TimeSpan.FromSeconds 5.0)) "Paint finishes"
               Expect.equal calls.Value.Length 1 "Only the laid-out child is painted"
+          }
+          test "paint draws only the requested side border" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let bottom =
+                  { Width = 1f
+                    Color = Color.rgb 10uy 20uy 30uy }
+
+              let elem = Element.Default |> Fenix.Dsl.Props.borderBottom bottom
+
+              let result = makeResult (10f, 10f, 100f, 50f)
+
+              Fenix.Dsl.Paint.paint
+                  (fun _ _ ->
+                      { Width = 80f
+                        Height = 16f
+                        Baseline = 13f })
+                  canvas
+                  elem
+                  result
+
+              let lines =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawLine(a, b, stroke) -> Some(a, b, stroke)
+                      | _ -> None)
+
+              Expect.equal lines.Length 1 "One side border line"
+              let a, b, stroke = lines.Head
+              Expect.equal stroke bottom "Uses the requested stroke"
+              Expect.equal a.Y 59.5f "Sits on the bottom edge"
+              Expect.equal b.Y 59.5f "Runs along the bottom edge"
           }
           test "paint draws text centered" {
               let calls = ref []

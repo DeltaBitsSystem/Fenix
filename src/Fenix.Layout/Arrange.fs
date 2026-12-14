@@ -124,7 +124,13 @@ let private arrangeMainSizes
                     remaining <- max 0f (remaining - consumed)
                     active <- stillActive.ToArray()
 
-    let remaining = contentMain - (Array.sum sizes) - totalGap
+    // Scroll content overflows instead of shrinking; the scroll viewport
+    // clips and offsets it at paint time.
+    let remaining =
+        if layout.Overflow = Overflow.Scroll then
+            0f
+        else
+            contentMain - (Array.sum sizes) - totalGap
 
     if remaining > 0f then
         redistribute true remaining

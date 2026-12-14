@@ -312,7 +312,10 @@ module internal BundledFonts =
     let tryResolve (family: string) (bold: bool) (italic: bool) : string option =
         let normalized = normalize family
 
-        if uiFamilies.Contains normalized then
+        if normalized = "barlowcondensed" then
+            let weight = if bold then "ExtraBold" else "SemiBold"
+            Some($"Fenix.Render.WebGPU.Fonts.BarlowCondensed-{weight}.ttf")
+        elif uiFamilies.Contains normalized then
             Some(resourceName "Inter" bold italic)
         elif monoFamilies.Contains normalized then
             Some(resourceName "JetBrainsMono" bold italic)

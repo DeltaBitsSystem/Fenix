@@ -14,7 +14,7 @@ step "Build (Fenix.slnx, Debug)"
 dotnet build Fenix.slnx -c Debug
 
 step "GPU backend boundary gate"
-silk_allow='^(src/Gpu/|src/Rendering/Fenix.Render.WebGPU/|src/Presentation/Fenix.Presentation.WebGPU.Sdl/|engine/src/Fenix.Engine.Render.WebGPU/|engine/samples/|tests/Fenix.Render.Tests/)'
+silk_allow='^(src/Gpu/|src/Rendering/Fenix.Render.WebGPU/|src/Presentation/Fenix.Presentation.WebGPU.Sdl/|src/Presentation/Fenix.Presentation.WebGPU.Android/|engine/src/Fenix.Engine.Render.WebGPU/|engine/samples/|tests/Fenix.Render.Tests/)'
 
 if grep -ri "silk" src/ tests/ samples/ engine/ --exclude-dir=bin --exclude-dir=obj | grep -vE "$silk_allow"; then
   echo "Silk references outside the GPU backend projects" >&2

@@ -144,6 +144,16 @@ let tests =
               Expect.equal stored (Some 0f) "scrollY should be 0"
           }
 
+          test "ScrollContainer.create scrolls vertically by default" {
+              let elem = ScrollContainer.create theme [] []
+              Expect.equal elem.Style.Direction Direction.Column "Default direction should be Column"
+          }
+
+          test "ScrollContainer.create respects an explicit direction" {
+              let elem = ScrollContainer.create theme [ direction Direction.Row ] []
+              Expect.equal elem.Style.Direction Direction.Row "Direction prop should win"
+          }
+
           test "ScrollContainer.create sets Overflow to Scroll" {
               let elem = ScrollContainer.create theme [] []
               Expect.equal elem.Style.Overflow Overflow.Scroll "Overflow should be Scroll"
