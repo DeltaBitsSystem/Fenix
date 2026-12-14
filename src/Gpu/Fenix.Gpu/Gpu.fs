@@ -238,6 +238,14 @@ type SceneFrame =
 /// it as the frame background. The engine implements this; the presenter calls it.
 type ISceneRenderer =
     abstract member Render: SceneFrame -> unit
+    /// Format of the scene texture the presenter allocates. An sRGB format keeps a
+    /// tone-mapped HDR image free of banding in the dark end; the UI samples it
+    /// linearly either way, so composition does not change.
+    abstract member TargetFormat: TextureFormat
+    /// True while the scene animates on its own (a running match, a moving camera).
+    /// The presenter then requests the next frame after each present, so the scene
+    /// runs at the display rate; false lets an idle scene cost nothing.
+    abstract member WantsNextFrame: bool
 
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type internal WgpuDevicePoll = delegate of device: nativeint * wait: byte * submission: nativeint -> byte

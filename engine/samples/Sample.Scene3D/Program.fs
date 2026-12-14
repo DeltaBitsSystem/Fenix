@@ -123,10 +123,6 @@ let private runWindow () =
     use presenter =
         new WebGpuSdlPresenter(window, Some(fun gpu -> new WebGpuSceneRenderer(gpu, Demo.sceneAt) :> ISceneRenderer))
 
-    // The scene is animated every frame, so keep requesting frames for as long as
-    // the window lives. Fifo presentation paces the loop.
-    use animation =
-        window.Scheduler.FrameRequested.Subscribe(fun _ -> window.RequestFrame())
 
     Render.run window presenter (Color.rgb 7uy 10uy 18uy) Demo.theme Demo.mapInputToMsg Demo.view program
 

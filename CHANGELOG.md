@@ -183,6 +183,13 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 ### Engine
 
 - Added the first engine slice on WebGPU (`70d4d10`).
+- `ISceneRenderer` declares its `TargetFormat`, so a tone-mapped HDR scene can use
+  an sRGB texture, and `WantsNextFrame`, so an animated scene drives its own frame
+  loop at the display rate and an idle one costs nothing. The engine samples no
+  longer keep a manual frame subscription.
+- `App.withScene` draws a typed 3D scene behind a `Fenix.Desktop` app and hands it
+  each new model on the render thread. `FENIX_CAPTURE_AT` with `FENIX_CAPTURE_PATH`
+  takes one unattended window capture, scene included.
 
 ### Ecosystem, production and tooling
 
@@ -204,6 +211,9 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - Removed Skia from the rendering path (`4abc29e`).
 
 ### Fixed
+
+- Fixed an sRGB scene texture being decoded twice when the UI composed it, which
+  made the 3D scene look dark and washed out.
 
 - Fixed layout invalidation and cache semantics (`dd80b4e`).
 - Fixed IDE search after the shared editing core change (`4aa983c`).

@@ -141,6 +141,12 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
     let mutable height = 0
     let mutable scale = 1f
     let mutable sceneTexture: GpuTexture option = None
+
+    let sceneFormat =
+        sceneRenderer
+        |> Option.map (fun renderer -> renderer.TargetFormat)
+        |> Option.defaultValue TextureFormat.Rgba8Unorm
+
     let mutable uiRenderer: WebGpuUiRenderer option = None
     let mutable frame: GpuFrame option = None
     let mutable disposed = false
@@ -162,7 +168,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                     device.CreateTexture(
                         width,
                         height,
-                        TextureFormat.Rgba8Unorm,
+                        sceneFormat,
                         TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding,
                         "scene"
                     )
@@ -245,6 +251,11 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                         ))
 
                     let renderer = uiRenderer.Value
+
+                    renderer.SceneIsSrgb <-
+                        sceneFormat = TextureFormat.Rgba8UnormSrgb
+                        || sceneFormat = TextureFormat.Bgra8UnormSrgb
+
                     renderer.BeginFrame(scale, width, height, scene.View)
                     Some(renderer :> ICanvas)
 
@@ -301,6 +312,10 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                 finally
                     captureTarget |> Option.iter (fun target -> (target :> IDisposable).Dispose())
                     (current :> IDisposable).Dispose()
+
+                // A scene that animates drives its own loop, paced by the surface's present mode.
+                if sceneRenderer |> Option.exists (fun renderer -> renderer.WantsNextFrame) then
+                    window.RequestFrame()
 
     interface IDisposable with
         member _.Dispose() =

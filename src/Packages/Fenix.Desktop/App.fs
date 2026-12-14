@@ -5,6 +5,7 @@ open System.IO
 open Fenix.Core
 open Fenix.Dsl
 open Fenix.Elmish
+open Fenix.Gpu
 open Fenix.Platform
 open Fenix.Platform.Sdl
 open Fenix.Presentation.WebGPU.Sdl
@@ -37,13 +38,22 @@ module Scene =
         { scene with
             Size = Some({ Width = width; Height = height }: Size) }
 
+/// A 3D scene drawn behind the UI: the presenter creates it on the window's GPU device
+/// and renders it every frame before the UI composes over it. `Sync` hands each new
+/// model to the scene on the UI thread, so the scene follows Elmish state without the
+/// model holding GPU objects.
+type SceneHost<'model> =
+    { Create: GpuDevice -> ISceneRenderer
+      Sync: 'model -> unit }
+
 type App<'model, 'msg> =
     { Title: string
       Size: Size
       Program: Program<'model, 'msg, Element>
       Theme: 'model -> Theme
       MapInput: InputEvent -> 'msg option
-      Scenes: Scene<'model, 'msg> list }
+      Scenes: Scene<'model, 'msg> list
+      Scene3D: SceneHost<'model> option }
 
 type internal SnapshotOptions =
     { Directory: string
@@ -59,7 +69,8 @@ module App =
           Program = program
           Theme = fun _ -> Themes.dark
           MapInput = fun _ -> None
-          Scenes = [] }
+          Scenes = []
+          Scene3D = None }
 
     let withSize width height (app: App<'model, 'msg>) =
         { app with
@@ -70,6 +81,22 @@ module App =
     let withInput mapInput (app: App<'model, 'msg>) = { app with MapInput = mapInput }
 
     let withScenes scenes (app: App<'model, 'msg>) = { app with Scenes = scenes }
+
+    /// Draws `create`'s scene behind the UI in the window. `sync` runs with every new
+    /// model before the view, on the thread that renders, so it may touch the scene
+    /// directly. Snapshots (`--fenix-snapshots`) stay UI-only.
+    let withScene (create: GpuDevice -> 'scene) (sync: 'model -> 'scene -> unit) (app: App<'model, 'msg>) =
+        let mutable created: 'scene option = None
+
+        { app with
+            Scene3D =
+                Some
+                    { Create =
+                        fun gpu ->
+                            let scene = create gpu
+                            created <- Some scene
+                            scene :> ISceneRenderer
+                      Sync = fun model -> created |> Option.iter (sync model) } }
 
     let private argumentValue (flag: string) (args: string array) =
         args
@@ -216,8 +243,46 @@ module App =
     let private runWindow (app: App<'model, 'msg>) =
         use host = new SdlApplicationHost()
         let window = (host :> IApplicationHost).CreateWindow(app.Title, app.Size)
-        use presenter = new WebGpuSdlPresenter(window, None)
+
+        use presenter =
+            new WebGpuSdlPresenter(window, app.Scene3D |> Option.map (fun scene -> scene.Create))
+
         let initialTheme = app.Program.Init() |> fst |> app.Theme
+
+        let program =
+            match app.Scene3D with
+            | None -> app.Program
+            | Some scene ->
+                { app.Program with
+                    View =
+                        fun model dispatch ->
+                            scene.Sync model
+                            app.Program.View model dispatch }
+
+        // Unattended capture for visual checks of animated windows, where a snapshot of
+        // the UI alone is not enough: FENIX_CAPTURE_AT=seconds FENIX_CAPTURE_PATH=file.
+        use captureTimer =
+            match
+                Double.TryParse(
+                    Environment.GetEnvironmentVariable "FENIX_CAPTURE_AT",
+                    Globalization.NumberStyles.Float,
+                    Globalization.CultureInfo.InvariantCulture
+                ),
+                Environment.GetEnvironmentVariable "FENIX_CAPTURE_PATH"
+            with
+            | (true, seconds), path when seconds >= 0.0 && not (String.IsNullOrWhiteSpace path) ->
+                new Threading.Timer(
+                    (fun _ ->
+                        presenter.RequestCapture path
+                        eprintfn "Capture: %s" path),
+                    null,
+                    TimeSpan.FromSeconds seconds,
+                    Threading.Timeout.InfiniteTimeSpan
+                )
+                :> IDisposable
+            | _ ->
+                { new IDisposable with
+                    member _.Dispose() = () }
 
         let mapInput event =
             match event with
@@ -236,7 +301,7 @@ module App =
                 None
             | _ -> app.MapInput event
 
-        Render.runWithTheme window presenter initialTheme.Background app.Theme mapInput app.Program.View app.Program
+        Render.runWithTheme window presenter initialTheme.Background app.Theme mapInput program.View program
         0
 
     /// Runs the application. Recognized arguments:
@@ -244,7 +309,8 @@ module App =
     ///   --fenix-scenes            list scene names
     ///   --fenix-inspect OUT ...   semantic inspection (see Fenix.Elmish.Inspection)
     /// Environment: FENIX_LOG=level[:Area,...], FENIX_PROFILE=trace.json,
-    /// FENIX_QUIT_AFTER=seconds, FENIX_CAPTURE_DIR=dir (F12 captures the window).
+    /// FENIX_QUIT_AFTER=seconds, FENIX_CAPTURE_DIR=dir (F12 captures the window),
+    /// FENIX_CAPTURE_AT=seconds with FENIX_CAPTURE_PATH=file (one unattended capture).
     let run (app: App<'model, 'msg>) : int =
         configureLogging ()
         let args = Environment.GetCommandLineArgs()

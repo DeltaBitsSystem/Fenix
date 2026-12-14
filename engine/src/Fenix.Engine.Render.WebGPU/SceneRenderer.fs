@@ -1478,6 +1478,11 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene) =
         recordPost frame
 
     interface ISceneRenderer with
+        // The post pipeline was built for an 8-bit linear target.
+        member _.TargetFormat = TextureFormat.Rgba8Unorm
+        // Scenes are functions of time, so they always animate.
+        member _.WantsNextFrame = true
+
         member _.Render(frame) =
             if frame.Width > 0 && frame.Height > 0 then
                 let scene = sceneAt frame.Elapsed

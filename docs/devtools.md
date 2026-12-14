@@ -25,6 +25,15 @@ let main _ =
     |> App.run
 ```
 
+## 3D scene behind the UI
+
+`App.withScene create sync` puts an `ISceneRenderer` behind the window. `create`
+receives the window's `GpuDevice`; `sync` receives every new model, on the thread
+that renders, so it can bind state to the scene directly. While the scene reports
+`WantsNextFrame`, the presenter keeps requesting frames. Snapshots stay UI-only;
+to check an animated window, run it with `FENIX_CAPTURE_AT=seconds` and
+`FENIX_CAPTURE_PATH=file.png` (and `FENIX_QUIT_AFTER` to close it).
+
 ## Scenes and snapshots
 
 A scene is a named model, either given directly (`Scene.ofModel`) or reached by

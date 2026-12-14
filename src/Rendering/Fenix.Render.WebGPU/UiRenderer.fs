@@ -103,6 +103,12 @@ fn srgbToLinear(c: vec3<f32>) -> vec3<f32> {
     return select(low, high, c > vec3<f32>(0.04045));
 }
 
+fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
+    let low = c * 12.92;
+    let high = 1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return select(low, high, c > vec3<f32>(0.0031308));
+}
+
 fn erfApprox(x: vec2<f32>) -> vec2<f32> {
     let s = sign(x);
     let a = abs(x);
@@ -191,7 +197,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     coverage = select(0.0, coverage, coverage > 0.002);
     color.a = color.a * coverage;
 
-    if (globals.srgb > 0.5) {
+    // An sRGB scene texture is decoded to linear light by the sampler, so it must
+    // not be decoded a second time like the sRGB-authored UI colours; on a linear
+    // target it is encoded instead, so both targets show the same picture.
+    if (kind == 4 && globals.padding.x > 0.5) {
+        if (globals.srgb < 0.5) {
+            color = vec4<f32>(linearToSrgb(color.rgb), color.a);
+        }
+    } else if (globals.srgb > 0.5) {
         color = vec4<f32>(srgbToLinear(color.rgb), color.a);
     }
 
@@ -870,6 +883,7 @@ type WebGpuUiRenderer
     let mutable pathVertexBuffer: GpuBuffer option = None
     let mutable pathVertexBufferBytes = 0
     let mutable uniformData = Array.zeroCreate<float32> 8
+    let mutable sceneIsSrgb = false
 
     let atlasPages = ResizeArray<AtlasPage>()
     let glyphs = Dictionary<struct (int * int), AtlasGlyph>()
@@ -2046,6 +2060,12 @@ type WebGpuUiRenderer
             ResourceCount = device.ResourceCount
             EstimatedGpuBytes = device.EstimatedGpuBytes }
 
+    /// Whether the scene texture passed to BeginFrame has an sRGB format, so its
+    /// samples are already linear. The presenter sets it from the scene's format.
+    member _.SceneIsSrgb
+        with get () = sceneIsSrgb
+        and set value = sceneIsSrgb <- value
+
     member _.BeginFrame(scaleFactor: float32, pixelWidth: int, pixelHeight: int, scene: nativeptr<TextureView>) =
         let factor = max 1f supersample
         surfaceWidth <- max 1 pixelWidth
@@ -2139,6 +2159,7 @@ type WebGpuUiRenderer
         uniformData[1] <- float32 height
         uniformData[2] <- scale
         uniformData[3] <- (if targetIsSrgb then 1f else 0f)
+        uniformData[4] <- (if sceneIsSrgb then 1f else 0f)
         device.WriteBuffer(globalsBuffer, uniformData)
 
         let target = ensureUiTarget ()
