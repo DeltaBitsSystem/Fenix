@@ -48,6 +48,7 @@
   </Folder>
   <Folder Name="/games/">
     <Project Path="games/FootballManager/FootballEngine.Core/FootballEngine.Core.fsproj" />
+    <Project Path="games/FootballManager/FootballEngine.Viewer/FootballEngine.Viewer.fsproj" />
     <Project Path="games/FootballManager/FootballManager.Client/FootballManager.Client.fsproj" />
   </Folder>
   <Folder Name="/tests/">

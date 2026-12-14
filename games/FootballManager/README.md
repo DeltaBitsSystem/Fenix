@@ -38,9 +38,12 @@ language and Elmish shape but renders through `Fenix.Dsl`, `Fenix.Elmish` and
 - **Inbox**: list/detail with read state and pending-action counters.
 - **Calendar**: the next ten fixtures from the competition data.
 - **Playable loop**: `Avanzar al partido` advances the world to the next user
-  fixture; `Jugar partido` runs the real match engine in fast mode, commits the
-  result to the career and updates the table. A match takes about 20 seconds on
-  this machine.
+  fixture; `Jugar partido` opens the match in the 3D viewer, and confirming the
+  final result commits it to the career and updates the table.
+- **3D match viewer**: the original WebGPU stadium renderer (stadium generation,
+  crowd, motion-matched players, HDR lighting, shadows, boards, in-scene HUD and
+  play reading) runs as a Fenix scene behind the UI. The match page adds camera,
+  play-reading and pause controls over it.
 
 ## Run
 
@@ -51,13 +54,24 @@ dotnet run --project games/FootballManager/FootballManager.Client
 # Generate a career, advance to the next fixture and simulate one match
 dotnet run --project games/FootballManager/FootballManager.Client -- --smoke
 
+# The same through the live runtime the viewer uses, skipped to the end and committed
+dotnet run --project games/FootballManager/FootballManager.Client -- --smoke-live
+
+# Open straight into the first match; capture the window after 30 seconds
+FENIX_CAPTURE_AT=30 FENIX_CAPTURE_PATH=/tmp/match.png FENIX_QUIT_AFTER=35 \
+  dotnet run --project games/FootballManager/FootballManager.Client -- --play-match
+
 # Render the screens offscreen; writes PNGs and semantic trees
 dotnet run --project games/FootballManager/FootballManager.Client -- \
   --fenix-snapshots /tmp/football-manager --fenix-scale 1
 ```
 
 The client copies `Data/Builtins/*.femod` next to the executable, like the
-original. No extra assets or native dependencies are needed.
+original. The viewer's runtime assets (about 114 MB of models, textures, motion
+and lighting data with their own licences) are not copied into this repository:
+the build links them from a FootballEngine checkout next to Fenix, or from
+`-p:FootballEngineRoot=/path/to/FootballEngine/`, and fails with that message
+when they are missing. `FM_TRACE=1` prints the viewer's diagnostics.
 
 ## Fenix changes made for this port
 
@@ -94,14 +108,17 @@ The layout, DSL and controls suites cover the new behavior
 - Training, transfers, scouting, finances and board screens (their data and
   slices already exist in the core).
 - Persistence (`SnapshotRepository`/SQLite) and resume.
-- The 3D match viewer: reuse `engine/src/Fenix.Engine.Football` and the shared
-  WebGPU frame, feeding it poses from `MatchJobResult`.
+- Viewer: match-day panels (substitutions, tactics, intelligence), replays and
+  key-moment review. The scene renders on the UI thread; the standalone viewer
+  had its own render thread, so heavy frames now delay input.
 
 ## Layout
 
 ```
 games/FootballManager/
 ├── FootballEngine.Core/       copied from FootballEngine (unchanged)
+├── FootballEngine.Viewer/     the original 3D viewer: Match3D, Animation and the
+│                              live runtime, hosted by StadiumScene (ISceneRenderer)
 ├── FootballManager.Client/
 │   ├── Theme.fs               "stadium at night" palette and Fenix theme
 │   ├── ClubIdentity.fs        kits, crests and the league line

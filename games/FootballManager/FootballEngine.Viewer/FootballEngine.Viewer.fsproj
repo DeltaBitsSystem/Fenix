@@ -1,0 +1,125 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>FootballEngine.Client</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The runtime assets stay in the FootballEngine checkout: they are large, carry their own licences and must not be duplicated into the toolkit repository. -->
+    <FootballEngineRoot Condition="'$(FootballEngineRoot)' == ''">$(MSBuildThisFileDirectory)../../../../FootballEngine/</FootballEngineRoot>
+    <MatchViewerAssets>$(FootballEngineRoot)FootballEngine.Client/Assets/MatchViewer/</MatchViewerAssets>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Database/JsonCodec.fs" />
+    <Compile Include="Match3D/ViewerCamera.fs" />
+    <Compile Include="Match3D/GpuDiagnostics.fs" />
+    <Compile Include="Match3D/ViewerQualitySelection.fs" />
+    <Compile Include="Live/LiveTypes.fs" />
+    <Compile Include="Live/Localization.fs" />
+    <Compile Include="Live/HudTheme.fs" />
+    <Compile Include="Live/ClubIdentity.fs" />
+    <Compile Include="Animation/Contracts.fs" />
+    <Compile Include="Animation/Config.fs" />
+    <Compile Include="Animation/MotionInput.fs" />
+    <Compile Include="Animation/Trajectory.fs" />
+    <Compile Include="Animation/SupportPlanner.fs" />
+    <Compile Include="Animation/TaskPlanner.fs" />
+    <Compile Include="Animation/RigDefinition.fs" />
+    <Compile Include="Animation/MotionDatabase.fs" />
+    <Compile Include="Animation/BodyPose.fs" />
+    <Compile Include="Animation/ConstraintSolve.fs" />
+    <Compile Include="Animation/BodyFall.fs" />
+    <Compile Include="Animation/PoseEvaluation.fs" />
+    <Compile Include="Animation/MotionMatching.fs" />
+    <Compile Include="Animation/MotionValidation.fs" />
+    <Compile Include="Animation/MotionRuntime.fs" />
+    <Compile Include="Animation/MotionCheckpointCodec.fs" />
+    <Compile Include="Animation/MotionIdentity.fs" />
+    <Compile Include="Animation/MotionCheckpointArchive.fs" />
+    <Compile Include="Animation/MotionReconstruction.fs" />
+    <Compile Include="Animation/MotionReplay.fs" />
+    <Compile Include="Live/MatchPresentation.fs" />
+    <Compile Include="Live/MatchObservationArchive.fs" />
+    <Compile Include="Live/KeyMoments.fs" />
+    <Compile Include="Live/ReplayMoments.fs" />
+    <Compile Include="Live/MatchRuntime.fs" />
+    <Compile Include="Live/MatchVisualTypes.fs" />
+    <Compile Include="Live/MatchCamera.fs" />
+    <Compile Include="Live/MatchProjection.fs" />
+    <Compile Include="Match3D/StadiumLayout.fs" />
+    <Compile Include="Match3D/ViewerMesh.fs" />
+    <Compile Include="Match3D/PitchMarkings.fs" />
+    <Compile Include="Match3D/AthleteMaterial.fs" />
+    <Compile Include="Match3D/AthleteDress.fs" />
+    <Compile Include="Match3D/CharacterAsset.fs" />
+    <Compile Include="Match3D/Scene/SceneTypes.fs" />
+    <Compile Include="Match3D/MatchDress.fs" />
+    <Compile Include="Match3D/Showcase.fs" />
+    <Compile Include="Match3D/MotionPalette.fs" />
+    <Compile Include="Match3D/SurfaceTexturePack.fs" />
+    <Compile Include="Match3D/HdrLighting.fs" />
+    <Compile Include="Match3D/StadiumEnvironment.fs" />
+    <Compile Include="Match3D/ViewerQuality.fs" />
+    <Compile Include="Match3D/Scene/SceneBuilder.fs" />
+    <Compile Include="Match3D/Scene/UniformLayout.fs" />
+    <Compile Include="Match3D/Scene/DrawList.fs" />
+    <Compile Include="Match3D/StadiumKit.fs" />
+    <Compile Include="Match3D/Boards/BoardRuns.fs" />
+    <Compile Include="Match3D/Boards/BoardContent.fs" />
+    <Compile Include="Match3D/StadiumGeometry.fs" />
+    <Compile Include="Match3D/Boards/BoardArt.fs" />
+    <Compile Include="Match3D/Frame/FramePlan.fs" />
+    <Compile Include="Match3D/Gpu/GpuError.fs" />
+    <Compile Include="Match3D/Gpu/GpuContext.fs" />
+    <Compile Include="Match3D/Gpu/GpuResources.fs" />
+    <Compile Include="Match3D/Gpu/PipelineCache.fs" />
+    <Compile Include="Match3D/Gpu/ShaderLibrary.fs" />
+    <Compile Include="Match3D/DirectionalShadowPass.fs" />
+    <Compile Include="Match3D/ProceduralScenePass.fs" />
+    <Compile Include="Match3D/HdrOutputPass.fs" />
+    <Compile Include="Match3D/MatchHudInvalidation.fs" />
+    <Compile Include="Match3D/PlayReading.fs" />
+    <Compile Include="Match3D/MatchHudRenderer.fs" />
+    <Compile Include="Match3D/PlayReadingOverlay.fs" />
+    <Compile Include="Match3D/ViewerAssets.fs" />
+    <Compile Include="Match3D/Systems/ViewerSystems.fs" />
+    <Compile Include="Match3D/Systems/StadiumSystem.fs" />
+    <Compile Include="Match3D/Systems/GoalNetPhysics.fs" />
+    <Compile Include="Match3D/Frame/RenderTargets.fs" />
+    <Compile Include="Match3D/Frame/SceneResources.fs" />
+    <Compile Include="Match3D/Frame/HudOverlay.fs" />
+    <Compile Include="Match3D/Frame/FramePacing.fs" />
+    <Compile Include="Match3D/Frame/FrameEncoder.fs" />
+    <Compile Include="Match3D/WebGpuStadiumRenderer.fs" />
+    <Compile Include="Live/StadiumScene.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Match3D/Shaders/*.wgsl" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(MatchViewerAssets)Surfaces/*.bin;$(MatchViewerAssets)Surfaces/manifest.json;$(MatchViewerAssets)Lighting/*.bin;$(MatchViewerAssets)Lighting/manifest.json;$(MatchViewerAssets)stadium.environment.json;$(MatchViewerAssets)StadiumKit/kit.json;$(MatchViewerAssets)StadiumKit/stadium-kit.glb;$(MatchViewerAssets)StadiumKit/Textures/*.png;$(MatchViewerAssets)Boards/boards.json;$(MatchViewerAssets)player.glb;$(MatchViewerAssets)player-motion.json;$(MatchViewerAssets)motion-db.bin;$(MatchViewerAssets)crowd.bin;$(MatchViewerAssets)player-albedo*.png;$(MatchViewerAssets)player-normal-roughness*.png">
+      <Link>Assets/MatchViewer/$([MSBuild]::MakeRelative($(MatchViewerAssets), %(FullPath)))</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="$(FootballEngineRoot)FootballEngine.Client/Assets/Fonts/BarlowCondensed-ExtraBold.ttf;$(FootballEngineRoot)FootballEngine.Client/Assets/Fonts/BarlowCondensed-SemiBold.ttf">
+      <Link>Assets/Fonts/%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <Target Name="RequireFootballEngineAssets" BeforeTargets="Build">
+    <Error Condition="!Exists('$(MatchViewerAssets)player.glb')" Text="The match viewer assets were not found at $(MatchViewerAssets). Check out FootballEngine next to Fenix or pass -p:FootballEngineRoot=/path/to/FootballEngine/." />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <PackageReference Include="FSharp.SystemTextJson" />
+    <PackageReference Include="FsToolkit.ErrorHandling" />
+    <PackageReference Include="SharpGLTF.Core" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
+    <PackageReference Include="Silk.NET.WebGPU" />
+    <ProjectReference Include="../FootballEngine.Core/FootballEngine.Core.fsproj" />
+    <ProjectReference Include="../../../src/Gpu/Fenix.Gpu/Fenix.Gpu.fsproj" />
+  </ItemGroup>
+
+</Project>

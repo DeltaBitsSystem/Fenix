@@ -11,6 +11,7 @@
     <Compile Include="ClubIdentity.fs" />
     <Compile Include="Presentation.fs" />
     <Compile Include="Career.fs" />
+    <Compile Include="LiveMatchFlow.fs" />
     <Compile Include="State.fs" />
     <Compile Include="Views/Components.fs" />
     <Compile Include="Views/Home.fs" />
@@ -18,6 +19,7 @@
     <Compile Include="Views/Tactics.fs" />
     <Compile Include="Views/Inbox.fs" />
     <Compile Include="Views/Pages.fs" />
+    <Compile Include="Views/MatchView.fs" />
     <Compile Include="Views/Shell.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
@@ -32,6 +34,7 @@
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
     <ProjectReference Include="..\FootballEngine.Core\FootballEngine.Core.fsproj" />
+    <ProjectReference Include="..\FootballEngine.Viewer\FootballEngine.Viewer.fsproj" />
     <ProjectReference Include="..\..\..\src\Fenix.Core\Fenix.Core.fsproj" />
     <ProjectReference Include="..\..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
     <ProjectReference Include="..\..\..\src\Platform\Fenix.Platform\Fenix.Platform.fsproj" />

@@ -167,8 +167,9 @@ module Shell =
         | route -> Pages.placeholder route
 
     let view (model: Model) (dispatch: Msg -> unit) : Element =
-        match model.Game with
-        | None ->
+        match model.Game, model.Match with
+        | Some _, Some live when model.Route = Route.Match -> MatchView.view live dispatch
+        | None, _ ->
             vstack
                 [ widthFill
                   heightFill
@@ -178,7 +179,7 @@ module Shell =
                   background (fill Palette.bgMain) ]
                 [ display 34f Palette.textMain "FOOTBALL ENGINE" []
                   body 13f Palette.danger (model.Error |> Option.defaultValue "No se pudo cargar el mundo.") [] ]
-        | Some gs ->
+        | Some gs, _ ->
             let isInbox = model.Route = Route.Inbox
 
             let content =
