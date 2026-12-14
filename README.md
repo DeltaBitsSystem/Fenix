@@ -263,6 +263,7 @@ engine/                                 GPU-free engine core + shared-device Web
 | `samples/Sample.Http` | Desktop | Cancellable async `Cmd` work and dispatcher marshalling |
 | `engine/samples/Sample.Football` | Desktop | Shared-device 3D WebGPU stadium scene composed with broadcast Fenix HUD |
 | `engine/samples/Sample.Scene3D` | Desktop | Shared-device 3D WebGPU scene composed with Fenix UI |
+| `games/FootballManager` | Desktop | Football Engine management client port: real career, worldgen, squad, tactics and fast match simulation |
 
 ---
 

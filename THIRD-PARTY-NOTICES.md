@@ -40,6 +40,15 @@ Full license texts: `assets/fonts/Inter-LICENSE.txt`,
 `assets/fonts/JetBrainsMono-LICENSE.txt` and
 `assets/fonts/BarlowCondensed-LICENSE.txt`.
 
+## Bundled game source
+
+`games/FootballManager/FootballEngine.Core` is the FootballEngine simulation
+core, Copyright the FootballEngine contributors, distributed under the GNU
+General Public License v3.0. Its license text is
+`games/FootballManager/LICENSE`. The Fenix toolkit and the rest of this
+repository remain under the MIT license; the game is a separate, GPLv3 work
+that links the MIT toolkit.
+
 ## System libraries (not bundled)
 
 - SDL3 is used through Fenix's own P/Invoke layer (ADR-0002). It is a system

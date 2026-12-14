@@ -1,0 +1,3123 @@
+namespace FootballEngine.Core.Match
+
+open FootballEngine
+
+open System
+open System.Numerics
+
+/// Where a ball surface sits: on the body, or placed in the world by a committed save or block.
+type private Placement =
+    | OnBody
+    | Gloves
+    | Lunge
+
+[<Struct>]
+type private ImpactCandidate =
+    { Fraction: float
+      PlayerA: int
+      PlayerB: int
+      IsBall: bool
+      Surface: ContactSurface
+      FootFraction: float
+      Placement: Placement }
+
+/// The sole 40 Hz integrator for player roots and the ball. Candidate scans use
+/// fixed-capacity per-match scratch; rendering and event capture never feed back.
+module ContactDynamics =
+    let private wrapAngle angle =
+        if angle > System.Math.PI || angle <= -System.Math.PI then
+            angle - 2.0 * System.Math.PI * System.Math.Round(angle / (2.0 * System.Math.PI))
+        else
+            angle
+
+    let private playerValue (PlayerId value) = value
+
+    let private surfaceTag surface =
+        match surface with
+        | ContactSurface.ContactTorso -> 0
+        | ContactSurface.ContactHead -> 1
+        | ContactSurface.ContactLeg -> 2
+        | ContactSurface.ContactFoot -> 3
+        | ContactSurface.ContactHand -> 4
+        | ContactSurface.ContactBall -> 5
+
+    let private profileAt (ctx: MatchContext) (world: World) (scratch: ContactScratch) index =
+        MatchWorld.profileOf ctx scratch.Sides[index] scratch.Slots[index]
+
+    let private playerIdAt ctx world scratch index = (profileAt ctx world scratch index).Id
+
+    let private actionAt (frame: TeamFrame) slot =
+        frame.ContactActions[slot]
+        |> Option.filter (fun action -> action.Phase = ContactActionPhase.ContactActionCommitted)
+
+    /// A boot challenge whose leg is still out: committed, or completed on the ball but within the committed window,
+    /// when a late follow-through can still catch the opponent's legs.
+    let private bootChallenge
+        (config: ContactActionConfig)
+        (tick: int<subtick>)
+        (actions: ContactAction option[])
+        (generations: int[])
+        slot
+        =
+        // A match, not Option.filter: the filter's closure was allocated for every pair the solver scanned.
+        match actions[slot] with
+        | Some action when
+            (action.Kind = ContactActionKind.ContactStandingTackle
+             || action.Kind = ContactActionKind.ContactSlidingTackle)
+            && action.Generation = generations[slot]
+            && (action.Phase = ContactActionPhase.ContactActionCommitted
+                || action.Phase = ContactActionPhase.ContactActionCompleted
+                   && tick < action.CommitAt + config.CommittedDuration)
+            ->
+            actions[slot]
+        | _ -> None
+
+    let private footPositionFor
+        (ctx: MatchContext)
+        (bodyFacing: float32[])
+        slot
+        (action: ContactAction option)
+        (morphology: PhysicalMorphology)
+        rootX
+        rootY
+        forwardFraction
+        : struct (float * float * float) =
+        let baseFacing = float bodyFacing[slot]
+
+        let facing =
+            match action with
+            | Some committed ->
+                let targetAngle =
+                    atan2 (float committed.PredictedY - rootY) (float committed.PredictedX - rootX)
+
+                let change = wrapAngle (targetAngle - baseFacing)
+
+                baseFacing
+                + MatchMath.clamp
+                    (-float ctx.Config.ContactAction.MaximumReorientation)
+                    (float ctx.Config.ContactAction.MaximumReorientation)
+                    change
+            | None -> baseFacing
+
+        let footLength =
+            if morphology.FootLength > 0.0f then
+                float morphology.FootLength
+            else
+                float ctx.Config.Contact.FootRadius * 2.0
+
+        let errorX, errorY, errorZ =
+            match action with
+            | Some committed -> float committed.ErrorX, float committed.ErrorY, float committed.ErrorZ
+            | None -> 0.0, 0.0, 0.0
+
+        let extends =
+            match action with
+            | Some committed ->
+                match committed.Kind with
+                | ContactActionKind.ContactTrap
+                | ContactActionKind.ContactStrike
+                | ContactActionKind.ContactStandingTackle
+                | ContactActionKind.ContactSlidingTackle -> true
+                | _ -> false
+            | None -> false
+
+        match action with
+        | Some committed when extends ->
+            let dx = float committed.PredictedX - rootX
+            let dy = float committed.PredictedY - rootY
+            let distance = sqrt (dx * dx + dy * dy)
+            let change = wrapAngle (atan2 dy dx - baseFacing)
+
+            // A committed boot is planted where the ball will be, not under the hips: a player meets a ball beside him
+            // by stretching the leg sideways. Behind him he cannot, so that falls back to the reoriented stance.
+            if distance > 1e-6 && abs change <= System.Math.PI / 2.0 then
+                let limit =
+                    match committed.Kind with
+                    | ContactActionKind.ContactSlidingTackle -> ctx.Config.ContactAction.SlidingReach
+                    | _ -> ctx.Config.ContactAction.FootReach
+
+                let reach = min distance (float limit)
+                let along = max 0.0 (reach - footLength * (0.8 - forwardFraction))
+
+                struct (rootX + dx / distance * along + errorX, rootY + dy / distance * along + errorY, errorZ)
+            else
+                struct (rootX + cos facing * footLength * forwardFraction + errorX,
+                        rootY + sin facing * footLength * forwardFraction + errorY,
+                        errorZ)
+        | _ ->
+            struct (rootX + cos facing * footLength * forwardFraction + errorX,
+                    rootY + sin facing * footLength * forwardFraction + errorY,
+                    errorZ)
+
+    let private footPosition
+        ctx
+        (bodyFacing: float32[])
+        (action: ContactAction option)
+        slot
+        morphology
+        rootX
+        rootY
+        forwardFraction
+        =
+        footPositionFor ctx bodyFacing slot action morphology rootX rootY forwardFraction
+
+    let private footContactRadius (contact: ContactConfig) =
+        let radius = float contact.FootRadius
+        // The shared centerline envelope covers lateral reach of two planted boots without another collision scan.
+        sqrt (2.0 * radius * radius)
+
+    let private contactControl (ball: BallState) : ContactControlSnapshot =
+        match ball.Control with
+        | BallControl.Controlled(side, player) when ball.GKHoldSince.IsSome ->
+            { Kind = ContactControlKind.HeldBall
+              Side = Some side
+              Player = Some player }
+        | BallControl.Controlled(side, player) ->
+            { Kind = ContactControlKind.ControlledBall
+              Side = Some side
+              Player = Some player }
+        | BallControl.Receiving(side, player, _) ->
+            { Kind = ContactControlKind.ReceivingBall
+              Side = Some side
+              Player = Some player }
+        | BallControl.Contesting side ->
+            { Kind = ContactControlKind.ContestedBall
+              Side = Some side
+              Player = None }
+        | BallControl.Airborne ->
+            { Kind = ContactControlKind.UncontrolledBall
+              Side = None
+              Player = None }
+        | BallControl.Free ->
+            { Kind = ContactControlKind.UncontrolledBall
+              Side = None
+              Player = None }
+
+    let private ballContactAllowed (world: World) (ball: BallState) =
+        match world.State.Flow with
+        | MatchFlow.Restart restart ->
+            if restart.Phase = RestartPhase.AwaitingContact && restart.CommandIssued then
+                let pendingRestartStrike =
+                    match ball.PendingStrike with
+                    | Some pending ->
+                        match pending.Impulse.RestartId with
+                        | Some rid -> rid = restart.Id
+                        | None -> false
+                    | None -> false
+
+                pendingRestartStrike
+                || (match ball.Impulse with
+                    | Some impulse ->
+                        match impulse.RestartId with
+                        | Some rid -> rid = restart.Id
+                        | None -> false
+                    | None -> false)
+            else
+                false
+        | _ -> true
+
+    let private playerAt (ctx: MatchContext) (world: World) (scratch: ContactScratch) index =
+        MatchWorld.team world scratch.Sides[index], scratch.Slots[index]
+
+    let private predictedAxis position velocity acceleration duration =
+        position + velocity * duration + 0.5 * acceleration * duration * duration
+
+    let private sweptTime x0 y0 z0 x1 y1 z1 radius =
+        let dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
+        let c = x0 * x0 + y0 * y0 + z0 * z0 - radius * radius
+        let a = dx * dx + dy * dy + dz * dz
+        let b = 2.0 * (x0 * dx + y0 * dy + z0 * dz)
+
+        if c <= 0.0 then
+            ValueSome 0.0
+        elif a <= 1e-18 then
+            ValueNone
+        else
+            let discriminant = b * b - 4.0 * a * c
+
+            if discriminant < 0.0 then
+                ValueNone
+            else
+                let time = (-b - sqrt discriminant) / (2.0 * a)
+
+                if time >= 0.0 && time <= 1.0 then
+                    ValueSome time
+                else
+                    ValueNone
+
+    /// Simultaneous impacts order by (lower player id, higher player id, surface), a ball impact sorting after any
+    /// pair; the ids come from the per-body cache, so no profile lookup or tuple is needed per comparison.
+    let private candidateKeyLess (scratch: ContactScratch) (candidate: ImpactCandidate) (previous: ImpactCandidate) =
+        let ids = scratch.BodyPlayer
+
+        let inline lowKey (impact: ImpactCandidate) =
+            if impact.IsBall || ids[impact.PlayerA] <= ids[impact.PlayerB] then
+                ids[impact.PlayerA]
+            else
+                ids[impact.PlayerB]
+
+        let inline highKey (impact: ImpactCandidate) =
+            if impact.IsBall then
+                Int32.MaxValue
+            elif ids[impact.PlayerA] <= ids[impact.PlayerB] then
+                ids[impact.PlayerB]
+            else
+                ids[impact.PlayerA]
+
+        let candidateLow, previousLow = lowKey candidate, lowKey previous
+
+        if candidateLow <> previousLow then
+            candidateLow < previousLow
+        else
+            let candidateHigh, previousHigh = highKey candidate, highKey previous
+
+            if candidateHigh <> previousHigh then
+                candidateHigh < previousHigh
+            else
+                surfaceTag candidate.Surface < surfaceTag previous.Surface
+
+    let private considerCandidate
+        (tolerance: float)
+        (scratch: ContactScratch)
+        (candidate: ImpactCandidate)
+        (best: byref<ImpactCandidate voption>)
+        =
+        match best with
+        | ValueNone -> best <- ValueSome candidate
+        | ValueSome previous when candidate.Fraction < previous.Fraction - tolerance -> best <- ValueSome candidate
+        | ValueSome previous when
+            abs (candidate.Fraction - previous.Fraction) <= tolerance
+            && candidateKeyLess scratch candidate previous
+            ->
+            best <- ValueSome candidate
+        | _ -> ()
+
+    /// Broad-phase bounds, once per tick: actions and morphology do not change within it. Every surface stays
+    /// within Reach of its root (head at the full height, a committed boot at most the longer leg reach plus the
+    /// foot and its execution error); BodyReach is the horizontal part a body or boot can meet another body with.
+    /// Bodies, or a body and the ball, further apart than their bounds plus the step's travel cannot touch, so
+    /// skipping them changes no result: every narrow test would miss.
+    let private legReachOf (cfg: ContactConfig) (actionCfg: ContactActionConfig) =
+        max (float actionCfg.FootReach) (float actionCfg.SlidingReach)
+        + float cfg.LegRadius
+        + footContactRadius cfg
+
+    let private computeBodyReach
+        (ctx: MatchContext)
+        (world: World)
+        (scratch: ContactScratch)
+        (actions: ContactAction option[])
+        (generations: int[])
+        legReach
+        a
+        slot
+        =
+        let cfg = ctx.Config.Contact
+        let foot = scratch.FootLength[a] + float cfg.FootRadius * 2.0
+
+        let error =
+            match actions[slot] with
+            | Some action ->
+                let ex, ey, ez = float action.ErrorX, float action.ErrorY, float action.ErrorZ
+                sqrt (ex * ex + ey * ey + ez * ez)
+            | None -> 0.0
+
+        scratch.BodyReach[a] <- scratch.Radius[a] + legReach + foot + error
+        scratch.MayBoot[a] <- (bootChallenge ctx.Config.ContactAction world.State.Tick actions generations slot).IsSome
+        scratch.Reach[a] <- scratch.Height[a] + scratch.BodyReach[a]
+
+    /// Marks the bodies that can still meet the ball before the tick ends: a necessary condition for findEarliest's
+    /// per-step bound, so skipping the rest changes no result. Within the remaining time a body stays within its
+    /// constant-acceleration travel of where it is now, and the ball within its speed plus what gravity and spin
+    /// can add (drag, turf, bounces and the frame only slow it; Magnus does no work), so a body outside
+    /// reach + both travels fails every step's test. Velocities change at impacts, so it is refreshed after each.
+    let private ballTravelBound (ctx: MatchContext) (ball: BallState) remaining =
+        let gravity = float ctx.Config.Ball.Gravity
+        let p = ball.Position
+        let spin = ball.Spin
+
+        let spinSpeed =
+            sqrt (
+                float spin.X * float spin.X
+                + float spin.Y * float spin.Y
+                + float spin.Z * float spin.Z
+            )
+
+        let ballSpeed =
+            sqrt (float p.Vx * float p.Vx + float p.Vy * float p.Vy + float p.Vz * float p.Vz)
+            + spinSpeed * float ball.Radius
+
+        ballSpeed * remaining + 0.5 * gravity * remaining * remaining
+
+    let private markBallCandidate
+        (ctx: MatchContext)
+        (world: World)
+        (scratch: ContactScratch)
+        (ball: BallState)
+        ballTravel
+        remaining
+        a
+        =
+        let gravity = float ctx.Config.Ball.Gravity
+        let p = ball.Position
+        let bx, by, bz = float p.X, float p.Y, float (p.Z + ball.Radius)
+        // Rounding headroom only; the bound is already conservative.
+        let margin = 0.05
+        let team = MatchWorld.team world scratch.Sides[a]
+        let vx, vy, vz = scratch.VelocityX[a], scratch.VelocityY[a], scratch.VelocityZ[a]
+        let _ = vx, vy
+        // bodyTravel / markPairCandidates already wrote |v|*remaining + 0.5*|a|*remaining^2 into scratch.Travel[a].
+        let horizontal = scratch.Travel[a]
+        let vertical = abs vz * remaining + 0.5 * gravity * remaining * remaining
+
+        let dx, dy, dz =
+            bx - scratch.StartX[a], by - scratch.StartY[a], bz - scratch.StartZ[a]
+
+        let bound =
+            scratch.Reach[a]
+            + float ball.Radius
+            + ballTravel
+            + horizontal
+            + vertical
+            + margin
+
+        scratch.BallCandidate[a] <- team.Dive.IsSome || dx * dx + dy * dy + dz * dz <= bound * bound
+
+    let private markBallCandidates
+        (ctx: MatchContext)
+        (world: World)
+        (scratch: ContactScratch)
+        (ball: BallState)
+        remaining
+        =
+        let ballTravel = ballTravelBound ctx ball remaining
+
+        for a = 0 to scratch.Count - 1 do
+            markBallCandidate ctx world scratch ball ballTravel remaining a
+
+    /// The pair counterpart of markBallCandidates: a body moves at most |v|·T + ½|a|·T over the rest of the tick
+    /// (pitch clamping only shortens it), so pairs further apart than both reaches and both such paths cannot pass
+    /// findEarliest's per-segment bound in any segment. Only those pairs are scanned, in the same order.
+    let private bodyTravel (scratch: ContactScratch) remaining a =
+        let vx, vy = scratch.VelocityX[a], scratch.VelocityY[a]
+        let ax, ay = scratch.AccelerationX[a], scratch.AccelerationY[a]
+
+        let vLen =
+            if vx = 0.0 && vy = 0.0 then
+                0.0
+            else
+                sqrt (vx * vx + vy * vy)
+
+        let aLen =
+            if ax = 0.0 && ay = 0.0 then
+                0.0
+            else
+                sqrt (ax * ax + ay * ay)
+
+        scratch.Travel[a] <- vLen * remaining + 0.5 * aLen * remaining * remaining
+
+    let private markPairMasks (scratch: ContactScratch) =
+        // Rounding headroom only; the bound is already conservative.
+        let margin = 0.05
+        let count = scratch.Count
+        let startX = scratch.StartX
+        let startY = scratch.StartY
+        let bodyReach = scratch.BodyReach
+        let travel = scratch.Travel
+        let pairCandidates = scratch.PairCandidates
+        // Reuse EndX as temporary per-body reach+travel cache (findEarliest overwrites EndX before reading it).
+        let reachCache = scratch.EndX
+
+        for a = 0 to count - 1 do
+            reachCache[a] <- bodyReach[a] + travel[a]
+
+        for a = 0 to count - 1 do
+            let ax = startX[a]
+            let ay = startY[a]
+            let reachA = reachCache[a] + margin
+            let mutable mask = 0UL
+
+            for b = a + 1 to count - 1 do
+                let dx = startX[b] - ax
+                let dy = startY[b] - ay
+                let bound = reachA + reachCache[b]
+
+                if dx * dx + dy * dy <= bound * bound then
+                    mask <- mask ||| (1UL <<< b)
+
+            pairCandidates[a] <- mask
+
+    let private markPairCandidates (scratch: ContactScratch) remaining =
+        let count = scratch.Count
+        let velX = scratch.VelocityX
+        let velY = scratch.VelocityY
+        let accX = scratch.AccelerationX
+        let accY = scratch.AccelerationY
+        let travel = scratch.Travel
+        let halfRemSq = 0.5 * remaining * remaining
+
+        for a = 0 to count - 1 do
+            let vx = velX[a]
+            let vy = velY[a]
+            let ax = accX[a]
+            let ay = accY[a]
+
+            travel[a] <- sqrt (vx * vx + vy * vy) * remaining + sqrt (ax * ax + ay * ay) * halfRemSq
+
+        markPairMasks scratch
+
+    /// A boot that misses the ball can still meet the victim's legs; a module function, not a closure over the
+    /// running best, so the scan allocates nothing per pair.
+    let private considerBoot
+        (ctx: MatchContext)
+        (world: World)
+        (scratch: ContactScratch)
+        (cfg: ContactConfig)
+        tackler
+        victim
+        tx0
+        ty0
+        tx1
+        ty1
+        vx0
+        vy0
+        vx1
+        vy1
+        (best: byref<ImpactCandidate voption>)
+        =
+        let tacklerFrame = (MatchWorld.team world scratch.Sides[tackler]).Frame
+        let tacklerSlot = scratch.Slots[tackler]
+        let victimFrame = (MatchWorld.team world scratch.Sides[victim]).Frame
+
+        let challenge =
+            bootChallenge
+                ctx.Config.ContactAction
+                world.State.Tick
+                tacklerFrame.ContactActions
+                tacklerFrame.ContactGeneration
+                tacklerSlot
+
+        match challenge with
+        | Some _ when
+            victimFrame.ContactState[scratch.Slots[victim]].Status
+            <> BodyContactStatus.BodyFalling
+            ->
+            let morphology = (profileAt ctx world scratch tackler).Morphology
+
+            let struct (footX0, footY0, _) =
+                footPositionFor ctx tacklerFrame.BodyFacing tacklerSlot challenge morphology tx0 ty0 0.8
+
+            let struct (footX1, footY1, _) =
+                footPositionFor ctx tacklerFrame.BodyFacing tacklerSlot challenge morphology tx1 ty1 0.8
+
+            match
+                sweptTime
+                    (vx0 - footX0)
+                    (vy0 - footY0)
+                    0.0
+                    (vx1 - footX1)
+                    (vy1 - footY1)
+                    0.0
+                    (footContactRadius cfg + float cfg.LegRadius)
+            with
+            | ValueSome fraction ->
+                considerCandidate
+                    cfg.SimultaneousTolerance
+                    scratch
+                    { Fraction = fraction
+                      PlayerA = tackler
+                      PlayerB = victim
+                      IsBall = false
+                      Surface = ContactSurface.ContactFoot
+                      FootFraction = 0.8
+                      Placement = Placement.OnBody }
+                    &best
+            | ValueNone -> ()
+        | _ -> ()
+
+    /// One body surface swept against the ball's path over the step.
+    let private considerBallSurface
+        (cfg: ContactConfig)
+        (scratch: ContactScratch)
+        (ballRadius: float)
+        b0x
+        b0y
+        b0z
+        b1x
+        b1y
+        b1z
+        a
+        placement
+        surface
+        cx0
+        cy0
+        cz0
+        cx1
+        cy1
+        cz1
+        surfaceRadius
+        footFraction
+        (best: byref<ImpactCandidate voption>)
+        =
+        match
+            sweptTime
+                (b0x - cx0)
+                (b0y - cy0)
+                (b0z - cz0)
+                (b1x - cx1)
+                (b1y - cy1)
+                (b1z - cz1)
+                (surfaceRadius + ballRadius)
+        with
+        | ValueSome fraction ->
+            considerCandidate
+                cfg.SimultaneousTolerance
+                scratch
+                { Fraction = fraction
+                  PlayerA = a
+                  PlayerB = -1
+                  IsBall = true
+                  Surface = surface
+                  FootFraction = footFraction
+                  Placement = placement }
+                &best
+        | ValueNone -> ()
+
+    let private findEarliest
+        (ctx: MatchContext)
+        (world: World)
+        (scratch: ContactScratch)
+        (ball: BallState)
+        (ballMotion: BallDynamics.Motion)
+        (ballCanMove: bool)
+        (spinDecay: float)
+        (duration: float)
+        : struct (ImpactCandidate voption * BallDynamics.Motion * GoalFrameContact voption) =
+        let cfg = ctx.Config.Contact
+        let mutable best = ValueNone
+        let mutable endMotion = ballMotion
+        let mutable frameContact = ValueNone
+
+        if ballCanMove then
+            frameContact <- BallDynamics.advanceWithDecay ctx.Config.Ball duration spinDecay world.State.Tick &endMotion
+
+        // Single pass builds both candidateMask (outer loop) and activeMask (endpoint integration).
+        let mutable candidateMask = 0UL
+        let mutable activeMask = 0UL
+
+        for a = 0 to scratch.Count - 1 do
+            let pairMask = scratch.PairCandidates[a]
+
+            if pairMask <> 0UL || scratch.BallCandidate[a] then
+                let bit = 1UL <<< a
+                candidateMask <- candidateMask ||| bit
+                activeMask <- activeMask ||| bit ||| pairMask
+
+        if candidateMask = 0UL then
+            struct (ValueNone, endMotion, frameContact)
+        else
+            let ballTravel =
+                let dx, dy, dz =
+                    endMotion.X - ballMotion.X, endMotion.Y - ballMotion.Y, endMotion.Z - ballMotion.Z
+
+                sqrt (dx * dx + dy * dy + dz * dz)
+
+            let mutable m = activeMask
+
+            while m <> 0UL do
+                let a = System.Numerics.BitOperations.TrailingZeroCount m
+                m <- m &&& (m - 1UL)
+
+                let x1 =
+                    predictedAxis scratch.StartX[a] scratch.VelocityX[a] scratch.AccelerationX[a] duration
+
+                let y1 =
+                    predictedAxis scratch.StartY[a] scratch.VelocityY[a] scratch.AccelerationY[a] duration
+
+                let dx, dy = x1 - scratch.StartX[a], y1 - scratch.StartY[a]
+                scratch.EndX[a] <- x1
+                scratch.EndY[a] <- y1
+                scratch.Travel[a] <- sqrt (dx * dx + dy * dy)
+
+            let ballRadius = float ball.Radius
+            let b0x, b0y, b0z = ballMotion.X, ballMotion.Y, ballMotion.Z + ballRadius
+            let b1x, b1y, b1z = endMotion.X, endMotion.Y, endMotion.Z + ballRadius
+            let ballAllowed = ballContactAllowed world ball
+            let mutable candIter = candidateMask
+
+            while candIter <> 0UL do
+                let a = System.Numerics.BitOperations.TrailingZeroCount candIter
+                candIter <- candIter &&& (candIter - 1UL)
+                let mutable pending = scratch.PairCandidates[a]
+                let isBallCand = scratch.BallCandidate[a]
+
+                if true then
+                    let ax0, ay0, az0 = scratch.StartX[a], scratch.StartY[a], scratch.StartZ[a]
+                    let ax1, ay1 = scratch.EndX[a], scratch.EndY[a]
+
+                    while pending <> 0UL do
+                        let b = System.Numerics.BitOperations.TrailingZeroCount pending
+                        pending <- pending &&& (pending - 1UL)
+                        let dx, dy = scratch.StartX[b] - ax0, scratch.StartY[b] - ay0
+
+                        let bound =
+                            scratch.BodyReach[a]
+                            + scratch.BodyReach[b]
+                            + scratch.Travel[a]
+                            + scratch.Travel[b]
+
+                        if dx * dx + dy * dy <= bound * bound then
+                            let pairIndex = a * scratch.Sides.Length + b
+
+                            // The relative path is the straight segment sweptTime tests, at most both travels long: torsos
+                            // further apart than their radii plus that cannot meet, so the test is skipped, not changed.
+                            let torsoBound =
+                                scratch.Radius[a]
+                                + scratch.Radius[b]
+                                + scratch.Travel[a]
+                                + scratch.Travel[b]
+                                + 1e-9
+
+                            if
+                                not scratch.ResolvedBodyPairs[pairIndex]
+                                && dx * dx + dy * dy <= torsoBound * torsoBound
+                            then
+                                let bx0, by0, bz0 = scratch.StartX[b], scratch.StartY[b], scratch.StartZ[b]
+                                let bx1, by1 = scratch.EndX[b], scratch.EndY[b]
+                                let relativeX0, relativeY0 = bx0 - ax0, by0 - ay0
+                                let relativeX1, relativeY1 = bx1 - ax1, by1 - ay1
+                                let radius = scratch.Radius[a] + scratch.Radius[b]
+
+                                match sweptTime relativeX0 relativeY0 0.0 relativeX1 relativeY1 0.0 radius with
+                                | ValueSome fraction ->
+                                    let za = predictedAxis az0 scratch.VelocityZ[a] 0.0 (duration * fraction)
+                                    let zb = predictedAxis bz0 scratch.VelocityZ[b] 0.0 (duration * fraction)
+                                    let aLow = za + scratch.Height[a] * cfg.CapsuleLowerHeightRatio
+                                    let aHigh = za + scratch.Height[a] * cfg.CapsuleUpperHeightRatio
+                                    let bLow = zb + scratch.Height[b] * cfg.CapsuleLowerHeightRatio
+                                    let bHigh = zb + scratch.Height[b] * cfg.CapsuleUpperHeightRatio
+
+                                    if aLow <= bHigh && bLow <= aHigh then
+                                        considerCandidate
+                                            cfg.SimultaneousTolerance
+                                            scratch
+                                            { Fraction = fraction
+                                              PlayerA = a
+                                              PlayerB = b
+                                              IsBall = false
+                                              Surface = ContactSurface.ContactTorso
+                                              FootFraction = 0.0
+                                              Placement = Placement.OnBody }
+                                            &best
+                                | ValueNone -> ()
+
+                            // A tackle that misses the ball meets the legs: tripping and kicking are the boot striking them (Law 12).
+                            // Only opponents are scanned; a boot among teammates is an accident the torso solver already separates.
+                            if
+                                scratch.Sides[a] <> scratch.Sides[b]
+                                && (scratch.MayBoot[a] || scratch.MayBoot[b])
+                            then
+                                let bx0, by0 = scratch.StartX[b], scratch.StartY[b]
+                                let bx1, by1 = scratch.EndX[b], scratch.EndY[b]
+
+                                considerBoot ctx world scratch cfg a b ax0 ay0 ax1 ay1 bx0 by0 bx1 by1 &best
+                                considerBoot ctx world scratch cfg b a bx0 by0 bx1 by1 ax0 ay0 ax1 ay1 &best
+
+                    if isBallCand then
+                        let side, slot = scratch.Sides[a], scratch.Slots[a]
+                        let team = MatchWorld.team world side
+                        let px0, py0, pz0 = ax0, ay0, az0
+                        let pz1 = predictedAxis pz0 scratch.VelocityZ[a] 0.0 duration
+
+                        // Most players are nowhere near the ball; the cheap bound runs before any per-player lookup.
+                        let ballNear =
+                            let dx, dy, dz = b0x - px0, b0y - py0, b0z - pz0
+
+                            let bound =
+                                scratch.Reach[a]
+                                + float ball.Radius
+                                + ballTravel
+                                + scratch.Travel[a]
+                                + abs (pz1 - pz0)
+
+                            dx * dx + dy * dy + dz * dz <= bound * bound
+                            // A dive's gloves wait at a fixed point in the world, not relative to the keeper's root.
+                            || team.Dive.IsSome
+                            || team.Block.IsSome
+
+                        if ballNear && ballAllowed && not scratch.ResolvedBallPlayers[a] then
+                            let frame = team.Frame
+                            let profile = profileAt ctx world scratch a
+                            let morphology = profile.Morphology
+                            let facing = float frame.BodyFacing[slot]
+
+                            let shoulderWidth =
+                                if morphology.ShoulderWidth > 0.0f then
+                                    float morphology.ShoulderWidth
+                                else
+                                    scratch.Radius[a] * 2.0
+
+                            let px1 = predictedAxis px0 scratch.VelocityX[a] scratch.AccelerationX[a] duration
+                            let py1 = predictedAxis py0 scratch.VelocityY[a] scratch.AccelerationY[a] duration
+
+                            let ownerIsActor =
+                                match ball.Control with
+                                | BallControl.Controlled(ownerSide, owner)
+                                | BallControl.Receiving(ownerSide, owner, _) -> ownerSide = side && owner = profile.Id
+                                | _ -> false
+
+                            let isPendingStrikeActor =
+                                match ball.PendingStrike with
+                                | Some pending -> pending.Side = side && pending.Slot = slot
+                                | None -> false
+
+                            let isCommittingStrikeActor =
+                                match ball.Impulse with
+                                | Some impulse ->
+                                    impulse.ActorId = profile.Id
+                                    && world.State.Tick - SimTick.value impulse.ContactTick <= cfg.StrikeSeparation
+                                | None -> false
+
+                            if not ownerIsActor && not isPendingStrikeActor && not isCommittingStrikeActor then
+                                considerBallSurface
+                                    cfg
+                                    scratch
+                                    ballRadius
+                                    b0x
+                                    b0y
+                                    b0z
+                                    b1x
+                                    b1y
+                                    b1z
+                                    a
+                                    Placement.OnBody
+                                    ContactSurface.ContactTorso
+                                    px0
+                                    py0
+                                    (pz0 + scratch.Height[a] * 0.52)
+                                    px1
+                                    py1
+                                    (pz1 + scratch.Height[a] * 0.52)
+                                    scratch.Radius[a]
+                                    0.0
+                                    &best
+
+                                considerBallSurface
+                                    cfg
+                                    scratch
+                                    ballRadius
+                                    b0x
+                                    b0y
+                                    b0z
+                                    b1x
+                                    b1y
+                                    b1z
+                                    a
+                                    Placement.OnBody
+                                    ContactSurface.ContactHead
+                                    px0
+                                    py0
+                                    (pz0 + scratch.Height[a] * 0.91)
+                                    px1
+                                    py1
+                                    (pz1 + scratch.Height[a] * 0.91)
+                                    (float ctx.Config.Contact.HeadRadius)
+                                    0.0
+                                    &best
+
+                                considerBallSurface
+                                    cfg
+                                    scratch
+                                    ballRadius
+                                    b0x
+                                    b0y
+                                    b0z
+                                    b1x
+                                    b1y
+                                    b1z
+                                    a
+                                    Placement.OnBody
+                                    ContactSurface.ContactLeg
+                                    px0
+                                    py0
+                                    (pz0 + scratch.Height[a] * 0.20)
+                                    px1
+                                    py1
+                                    (pz1 + scratch.Height[a] * 0.20)
+                                    (float ctx.Config.Contact.LegRadius)
+                                    0.0
+                                    &best
+
+                                let contactAction = actionAt frame slot
+
+                                for feature = 0 to 2 do
+                                    let footFraction = float feature * 0.4
+
+                                    let struct (footX0, footY0, footZ0) =
+                                        footPosition
+                                            ctx
+                                            frame.BodyFacing
+                                            contactAction
+                                            slot
+                                            morphology
+                                            px0
+                                            py0
+                                            footFraction
+
+                                    let struct (footX1, footY1, footZ1) =
+                                        footPosition
+                                            ctx
+                                            frame.BodyFacing
+                                            contactAction
+                                            slot
+                                            morphology
+                                            px1
+                                            py1
+                                            footFraction
+
+                                    considerBallSurface
+                                        cfg
+                                        scratch
+                                        ballRadius
+                                        b0x
+                                        b0y
+                                        b0z
+                                        b1x
+                                        b1y
+                                        b1z
+                                        a
+                                        Placement.OnBody
+                                        ContactSurface.ContactFoot
+                                        footX0
+                                        footY0
+                                        (pz0 + float ctx.Config.Contact.FootRadius * 0.65 + footZ0)
+                                        footX1
+                                        footY1
+                                        (pz1 + float ctx.Config.Contact.FootRadius * 0.65 + footZ1)
+                                        (footContactRadius ctx.Config.Contact)
+                                        footFraction
+                                        &best
+
+                                let lateralX, lateralY =
+                                    -sin facing * shoulderWidth * 0.55, cos facing * shoulderWidth * 0.55
+
+                                // A receiver set to cushion the ball keeps his arms out of its way; with the hands in the
+                                // sweep, a ball dropping onto his chest met an arm first in one long pass in ten.
+                                let armsClear =
+                                    contactAction
+                                    |> Option.exists (fun prepared -> prepared.Kind = ContactActionKind.ContactTrap)
+
+                                for hand = 0 to (if armsClear then -1 else 1) do
+                                    let sign = float (2 * hand - 1)
+
+                                    considerBallSurface
+                                        cfg
+                                        scratch
+                                        ballRadius
+                                        b0x
+                                        b0y
+                                        b0z
+                                        b1x
+                                        b1y
+                                        b1z
+                                        a
+                                        Placement.OnBody
+                                        ContactSurface.ContactHand
+                                        (px0 + lateralX * sign)
+                                        (py0 + lateralY * sign)
+                                        (pz0 + scratch.Height[a] * 0.68)
+                                        (px1 + lateralX * sign)
+                                        (py1 + lateralY * sign)
+                                        (pz1 + scratch.Height[a] * 0.68)
+                                        (float ctx.Config.Contact.HandRadius)
+                                        0.0
+                                        &best
+
+                                // The gloves wait where the dive put them; the swept test against the ball's path decides the save.
+                                match team.Dive with
+                                | ValueSome dive when
+                                    dive.KeeperSlot = slot
+                                    && abs (int (world.State.Tick - dive.ContactAt))
+                                       <= int ctx.Config.Keeper.HandWindow
+                                    ->
+                                    let hx, hy, hz = float dive.Hand.X, float dive.Hand.Y, float dive.Hand.Z
+
+                                    considerBallSurface
+                                        cfg
+                                        scratch
+                                        ballRadius
+                                        b0x
+                                        b0y
+                                        b0z
+                                        b1x
+                                        b1y
+                                        b1z
+                                        a
+                                        Placement.Gloves
+                                        ContactSurface.ContactHand
+                                        hx
+                                        hy
+                                        hz
+                                        hx
+                                        hy
+                                        hz
+                                        (float ctx.Config.Keeper.HandRadius)
+                                        0.0
+                                        &best
+                                | _ -> ()
+
+                                // A lunging boot waits where the block put it, like a keeper's gloves.
+                                match team.Block with
+                                | ValueSome block when
+                                    block.BlockerSlot = slot
+                                    && abs (int (world.State.Tick - block.ContactAt))
+                                       <= int ctx.Config.ContactAction.BlockWindow
+                                    ->
+                                    let fx, fy, fz = float block.Foot.X, float block.Foot.Y, float block.Foot.Z
+
+                                    considerBallSurface
+                                        cfg
+                                        scratch
+                                        ballRadius
+                                        b0x
+                                        b0y
+                                        b0z
+                                        b1x
+                                        b1y
+                                        b1z
+                                        a
+                                        Placement.Lunge
+                                        ContactSurface.ContactFoot
+                                        fx
+                                        fy
+                                        fz
+                                        fx
+                                        fy
+                                        fz
+                                        (footContactRadius ctx.Config.Contact)
+                                        0.0
+                                        &best
+                                | _ -> ()
+
+            struct (best, endMotion, frameContact)
+
+    let private advancePlayers (ctx: SystemContext) (world: World) (scratch: ContactScratch) (mask: uint64) duration =
+        if mask <> 0UL then
+            let movement = ctx.Ctx.Config.Movement
+            let gravity = float ctx.Ctx.Config.Ball.Gravity
+            let halfLen = float Pitch.HalfLength
+            let halfWid = float Pitch.HalfWidth
+            let maxRate = float movement.TurningRate
+            let turnAccel = float movement.TurningAcceleration
+            let twoTurnAccel = 2.0 * turnAccel
+            let maxRateDelta = turnAccel * duration
+            let durationSafe = max duration 1e-9
+
+            let sides = scratch.Sides
+            let slots = scratch.Slots
+            let startX = scratch.StartX
+            let startY = scratch.StartY
+            let startZ = scratch.StartZ
+            let velX = scratch.VelocityX
+            let velY = scratch.VelocityY
+            let velZ = scratch.VelocityZ
+            let accX = scratch.AccelerationX
+            let accY = scratch.AccelerationY
+
+            // The frame is a large struct: bodies are grouped by side, so it is copied once per side, not per body.
+            let mutable frameSide = ClubSide.Home
+            let mutable frame = world.Home.Frame
+            let mutable pending = mask
+
+            while pending <> 0UL do
+                let index = System.Numerics.BitOperations.TrailingZeroCount pending
+                pending <- pending &&& (pending - 1UL)
+                let side = sides[index]
+                let slot = slots[index]
+
+                if side <> frameSide then
+                    frameSide <- side
+                    frame <- (MatchWorld.team world side).Frame
+
+                let x0 = startX[index]
+                let y0 = startY[index]
+                let z0 = startZ[index]
+                let vx0 = velX[index]
+                let vy0 = velY[index]
+                let vz0 = velZ[index]
+                let ax = accX[index]
+                let ay = accY[index]
+
+                let x = predictedAxis x0 vx0 ax duration
+                let y = predictedAxis y0 vy0 ay duration
+                let vx = vx0 + ax * duration
+                let vy = vy0 + ay * duration
+                let airborne = z0 > 0.0 || vz0 > 0.0
+                let zAcceleration = if airborne then -gravity else 0.0
+                let z = predictedAxis z0 vz0 zAcceleration duration
+                let vz = vz0 + zAcceleration * duration
+                let grounded = z <= 0.0 && vz <= 0.0
+
+                startX[index] <- MatchMath.clamp (-halfLen) halfLen x
+                startY[index] <- MatchMath.clamp (-halfWid) halfWid y
+
+                if grounded then
+                    startZ[index] <- 0.0
+                    velZ[index] <- 0.0
+                else
+                    startZ[index] <- max 0.0 z
+                    velZ[index] <- vz
+
+                velX[index] <- vx
+                velY[index] <- vy
+
+                let target = float frame.TargetFacing[slot]
+                let current = float frame.BodyFacing[slot]
+                let rawDiff = target - current
+
+                let angleError =
+                    if rawDiff >= -System.Math.PI && rawDiff < System.Math.PI then
+                        rawDiff
+                    else
+                        wrapAngle rawDiff
+
+                let oldRate = float frame.BodyAngularVelocity[slot]
+
+                if angleError = 0.0 && oldRate = 0.0 then
+                    frame.BodyAngularAcceleration[slot] <- 0.0f
+                else
+                    let stoppingRate = sqrt (twoTurnAccel * abs angleError)
+                    let rateLimit = min maxRate stoppingRate
+
+                    let targetRate = MatchMath.clamp (-rateLimit) rateLimit (angleError / durationSafe)
+
+                    let rate =
+                        oldRate + MatchMath.clamp (-maxRateDelta) maxRateDelta (targetRate - oldRate)
+
+                    frame.BodyAngularVelocity[slot] <- float32 rate
+                    frame.BodyAngularAcceleration[slot] <- float32 ((rate - oldRate) / durationSafe)
+                    let nextFacing = current + rate * duration
+
+                    frame.BodyFacing[slot] <-
+                        float32 (
+                            if nextFacing >= -System.Math.PI && nextFacing < System.Math.PI then
+                                nextFacing
+                            else
+                                wrapAngle nextFacing
+                        )
+
+    /// The velocity a body can actually take toward its target, given the way it faces: full pace forward, but only
+    /// a shuffle sideways and a backpedal backward. A player who wants to go faster that way has to turn first.
+    let private gaitLimited (movement: MovementConfig) (frame: TeamFrame) slot =
+        let vx = float frame.TargetVelX[slot]
+        let vy = float frame.TargetVelY[slot]
+
+        if vx = 0.0 && vy = 0.0 then
+            struct (0.0, 0.0)
+        else
+            let struct (fy, fx) = System.Math.SinCos(float frame.BodyFacing[slot])
+            let forward = vx * fx + vy * fy
+            let lateral = -vx * fy + vy * fx
+            let side = float movement.SidestepSpeed
+            let back = float movement.BackpedalSpeed
+
+            // An ellipse in the body's frame: forward is left to the steering's own pace, the rest is bounded.
+            let excess =
+                if forward >= 0.0 then
+                    abs lateral / side
+                else
+                    sqrt ((forward / back) * (forward / back) + (lateral / side) * (lateral / side))
+
+            if excess > 1.0 then
+                let lateral = lateral / excess
+                let forward = if forward >= 0.0 then forward else forward / excess
+                struct (forward * fx - lateral * fy, forward * fy + lateral * fx)
+            else
+                struct (vx, vy)
+
+    let private supportOf (frame: TeamFrame) slot =
+        if frame.PosZ[slot] > 0.0f || frame.VelZ[slot] > 0.0f then
+            BodySupport.NoBodySupport
+        else
+            BodySupport.DoubleFootSupport
+
+    let private pinnedRestartExecutor (world: World) side slot =
+        match world.State.Flow with
+        | MatchFlow.Restart restart when
+            restart.Phase = RestartPhase.Positioning
+            || restart.Phase = RestartPhase.Authorized
+            || restart.Phase = RestartPhase.AwaitingContact
+            ->
+            match restart.Plan with
+            | Some plan -> plan.Side = side && plan.Executor = (MatchWorld.team world side).RosterIds[slot]
+            | None -> false
+        | _ -> false
+
+    let private effectiveInverseMass (ctx: MatchContext) (world: World) (scratch: ContactScratch) index =
+        let frame = (MatchWorld.team world scratch.Sides[index]).Frame
+        let slot = scratch.Slots[index]
+        let profile = profileAt ctx world scratch index
+
+        let mass =
+            if
+                System.Double.IsFinite(float profile.Morphology.Mass)
+                && profile.Morphology.Mass >= 40.0f
+            then
+                float profile.Morphology.Mass
+            else
+                float ctx.Config.Contact.FallbackMass
+
+        let state = frame.ContactState[slot]
+
+        let scale =
+            if
+                scratch.StartZ[index] > 0.0
+                || scratch.VelocityZ[index] > 0.0
+                || state.Support = BodySupport.NoBodySupport
+            then
+                ctx.Config.Contact.AirborneInverseMassScale
+            else
+                ctx.Config.Contact.SupportedInverseMassScale
+
+        if pinnedRestartExecutor world scratch.Sides[index] slot then
+            0.0
+        else
+            float scale / max 1.0 mass
+
+    let private actionFor (ctx: MatchContext) (world: World) (scratch: ContactScratch) index =
+        let team, slot = playerAt ctx world scratch index
+        actionAt team.Frame slot
+
+    let private updateBodyResponse
+        (ctx: MatchContext)
+        (world: World)
+        (scratch: ContactScratch)
+        index
+        (byOpponent: bool)
+        impulseX
+        impulseY
+        angularImpulse
+        : unit =
+        let team, slot = playerAt ctx world scratch index
+        let frame = team.Frame
+        let deltaVelocityX = impulseX * effectiveInverseMass ctx world scratch index
+        let deltaVelocityY = impulseY * effectiveInverseMass ctx world scratch index
+
+        let deltaSpeed =
+            sqrt (deltaVelocityX * deltaVelocityX + deltaVelocityY * deltaVelocityY)
+
+        let old = frame.ContactState[slot]
+
+        let stabilityLoss =
+            min 0.5 (deltaSpeed / float ctx.Config.Contact.FallImpulseThreshold * 0.35)
+
+        let stability =
+            float old.Stability |> fun value -> MatchMath.clamp01 (value - stabilityLoss)
+
+        // A body already on its way down is not lifted back to a stagger by a smaller second bump.
+        let nextStatus =
+            if
+                deltaSpeed >= ctx.Config.Contact.FallImpulseThreshold
+                || old.Status = BodyContactStatus.BodyFalling
+            then
+                BodyContactStatus.BodyFalling
+            elif deltaSpeed >= ctx.Config.Contact.StaggerImpulseThreshold then
+                BodyContactStatus.BodyStaggering
+            else
+                old.Status
+
+        let changed = nextStatus <> old.Status
+
+        // ExitsAt = EnteredAt marks a fall or stagger that announceBody has not yet timed and published.
+        let exitsAt = if changed then world.State.Tick else old.ExitsAt
+
+        frame.ContactState[slot] <-
+            { old with
+                Stability = float32 stability
+                PerturbationX = old.PerturbationX + float32 deltaVelocityX
+                PerturbationY = old.PerturbationY + float32 deltaVelocityY
+                AngularPerturbation = old.AngularPerturbation + float32 angularImpulse
+                Status = nextStatus
+                EnteredAt = if changed then world.State.Tick else old.EnteredAt
+                ExitsAt = exitsAt
+                LastContactAt = world.State.Tick
+                LastOpponentContactAt =
+                    if byOpponent then
+                        world.State.Tick
+                    else
+                        old.LastOpponentContactAt
+                Support =
+                    if
+                        nextStatus = BodyContactStatus.BodyFalling
+                        || scratch.StartZ[index] > 0.0
+                        || scratch.VelocityZ[index] > 0.0
+                    then
+                        BodySupport.NoBodySupport
+                    else
+                        BodySupport.DoubleFootSupport }
+
+    let private resolveBodyContact
+        (ctx: SystemContext)
+        (world: World)
+        (scratch: ContactScratch)
+        (candidate: ImpactCandidate)
+        (fraction: float)
+        : ContactRecord =
+        let a, b = candidate.PlayerA, candidate.PlayerB
+        let ax, ay = scratch.StartX[a], scratch.StartY[a]
+        let bx, by = scratch.StartX[b], scratch.StartY[b]
+        let dx, dy = bx - ax, by - ay
+        let distance = sqrt (dx * dx + dy * dy)
+
+        let idA, idB =
+            playerIdAt ctx.Ctx world scratch a, playerIdAt ctx.Ctx world scratch b
+
+        let nx, ny =
+            if distance > 1e-9 then dx / distance, dy / distance
+            elif idA < idB then 0.0, 1.0
+            else 0.0, -1.0
+
+        let relativeX = scratch.VelocityX[b] - scratch.VelocityX[a]
+        let relativeY = scratch.VelocityY[b] - scratch.VelocityY[a]
+        let relativeZ = scratch.VelocityZ[b] - scratch.VelocityZ[a]
+        let normalSpeed = relativeX * nx + relativeY * ny
+        let inverseA = effectiveInverseMass ctx.Ctx world scratch a
+        let inverseB = effectiveInverseMass ctx.Ctx world scratch b
+        let inverseSum = max 1e-12 (inverseA + inverseB)
+        let contactCfg = ctx.Ctx.Config.Contact
+
+        let normalImpulse =
+            if normalSpeed < -float contactCfg.VelocitySlop then
+                -(1.0 + contactCfg.BodyRestitution) * normalSpeed / inverseSum
+            else
+                0.0
+
+        let tangentX, tangentY = -ny, nx
+        let tangentSpeed = relativeX * tangentX + relativeY * tangentY
+
+        let tangentImpulse =
+            MatchMath.clamp
+                (-contactCfg.BodyFriction * normalImpulse)
+                (contactCfg.BodyFriction * normalImpulse)
+                (-tangentSpeed / inverseSum)
+
+        let impulseX = normalImpulse * nx + tangentImpulse * tangentX
+        let impulseY = normalImpulse * ny + tangentImpulse * tangentY
+
+        let supportBeforeA =
+            (MatchWorld.team world scratch.Sides[a]).Frame.ContactState[scratch.Slots[a]].Support
+
+        let supportBeforeB =
+            (MatchWorld.team world scratch.Sides[b]).Frame.ContactState[scratch.Slots[b]].Support
+
+        scratch.VelocityX[a] <- scratch.VelocityX[a] - impulseX * inverseA
+        scratch.VelocityY[a] <- scratch.VelocityY[a] - impulseY * inverseA
+        scratch.VelocityX[b] <- scratch.VelocityX[b] + impulseX * inverseB
+        scratch.VelocityY[b] <- scratch.VelocityY[b] + impulseY * inverseB
+
+        let penetration = max 0.0 (scratch.Radius[a] + scratch.Radius[b] - distance)
+
+        let correction =
+            min (float contactCfg.MaximumPositionCorrection) (penetration * contactCfg.PositionCorrectionPercent)
+
+        let correctionA = correction * inverseA / inverseSum
+        let correctionB = correction * inverseB / inverseSum
+        scratch.StartX[a] <- scratch.StartX[a] - nx * correctionA
+        scratch.StartY[a] <- scratch.StartY[a] - ny * correctionA
+        scratch.StartX[b] <- scratch.StartX[b] + nx * correctionB
+        scratch.StartY[b] <- scratch.StartY[b] + ny * correctionB
+
+        let opponents = scratch.Sides[a] <> scratch.Sides[b]
+        updateBodyResponse ctx.Ctx world scratch a opponents (-impulseX) (-impulseY) (tangentImpulse * 0.02)
+        updateBodyResponse ctx.Ctx world scratch b opponents impulseX impulseY (tangentImpulse * 0.02)
+
+        let actionA, actionB =
+            actionFor ctx.Ctx world scratch a, actionFor ctx.Ctx world scratch b
+
+        let actorIndex, otherIndex, action =
+            match actionA, actionB with
+            | Some action, _ -> a, b, Some action
+            | _, Some action -> b, a, Some action
+            | _ when idA <= idB -> a, b, None
+            | _ -> b, a, None
+
+        let actorSide, actorSlot = scratch.Sides[actorIndex], scratch.Slots[actorIndex]
+        let otherSide, otherSlot = scratch.Sides[otherIndex], scratch.Slots[otherIndex]
+
+        let actorId, otherId =
+            playerIdAt ctx.Ctx world scratch actorIndex, playerIdAt ctx.Ctx world scratch otherIndex
+
+        let actorIsA = actorIndex = a
+        let actorNormalX, actorNormalY = if actorIsA then nx, ny else -nx, -ny
+
+        let actorRelativeX, actorRelativeY, actorRelativeZ =
+            if actorIsA then
+                relativeX, relativeY, relativeZ
+            else
+                -relativeX, -relativeY, -relativeZ
+
+        let actorFrame = (MatchWorld.team world actorSide).Frame
+        let otherFrame = (MatchWorld.team world otherSide).Frame
+
+        let actorSupportBefore, otherSupportBefore =
+            if actorIsA then
+                supportBeforeA, supportBeforeB
+            else
+                supportBeforeB, supportBeforeA
+
+        let actorSupportAfter = actorFrame.ContactState[actorSlot].Support
+        let otherSupportAfter = otherFrame.ContactState[otherSlot].Support
+        let recordId = ContactId world.NextContactId
+        world.NextContactId <- world.NextContactId + 1UL
+        let pointX = (ax + nx * scratch.Radius[a] + bx - nx * scratch.Radius[b]) * 0.5
+        let pointY = (ay + ny * scratch.Radius[a] + by - ny * scratch.Radius[b]) * 0.5
+
+        { Id = recordId
+          Actor = actorId
+          ActorGeneration = actorFrame.ContactGeneration[actorSlot]
+          Other = Some otherId
+          OtherGeneration = Some otherFrame.ContactGeneration[otherSlot]
+          Action = action |> Option.map _.Id
+          ActionKind = action |> Option.map _.Kind
+          Tick = world.State.Tick
+          Fraction = fraction
+          PointX = pointX * 1.0<meter>
+          PointY = pointY * 1.0<meter>
+          PointZ = ((scratch.StartZ[a] + scratch.StartZ[b]) * 0.5) * 1.0<meter>
+          NormalX = actorNormalX
+          NormalY = actorNormalY
+          NormalZ = 0.0
+          SurfaceA = ContactSurface.ContactTorso
+          SurfaceB = ContactSurface.ContactTorso
+          RelativeVelocityX = actorRelativeX * 1.0<meterPerSecond>
+          RelativeVelocityY = actorRelativeY * 1.0<meterPerSecond>
+          RelativeVelocityZ = actorRelativeZ * 1.0<meterPerSecond>
+          NormalImpulse = normalImpulse
+          TangentialImpulse = abs tangentImpulse
+          SupportBefore = actorSupportBefore
+          SupportAfter = actorSupportAfter
+          BallTouched = false
+          BallTouchOrder = None
+          ControlBefore = contactControl world.State.Ball
+          ControlAfter = contactControl world.State.Ball }
+
+    /// The boot meets the opponent's leg. The leg is swept rather than bounced (no restitution) and the hit lands
+    /// below the centre of mass, so the victim takes a destabilising torque on top of the linear push.
+    let private resolveBootContact
+        (ctx: SystemContext)
+        (world: World)
+        (scratch: ContactScratch)
+        (candidate: ImpactCandidate)
+        (fraction: float)
+        (action: ContactAction)
+        : ContactRecord =
+        let tackler, victim = candidate.PlayerA, candidate.PlayerB
+        let tacklerSide, tacklerSlot = scratch.Sides[tackler], scratch.Slots[tackler]
+        let victimSide, victimSlot = scratch.Sides[victim], scratch.Slots[victim]
+        let tacklerFrame = (MatchWorld.team world tacklerSide).Frame
+        let victimFrame = (MatchWorld.team world victimSide).Frame
+        let morphology = (profileAt ctx.Ctx world scratch tackler).Morphology
+
+        let struct (footX, footY, footZ) =
+            footPositionFor
+                ctx.Ctx
+                tacklerFrame.BodyFacing
+                tacklerSlot
+                (Some action)
+                morphology
+                scratch.StartX[tackler]
+                scratch.StartY[tackler]
+                candidate.FootFraction
+
+        let legX, legY = scratch.StartX[victim], scratch.StartY[victim]
+        let dx, dy = legX - footX, legY - footY
+        let distance = sqrt (dx * dx + dy * dy)
+
+        let nx, ny =
+            if distance > 1e-9 then
+                dx / distance, dy / distance
+            else
+                let facing = float tacklerFrame.BodyFacing[tacklerSlot]
+                cos facing, sin facing
+
+        let relativeX = scratch.VelocityX[victim] - scratch.VelocityX[tackler]
+        let relativeY = scratch.VelocityY[victim] - scratch.VelocityY[tackler]
+        let relativeZ = scratch.VelocityZ[victim] - scratch.VelocityZ[tackler]
+        let normalSpeed = relativeX * nx + relativeY * ny
+        let inverseTackler = effectiveInverseMass ctx.Ctx world scratch tackler
+        let inverseVictim = effectiveInverseMass ctx.Ctx world scratch victim
+        let contactCfg = ctx.Ctx.Config.Contact
+
+        let normalImpulse =
+            if normalSpeed < -float contactCfg.VelocitySlop then
+                -normalSpeed / max 1e-12 (inverseTackler + inverseVictim)
+            else
+                0.0
+
+        let impulseX, impulseY = normalImpulse * nx, normalImpulse * ny
+        let supportBefore = tacklerFrame.ContactState[tacklerSlot].Support
+        scratch.VelocityX[tackler] <- scratch.VelocityX[tackler] - impulseX * inverseTackler
+        scratch.VelocityY[tackler] <- scratch.VelocityY[tackler] - impulseY * inverseTackler
+        scratch.VelocityX[victim] <- scratch.VelocityX[victim] + impulseX * inverseVictim
+        scratch.VelocityY[victim] <- scratch.VelocityY[victim] + impulseY * inverseVictim
+        updateBodyResponse ctx.Ctx world scratch tackler true (-impulseX) (-impulseY) 0.0
+        updateBodyResponse ctx.Ctx world scratch victim true impulseX impulseY normalImpulse
+        let recordId = ContactId world.NextContactId
+        world.NextContactId <- world.NextContactId + 1UL
+
+        { Id = recordId
+          Actor = action.Actor
+          ActorGeneration = tacklerFrame.ContactGeneration[tacklerSlot]
+          Other = Some(playerIdAt ctx.Ctx world scratch victim)
+          OtherGeneration = Some victimFrame.ContactGeneration[victimSlot]
+          Action = Some action.Id
+          ActionKind = Some action.Kind
+          Tick = world.State.Tick
+          Fraction = fraction
+          PointX = (footX + legX) * 0.5 * 1.0<meter>
+          PointY = (footY + legY) * 0.5 * 1.0<meter>
+          PointZ = (scratch.StartZ[tackler] + footZ + float contactCfg.FootRadius) * 1.0<meter>
+          NormalX = nx
+          NormalY = ny
+          NormalZ = 0.0
+          SurfaceA = ContactSurface.ContactFoot
+          SurfaceB = ContactSurface.ContactLeg
+          RelativeVelocityX = relativeX * 1.0<meterPerSecond>
+          RelativeVelocityY = relativeY * 1.0<meterPerSecond>
+          RelativeVelocityZ = relativeZ * 1.0<meterPerSecond>
+          NormalImpulse = normalImpulse
+          TangentialImpulse = 0.0
+          SupportBefore = supportBefore
+          SupportAfter = tacklerFrame.ContactState[tacklerSlot].Support
+          BallTouched = false
+          BallTouchOrder = None
+          ControlBefore = contactControl world.State.Ball
+          ControlAfter = contactControl world.State.Ball }
+
+    let private resolveBallContact
+        (ctx: SystemContext)
+        (world: World)
+        (scratch: ContactScratch)
+        (candidate: ImpactCandidate)
+        (fraction: float)
+        (ball: BallState)
+        (contactOrder: int)
+        : BallState * ContactRecord * bool =
+        let index = candidate.PlayerA
+        let side, slot = scratch.Sides[index], scratch.Slots[index]
+        let frame = (MatchWorld.team world side).Frame
+        let profile = profileAt ctx.Ctx world scratch index
+        let facing = float frame.BodyFacing[slot]
+        let morphology = profile.Morphology
+        let height = scratch.Height[index]
+
+        let surfaceX, surfaceY, surfaceZ, surfaceRadius =
+            match candidate.Surface with
+            | ContactSurface.ContactHead ->
+                scratch.StartX[index],
+                scratch.StartY[index],
+                scratch.StartZ[index] + height * 0.91,
+                float ctx.Ctx.Config.Contact.HeadRadius
+            | ContactSurface.ContactLeg ->
+                scratch.StartX[index],
+                scratch.StartY[index],
+                scratch.StartZ[index] + height * 0.20,
+                float ctx.Ctx.Config.Contact.LegRadius
+            | ContactSurface.ContactFoot when candidate.Placement = Placement.Lunge ->
+                match (MatchWorld.team world side).Block with
+                | ValueSome block ->
+                    float block.Foot.X, float block.Foot.Y, float block.Foot.Z, footContactRadius ctx.Ctx.Config.Contact
+                | ValueNone ->
+                    scratch.StartX[index],
+                    scratch.StartY[index],
+                    scratch.StartZ[index] + float ctx.Ctx.Config.Contact.FootRadius,
+                    footContactRadius ctx.Ctx.Config.Contact
+            | ContactSurface.ContactFoot ->
+                let struct (footX, footY, footZ) =
+                    footPosition
+                        ctx.Ctx
+                        frame.BodyFacing
+                        (actionAt frame slot)
+                        slot
+                        morphology
+                        scratch.StartX[index]
+                        scratch.StartY[index]
+                        candidate.FootFraction
+
+                footX,
+                footY,
+                scratch.StartZ[index] + float ctx.Ctx.Config.Contact.FootRadius * 0.65 + footZ,
+                footContactRadius ctx.Ctx.Config.Contact
+            | ContactSurface.ContactHand when candidate.Placement = Placement.Gloves ->
+                match (MatchWorld.team world side).Dive with
+                | ValueSome dive ->
+                    float dive.Hand.X, float dive.Hand.Y, float dive.Hand.Z, float ctx.Ctx.Config.Keeper.HandRadius
+                | ValueNone ->
+                    scratch.StartX[index],
+                    scratch.StartY[index],
+                    scratch.StartZ[index] + height * 0.68,
+                    float ctx.Ctx.Config.Keeper.HandRadius
+            | ContactSurface.ContactHand ->
+                let lateralX, lateralY = -sin facing, cos facing
+                let ballX, ballY = float ball.Position.X, float ball.Position.Y
+
+                let sign =
+                    if
+                        (ballX - scratch.StartX[index]) * lateralX
+                        + (ballY - scratch.StartY[index]) * lateralY
+                        >= 0.0
+                    then
+                        1.0
+                    else
+                        -1.0
+
+                let width =
+                    if morphology.ShoulderWidth > 0.0f then
+                        float morphology.ShoulderWidth
+                    else
+                        scratch.Radius[index] * 2.0
+
+                scratch.StartX[index] + lateralX * width * 0.55 * sign,
+                scratch.StartY[index] + lateralY * width * 0.55 * sign,
+                scratch.StartZ[index] + height * 0.68,
+                float ctx.Ctx.Config.Contact.HandRadius
+            | _ ->
+                scratch.StartX[index],
+                scratch.StartY[index],
+                scratch.StartZ[index] + height * 0.52,
+                scratch.Radius[index]
+
+        let ballCenterZ = float (ball.Position.Z + ball.Radius)
+
+        let dx, dy, dz =
+            float ball.Position.X - surfaceX, float ball.Position.Y - surfaceY, ballCenterZ - surfaceZ
+
+        let distance = sqrt (dx * dx + dy * dy + dz * dz)
+
+        let nx, ny, nz =
+            if distance > 1e-9 then
+                dx / distance, dy / distance, dz / distance
+            else
+                let sideSign = if (playerValue profile.Id &&& 1) = 0 then 1.0 else -1.0
+                cos facing * sideSign, sin facing * sideSign, 0.0
+
+        // A stretching keeper turns his palm the way he is reaching and pushes the ball on round the post or over
+        // the bar; with a sphere for gloves every parry came back into play and no save ever gave a corner.
+        let nx, ny, nz =
+            match (candidate.Placement = Placement.Gloves), (MatchWorld.team world side).Dive with
+            | true, ValueSome dive when dive.Stretch > 0.0 ->
+                let lateral = float dive.Hand.Y - scratch.StartY[index]
+                let up = max 0.0 (float dive.Hand.Z - (scratch.StartZ[index] + height))
+                let length = sqrt (lateral * lateral + up * up)
+
+                if length > 1e-9 then
+                    let turn = tan (float ctx.Ctx.Config.Keeper.ParryTurnAtStretch * dive.Stretch)
+                    let tx = nx
+                    let ty = ny + turn * lateral / length
+                    let tz = nz + turn * up / length
+                    let norm = sqrt (tx * tx + ty * ty + tz * tz)
+                    tx / norm, ty / norm, tz / norm
+                else
+                    nx, ny, nz
+            | _ -> nx, ny, nz
+
+        let relativeX = float ball.Position.Vx - scratch.VelocityX[index]
+        let relativeY = float ball.Position.Vy - scratch.VelocityY[index]
+        let relativeZ = float ball.Position.Vz - scratch.VelocityZ[index]
+        let normalSpeed = relativeX * nx + relativeY * ny + relativeZ * nz
+        let inversePlayer = effectiveInverseMass ctx.Ctx world scratch index
+        let inverseBall = 1.0 / float ctx.Ctx.Config.Contact.BallMass
+        let inverseSum = inversePlayer + inverseBall
+        let contactCfg = ctx.Ctx.Config.Contact
+
+        // A set receiver cushions the ball on the boot, the thigh or the chest; only a ball at head height is
+        // headed (AerialPlay). With the foot alone, every long pass that dropped above the ankle bounced away.
+        let trapping =
+            (candidate.Surface = ContactSurface.ContactFoot
+             || candidate.Surface = ContactSurface.ContactLeg
+             || candidate.Surface = ContactSurface.ContactTorso)
+            && actionAt frame slot
+               |> Option.exists (fun prepared -> prepared.Kind = ContactActionKind.ContactTrap)
+        // First touch is ball control: the feel of the boot (dribbling) and the weight given to the ball (passing).
+        // What a receiver lacks in it shows more while he is off balance.
+        let missingTouch =
+            let touch = (float profile.Dribbling + float profile.Passing) / 200.0
+            let missing = 1.0 - MatchMath.clamp01 touch
+
+            if StrikeTechnique.offBalance frame slot then
+                min 1.0 (missing * contactCfg.OffBalanceTrapPenalty)
+            else
+                missing
+
+        // An opponent's shot or cross too fast to cushion is blocked: whatever meets it, it comes off a braced limb.
+        // A cross met by a leg thrown across the crosser is no reception either; cushioned, every blocked cross was
+        // kept by the defence and hardly any went behind for a corner. A keeper's body block is KeeperSave's to decide.
+        let opponentStrike =
+            match ball.Trajectory, ball.Impulse with
+            | Some(TrajectoryIntent.Struck(shooter, _, _, _)), _ -> ValueSome shooter
+            | _, Some impulse when impulse.StrikeKind = StrikeKind.Cross && not trapping -> ValueSome impulse.ActorId
+            | _ -> ValueNone
+
+        let blockedShot =
+            match opponentStrike with
+            | ValueSome striker when
+                not profile.IsGK
+                && not (ValueOption.contains side (MatchWorld.sideOfPlayer ctx.Ctx striker))
+                ->
+                let v = ball.Position
+
+                sqrt (float v.Vx * float v.Vx + float v.Vy * float v.Vy + float v.Vz * float v.Vz) > float
+                    contactCfg.ShotCushionSpeed
+            | _ -> false
+
+        let restitution =
+            if candidate.Placement = Placement.Gloves then
+                ctx.Ctx.Config.Keeper.ParryRestitution
+            elif blockedShot then
+                contactCfg.ShotBlockRestitution
+            elif trapping then
+                contactCfg.BallFootRestitution
+                + contactCfg.TrapPoorRestitution * missingTouch * missingTouch
+            elif candidate.Surface = ContactSurface.ContactFoot then
+                contactCfg.BallFootRestitution
+            else
+                contactCfg.BallBodyRestitution
+
+        let normalImpulse =
+            if normalSpeed < -float contactCfg.VelocitySlop then
+                -(1.0 + restitution) * normalSpeed / inverseSum
+            else
+                0.0
+
+        let tangentX0 = relativeX - normalSpeed * nx
+        let tangentY0 = relativeY - normalSpeed * ny
+        let tangentZ0 = relativeZ - normalSpeed * nz
+
+        let tangentLength =
+            sqrt (tangentX0 * tangentX0 + tangentY0 * tangentY0 + tangentZ0 * tangentZ0)
+
+        let coulomb =
+            min (contactCfg.BallBodyFriction * normalImpulse) (tangentLength / inverseSum)
+        // An intentional trap moves the foot with the ball; only passive contacts are bounded by Coulomb friction.
+        let tangentImpulse =
+            if trapping then
+                let absorption =
+                    contactCfg.TrapAbsorptionBase
+                    + contactCfg.TrapAbsorptionSkill * (1.0 - missingTouch)
+
+                max coulomb (absorption * tangentLength / inverseSum)
+            else
+                coulomb
+
+        let tangentX, tangentY, tangentZ =
+            if tangentLength > 1e-9 then
+                -tangentX0 / tangentLength * tangentImpulse,
+                -tangentY0 / tangentLength * tangentImpulse,
+                -tangentZ0 / tangentLength * tangentImpulse
+            else
+                0.0, 0.0, 0.0
+
+        let impulseX, impulseY, impulseZ =
+            normalImpulse * nx + tangentX, normalImpulse * ny + tangentY, normalImpulse * nz + tangentZ
+
+        scratch.VelocityX[index] <- scratch.VelocityX[index] - impulseX * inversePlayer
+        scratch.VelocityY[index] <- scratch.VelocityY[index] - impulseY * inversePlayer
+        // The pitch supports a standing body: the ground takes the vertical share of a ball impact,
+        // otherwise a rising ball would lift the player into a flight that no jump started.
+        let standing = scratch.StartZ[index] <= 0.0 && scratch.VelocityZ[index] <= 0.0
+
+        if not standing then
+            scratch.VelocityZ[index] <- scratch.VelocityZ[index] - impulseZ * inversePlayer
+
+        let penetration = max 0.0 (surfaceRadius + float ball.Radius - distance)
+        // An initially overlapping ball already leaving the boot clears naturally; pushing it again invents travel.
+        let correction =
+            if normalSpeed > float contactCfg.VelocitySlop then
+                0.0
+            else
+                min (float contactCfg.MaximumPositionCorrection) (penetration * contactCfg.PositionCorrectionPercent)
+
+        let correctedBall =
+            { ball with
+                Position =
+                    { ball.Position with
+                        X = ball.Position.X + nx * correction * 1.0<meter>
+                        Y = ball.Position.Y + ny * correction * 1.0<meter>
+                        Z = max 0.0<meter> (ball.Position.Z + nz * correction * 1.0<meter>)
+                        Vx = (float ball.Position.Vx + impulseX * inverseBall) * 1.0<meterPerSecond>
+                        Vy = (float ball.Position.Vy + impulseY * inverseBall) * 1.0<meterPerSecond>
+                        Vz = (float ball.Position.Vz + impulseZ * inverseBall) * 1.0<meterPerSecond> }
+                Trajectory = ball.Trajectory
+                FootMotion = if ball.PendingStrike.IsSome then None else ball.FootMotion
+                PendingStrike = None
+                StationarySince = None
+                GKHoldSince = None
+                Control = BallControl.Free
+                LastTouch = Some profile.Id
+                LastStrike = MatchWorld.touchStrike ball profile.Id }
+
+        let oldState = frame.ContactState[slot]
+        updateBodyResponse ctx.Ctx world scratch index false (-impulseX) (-impulseY) 0.0
+        let currentState = frame.ContactState[slot]
+        let action = actionAt frame slot
+        let controlBefore = contactControl ball
+        let relativeAfterX = float correctedBall.Position.Vx - scratch.VelocityX[index]
+        let relativeAfterY = float correctedBall.Position.Vy - scratch.VelocityY[index]
+        let relativeAfterZ = float correctedBall.Position.Vz - scratch.VelocityZ[index]
+
+        let relativeAfterSpeed =
+            sqrt (
+                relativeAfterX * relativeAfterX
+                + relativeAfterY * relativeAfterY
+                + relativeAfterZ * relativeAfterZ
+            )
+
+        let incomingSpeed =
+            sqrt (relativeX * relativeX + relativeY * relativeY + relativeZ * relativeZ)
+
+        let controlledContact =
+            (candidate.Surface = ContactSurface.ContactFoot || trapping)
+            && currentState.Support <> BodySupport.NoBodySupport
+            && currentState.Status <> BodyContactStatus.BodyFalling
+            && relativeAfterSpeed <= float contactCfg.BallControlSpeed
+            // Low restitution alone must not turn an uncontrollable impact into a controlled reception.
+            && incomingSpeed <= float contactCfg.MaximumTrapSpeed
+            && not blockedShot
+            && (incomingSpeed <= float contactCfg.BallControlSpeed
+                || (action
+                    |> Option.exists (fun prepared -> prepared.Kind = ContactActionKind.ContactTrap)))
+            && world.State.Flow = MatchFlow.Live
+        // A set keeper holds what he can; at full stretch only softer shots stick, the rest are parried.
+        let caught =
+            (candidate.Placement = Placement.Gloves)
+            && world.State.Flow = MatchFlow.Live
+            && (let stretch =
+                    match (MatchWorld.team world side).Dive with
+                    | ValueSome dive -> dive.Stretch
+                    | ValueNone -> 0.0
+
+                incomingSpeed
+                <= float ctx.Ctx.Config.Keeper.CatchSpeed
+                   * (0.55 + 0.45 * float profile.Positioning / 100.0)
+                   * (1.0 - 0.5 * stretch))
+
+        let controlAfter =
+            if controlledContact || caught then
+                { Kind = ContactControlKind.ReceivingBall
+                  Side = Some side
+                  Player = Some profile.Id }
+            else
+                { Kind = ContactControlKind.UncontrolledBall
+                  Side = None
+                  Player = None }
+
+        let correctedBall =
+            if caught then
+                { correctedBall with
+                    Position =
+                        { correctedBall.Position with
+                            Vx = scratch.VelocityX[index] * 1.0<meterPerSecond>
+                            Vy = scratch.VelocityY[index] * 1.0<meterPerSecond>
+                            Vz = 0.0<meterPerSecond> }
+                    Control = BallControl.Controlled(side, profile.Id)
+                    GKHoldSince = Some world.State.Tick }
+            elif controlledContact then
+                // Near his own goal the touch kills the ball's run toward it: a defender running back plants and turns
+                // with the ball instead of taking it on at his pace into his own net.
+                let ownGoal = float (MatchMath.ownGoalX side)
+                let bx = float correctedBall.Position.X
+                let by = float correctedBall.Position.Y
+                let gx = ownGoal - bx
+                let gy = -by
+                let goalDistance = sqrt (gx * gx + gy * gy)
+                let vx = float correctedBall.Position.Vx
+                let vy = float correctedBall.Position.Vy
+
+                let toward =
+                    if goalDistance > 1e-6 then
+                        (vx * gx + vy * gy) / goalDistance
+                    else
+                        0.0
+
+                let position =
+                    if goalDistance < float contactCfg.OwnGoalTrapRange && toward > 0.0 then
+                        { correctedBall.Position with
+                            Vx = (vx - toward * gx / goalDistance) * 1.0<meterPerSecond>
+                            Vy = (vy - toward * gy / goalDistance) * 1.0<meterPerSecond> }
+                    else
+                        correctedBall.Position
+
+
+                // A controlled touch cushions the ball over a long contact; the foot's friction leaves it rolling
+                // with its new velocity. Spin the trap left behind would otherwise survive into the next strike, whose
+                // impulse cannot remove a component along its own direction, and curve the pass along the grass.
+                let radius = float correctedBall.Radius
+
+                let spin =
+                    if correctedBall.Position.Z <= correctedBall.Radius then
+                        { X = -float position.Vy / radius * 1.0<radianPerSecond>
+                          Y = float position.Vx / radius * 1.0<radianPerSecond>
+                          Z = 0.0<radianPerSecond> }
+                    else
+                        correctedBall.Spin
+
+                { correctedBall with
+                    Position = position
+                    Spin = spin
+                    Control = BallControl.Receiving(side, profile.Id, world.State.Tick) }
+            else
+                correctedBall
+
+        let recordId = ContactId world.NextContactId
+        world.NextContactId <- world.NextContactId + 1UL
+
+        let record =
+            { Id = recordId
+              Actor = profile.Id
+              ActorGeneration = frame.ContactGeneration[slot]
+              Other = None
+              OtherGeneration = None
+              Action = action |> Option.map _.Id
+              ActionKind = action |> Option.map _.Kind
+              Tick = world.State.Tick
+              Fraction = fraction
+              PointX = (float ball.Position.X - nx * float ball.Radius) * 1.0<meter>
+              PointY = (float ball.Position.Y - ny * float ball.Radius) * 1.0<meter>
+              PointZ = (ballCenterZ - nz * float ball.Radius) * 1.0<meter>
+              NormalX = nx
+              NormalY = ny
+              NormalZ = nz
+              SurfaceA = candidate.Surface
+              SurfaceB = ContactSurface.ContactBall
+              RelativeVelocityX = relativeX * 1.0<meterPerSecond>
+              RelativeVelocityY = relativeY * 1.0<meterPerSecond>
+              RelativeVelocityZ = relativeZ * 1.0<meterPerSecond>
+              NormalImpulse = normalImpulse
+              TangentialImpulse = tangentImpulse
+              SupportBefore = oldState.Support
+              SupportAfter = currentState.Support
+              BallTouched = true
+              BallTouchOrder = Some contactOrder
+              ControlBefore = controlBefore
+              ControlAfter = controlAfter }
+
+        let lostControlledBall =
+            match ball.Control, controlledContact with
+            | (BallControl.Controlled _ | BallControl.Receiving _), false -> true
+            | _ -> false
+
+        correctedBall, record, lostControlledBall
+
+    let private bothSides = [| ClubSide.Home; ClubSide.Away |]
+
+    /// An action outlives its purpose when the ball changes hands: a shield needs its own actor on the ball, a
+    /// challenge needs its target on it.
+    let private remainsRelevant hasOwner (owner: PlayerId) (action: ContactAction) =
+        match action.Kind, action.Target with
+        | ContactActionKind.ContactShield, _ -> hasOwner && owner = action.Actor
+        | ContactActionKind.ContactStandingTackle, Some target
+        | ContactActionKind.ContactSlidingTackle, Some target
+        | ContactActionKind.ContactShoulderChallenge, Some target -> hasOwner && owner = target
+        | _ -> true
+
+    /// Whether the ball is still on its way to this player's boot: closing on him and passing within his reach.
+    let private ballComing (ctx: SystemContext) (world: World) (frame: TeamFrame) slot =
+        let ball = world.State.Ball
+        let dx = float ball.Position.X - float frame.PosX[slot]
+        let dy = float ball.Position.Y - float frame.PosY[slot]
+        let vx = float ball.Position.Vx - float frame.VelX[slot]
+        let vy = float ball.Position.Vy - float frame.VelY[slot]
+        let speedSquared = vx * vx + vy * vy
+
+        let reach =
+            float ctx.Ctx.Config.ContactAction.FootReach + float ctx.Ctx.Config.Ball.Radius
+
+        if speedSquared <= 1e-9 then
+            dx * dx + dy * dy <= reach * reach
+        else
+            let approach = -(dx * vx + dy * vy) / speedSquared
+            let cx, cy = dx + vx * max 0.0 approach, dy + vy * max 0.0 approach
+            approach > 0.0 && cx * cx + cy * cy <= reach * reach
+
+    let private advanceActionCommitments (ctx: SystemContext) (world: World) (buffer: EventBuffer) (rng: Rng) : Rng =
+        let mutable currentRng = rng
+        let tick = world.State.Tick
+        let cfg = ctx.Ctx.Config.ContactAction
+
+        let hasOwner, owner =
+            match world.State.Ball.Control with
+            | BallControl.Controlled(_, player)
+            | BallControl.Receiving(_, player, _) -> true, player
+            | _ -> false, PlayerId -1
+
+        for sideIndex = 0 to 1 do
+            let side = bothSides[sideIndex]
+            let frame = (MatchWorld.team world side).Frame
+
+            for slot in MatchWorld.activeSlots frame do
+                match frame.ContactActions[slot] with
+                | None -> ()
+                | Some action when not (remainsRelevant hasOwner owner action) ->
+                    if
+                        action.Phase <> ContactActionPhase.ContactActionCompleted
+                        && action.Phase <> ContactActionPhase.ContactActionCancelled
+                    then
+                        ContactActionPlanner.publish world action MotionEvidencePhase.Cancelled ValueNone
+
+                    frame.ContactActions[slot] <- None
+                | Some action when action.Generation <> frame.ContactGeneration[slot] || tick >= action.EndsAt ->
+                    if
+                        action.Phase <> ContactActionPhase.ContactActionCompleted
+                        && action.Phase <> ContactActionPhase.ContactActionCancelled
+                    then
+                        ContactActionPlanner.publish world action MotionEvidencePhase.Cancelled ValueNone
+
+                    frame.ContactActions[slot] <- None
+                | Some action when
+                    action.Phase = ContactActionPhase.ContactActionPreparing
+                    && tick >= action.CommitAt
+                    ->
+                    let profile = MatchWorld.profileOf ctx.Ctx side slot
+                    // Each action is placed by the skill it is: a tackle by the defender's tackling, a first touch
+                    // by the feel and weight of the boot, a shield by close control. One shared dribbling term made a
+                    // good tackler with heavy feet miss the ball, and left Tackling with no effect on any match.
+                    let skill =
+                        match action.Kind with
+                        | ContactActionKind.ContactStandingTackle
+                        | ContactActionKind.ContactSlidingTackle
+                        | ContactActionKind.ContactShoulderChallenge -> float profile.Tackling
+                        | ContactActionKind.ContactContain -> float profile.Marking
+                        | ContactActionKind.ContactTrap -> (float profile.Dribbling + float profile.Passing) / 2.0
+                        | _ -> float profile.Dribbling
+
+                    let technique = MatchMath.clamp01 ((skill + float profile.Composure) / 200.0)
+                    // Fatigue degrades placement, rather than making every ordinary pass physically untrappable.
+                    let scale =
+                        float cfg.ExecutionErrorScale * (1.0 - technique * float frame.Condition[slot])
+
+                    let errorX, nextRng = Rng.uniform (-scale) scale currentRng
+                    currentRng <- nextRng
+                    let errorY, nextRng = Rng.uniform (-scale) scale currentRng
+                    currentRng <- nextRng
+                    let errorZ, nextRng = Rng.uniform (-scale) scale currentRng
+                    currentRng <- nextRng
+                    let magnitude = sqrt (errorX * errorX + errorY * errorY + errorZ * errorZ)
+                    let limit = float cfg.MaximumExecutionError
+
+                    let factor =
+                        if magnitude > limit && magnitude > 0.0 then
+                            limit / magnitude
+                        else
+                            1.0
+
+                    // A challenger watches the ball through his wind-up and commits the leg to where it is going
+                    // then. Aimed at the point read when he first decided, the boot found a dribbled ball's last
+                    // touch gone and the carrier's shin where it had been.
+                    let challenge =
+                        action.Kind = ContactActionKind.ContactStandingTackle
+                        || action.Kind = ContactActionKind.ContactSlidingTackle
+
+                    let predictedX, predictedY =
+                        if challenge then
+                            let ball = world.State.Ball.Position
+                            let lead = float cfg.CommittedDuration / float ctx.Clock.SubTicksPerSecond * 0.5
+
+                            (float ball.X + float ball.Vx * lead) * 1.0<meter>,
+                            (float ball.Y + float ball.Vy * lead) * 1.0<meter>
+                        else
+                            action.PredictedX, action.PredictedY
+
+                    frame.ContactActions[slot] <-
+                        Some
+                            { action with
+                                Phase = ContactActionPhase.ContactActionCommitted
+                                PredictedX = predictedX
+                                PredictedY = predictedY
+                                ErrorX = float32 (errorX * factor)
+                                ErrorY = float32 (errorY * factor)
+                                ErrorZ = float32 (errorZ * factor) }
+
+                    // A slide is the price of the extra reach: the tackler is on the ground until the action ends, and
+                    // cannot recover the ball or a beaten duel during it.
+                    if action.Kind = ContactActionKind.ContactSlidingTackle then
+                        let state = frame.ContactState[slot]
+
+                        frame.ContactState[slot] <-
+                            { state with
+                                Status = BodyContactStatus.BodyFalling
+                                EnteredAt = tick
+                                ExitsAt = action.EndsAt
+                                Support = BodySupport.NoBodySupport }
+                | Some action when
+                    action.Phase = ContactActionPhase.ContactActionCommitted
+                    && tick >= action.CommitAt + cfg.CommittedDuration
+                    && not (
+                        action.Kind = ContactActionKind.ContactTrap
+                        && tick < action.CommitAt + cfg.TrapHoldLimit
+                        && ballComing ctx world frame slot
+                    )
+                    ->
+                    // A challenge whose leg came back without the ball while its man still has it is a duel the
+                    // carrier won: the boot found nothing, so it never reached the ball-contact path.
+                    match action.Kind, action.Target, world.State.Ball.Control with
+                    | (ContactActionKind.ContactStandingTackle | ContactActionKind.ContactSlidingTackle),
+                      Some target,
+                      (BallControl.Controlled(_, holder) | BallControl.Receiving(_, holder, _)) when holder = target ->
+                        buffer.Events.Add
+                            { Tick = tick
+                              Data =
+                                EventData.Dribble(
+                                    target,
+                                    true,
+                                    world.State.Ball.Position.X,
+                                    world.State.Ball.Position.Y
+                                ) }
+                    | _ -> ()
+
+                    // Recovery runs from the moment the move ends: a receiver who held his stance for a slow ball
+                    // is free again as soon as he stops waiting for it. A slider keeps the end he was given, the
+                    // moment he is back on his feet.
+                    frame.ContactActions[slot] <-
+                        Some
+                            { action with
+                                Phase = ContactActionPhase.ContactActionRecovering
+                                EndsAt =
+                                    if action.Kind = ContactActionKind.ContactSlidingTackle then
+                                        action.EndsAt
+                                    else
+                                        tick + cfg.RecoveryDuration }
+                | _ -> ()
+
+        currentRng
+
+    let private initializeBodies (ctx: SystemContext) (world: World) (buffer: EventBuffer) : unit =
+        let scratch = world.Contact
+        let contactCfg = ctx.Ctx.Config.Contact
+        let movementCfg = ctx.Ctx.Config.Movement
+        let mutable count = 0
+        let dtBound = max (SimulationClock.dt ctx.Clock |> float) 1e-9
+        let legReach = legReachOf contactCfg ctx.Ctx.Config.ContactAction
+        let ball = world.State.Ball
+        let dt = float (SimulationClock.dt ctx.Clock)
+        let ballTravel = ballTravelBound ctx.Ctx ball dt
+        let ballRadius = float ball.Radius
+        let ballX = float ball.Position.X
+        let ballY = float ball.Position.Y
+        let ballZ = float (ball.Position.Z + ball.Radius)
+        let halfGravityDtSq = 0.5 * float ctx.Ctx.Config.Ball.Gravity * dt * dt
+        let ballBaseBound = ballRadius + ballTravel + halfGravityDtSq + 0.05
+
+        for sideIndex = 0 to 1 do
+            let side = bothSides[sideIndex]
+            let team = MatchWorld.team world side
+            let frame = team.Frame
+            let teamDive = team.Dive.IsSome
+
+            for slot in MatchWorld.activeSlots frame do
+                if count < scratch.Sides.Length then
+                    let profile = MatchWorld.profileOf ctx.Ctx side slot
+
+                    // Morphology is fixed for a player, so these only change when a substitution or red card puts
+                    // another player in the slot.
+                    if scratch.BodyPlayer[count] <> playerValue profile.Id then
+                        let morphology = profile.Morphology
+
+                        let validMorphology =
+                            System.Double.IsFinite(float morphology.Height)
+                            && System.Double.IsFinite(float morphology.Mass)
+                            && System.Double.IsFinite(float morphology.ShoulderWidth)
+                            && morphology.Height >= 1.0f
+                            && morphology.ShoulderWidth > 0.0f
+
+                        scratch.Height[count] <-
+                            if validMorphology then
+                                float morphology.Height
+                            else
+                                float movementCfg.StandingHeight
+
+                        scratch.Radius[count] <-
+                            if validMorphology then
+                                max 0.05 (float morphology.ShoulderWidth * contactCfg.BodyRadiusScale)
+                            else
+                                float contactCfg.BodyRadiusFallback
+
+                        scratch.BaseAcceleration[count] <-
+                            float movementCfg.Acceleration * max 0.1 (min 1.0 (float movementCfg.Smoothing))
+
+                        scratch.FootLength[count] <- float morphology.FootLength
+                        scratch.BodyPlayer[count] <- playerValue profile.Id
+
+                    scratch.Sides[count] <- side
+                    scratch.Slots[count] <- slot
+                    scratch.StartX[count] <- float frame.PosX[slot]
+                    scratch.StartY[count] <- float frame.PosY[slot]
+                    scratch.StartZ[count] <- float frame.PosZ[slot]
+                    scratch.VelocityX[count] <- float frame.VelX[slot]
+                    scratch.VelocityY[count] <- float frame.VelY[slot]
+                    scratch.VelocityZ[count] <- float frame.VelZ[slot]
+                    scratch.AirborneAtStart[count] <- frame.PosZ[slot] > 0.0f || frame.VelZ[slot] > 0.0f
+
+                    let scale =
+                        match frame.ContactState[slot].Status with
+                        | BodyContactStatus.BodyStaggering -> contactCfg.StaggerAccelerationScale
+                        | BodyContactStatus.BodyFalling -> contactCfg.FallingAccelerationScale
+                        | _ -> 1.0
+
+                    let state = frame.ContactState[slot]
+                    let falling = state.Status = BodyContactStatus.BodyFalling
+
+                    // A falling body no longer runs: it slides and comes to rest as it reaches the ground.
+                    let struct (dx, dy, maxAcceleration) =
+                        if falling then
+                            let grounded =
+                                float state.EnteredAt
+                                + float contactCfg.FallToGroundSeconds * float ctx.Clock.SubTicksPerSecond
+
+                            let remaining =
+                                max dtBound ((grounded - float world.State.Tick) / float ctx.Clock.SubTicksPerSecond)
+
+                            let vx, vy = float frame.VelX[slot], float frame.VelY[slot]
+                            struct (-vx, -vy, sqrt (vx * vx + vy * vy) / remaining)
+                        else
+                            let struct (targetX, targetY) = gaitLimited movementCfg frame slot
+
+                            struct (targetX - float frame.VelX[slot],
+                                    targetY - float frame.VelY[slot],
+                                    scratch.BaseAcceleration[count] * scale)
+
+                    let magnitude = sqrt (dx * dx + dy * dy)
+                    let acceleration = min maxAcceleration (magnitude / dtBound)
+                    let factor = if magnitude > 1e-9 then acceleration / magnitude else 0.0
+                    scratch.AccelerationX[count] <- dx * factor
+                    scratch.AccelerationY[count] <- dy * factor
+
+                    let grounded = frame.PosZ[slot] = 0.0f && frame.VelZ[slot] = 0.0f
+                    let requested = frame.JumpRequested[slot]
+                    frame.JumpRequested[slot] <- false
+
+                    if requested && grounded && world.State.Flow = MatchFlow.Live then
+                        let fatigue =
+                            1.0 - (1.0 - float frame.Condition[slot]) * movementCfg.FatigueSpeedDecay
+
+                        frame.VelZ[slot] <- float32 (float movementCfg.JumpSpeed * fatigue)
+                        scratch.VelocityZ[count] <- float frame.VelZ[slot]
+                        frame.JumpSequence[slot] <- frame.JumpSequence[slot] + 1UL
+
+                        world.Motion.Append
+                            { Sequence = 0UL
+                              TaskId = frame.JumpSequence[slot]
+                              Actor = profile.Id
+                              Generation = frame.ContactGeneration[slot]
+                              Family = MotionFamily.Jump
+                              Effector = MotionEffector.Body
+                              Phase = MotionEvidencePhase.Confirmed
+                              OccurredAt = world.State.Tick
+                              AvailableAt = world.State.Tick + 1<subtick>
+                              StartedAt = world.State.Tick
+                              CommitAt = world.State.Tick
+                              EndsAt = world.State.Tick + 80<subtick>
+                              PredictedPoint = Vector3(frame.PosX[slot], frame.PosY[slot], 0.0f)
+                              ConfirmedPoint = ValueSome(Vector3(frame.PosX[slot], frame.PosY[slot], 0.0f))
+                              BallCenter =
+                                Vector3(
+                                    float32 world.State.Ball.Position.X,
+                                    float32 world.State.Ball.Position.Y,
+                                    float32 world.State.Ball.Position.Z
+                                )
+                              IncomingVelocity = ValueNone
+                              OutgoingVelocity = ValueNone }
+                        |> ignore
+
+                        let event =
+                            { Tick = world.State.Tick
+                              Data = EventData.PlayerBodyFlight(profile.Id, frame.JumpSequence[slot], true) }
+
+                        buffer.Events.Add event
+
+                    // Reach, travel and the ball's reach need only this body, so they ride on the same pass.
+                    if frame.ContactActions[slot].IsNone then
+                        let bodyReach = scratch.Radius[count] + legReach + scratch.FootLength[count]
+                        scratch.BodyReach[count] <- bodyReach
+                        scratch.MayBoot[count] <- false
+                        scratch.Reach[count] <- scratch.Height[count] + bodyReach
+                    else
+                        computeBodyReach
+                            ctx.Ctx
+                            world
+                            scratch
+                            frame.ContactActions
+                            frame.ContactGeneration
+                            legReach
+                            count
+                            slot
+
+                    bodyTravel scratch dt count
+
+                    if teamDive then
+                        scratch.BallCandidate[count] <- true
+                    else
+                        let dx = ballX - scratch.StartX[count]
+                        let dy = ballY - scratch.StartY[count]
+                        let dz = ballZ - scratch.StartZ[count]
+
+                        let bound =
+                            scratch.Reach[count]
+                            + ballBaseBound
+                            + scratch.Travel[count]
+                            + abs scratch.VelocityZ[count] * dt
+
+                        scratch.BallCandidate[count] <- dx * dx + dy * dy + dz * dz <= bound * bound
+
+                    count <- count + 1
+                else
+                    scratch.SaturationCount <- scratch.SaturationCount + 1UL
+
+        scratch.Count <- count
+        markPairMasks scratch
+
+    let private updateBalance (ctx: SystemContext) (world: World) (scratch: ContactScratch) : unit =
+        let cfg = ctx.Ctx.Config.Contact
+        let dt = float (SimulationClock.dt ctx.Clock)
+        let tick = world.State.Tick
+
+        for sideIndex = 0 to 1 do
+            let frame = (MatchWorld.team world bothSides[sideIndex]).Frame
+
+            for slot in MatchWorld.activeSlots frame do
+                let state = frame.ContactState[slot]
+                let support = supportOf frame slot
+
+                if
+                    state.Status = BodyContactStatus.BodyStable
+                    && state.Stability >= 1.0f
+                    && state.PerturbationX = 0.0f
+                    && state.PerturbationY = 0.0f
+                    && state.AngularPerturbation = 0.0f
+                    && state.Support = support
+                then
+                    ()
+                else
+                    let stability =
+                        MatchMath.clamp01 (float state.Stability + cfg.StabilityRecoveryPerSecond * dt)
+
+                    let perturbationDecay = max 0.0 (1.0 - cfg.StabilityRecoveryPerSecond * dt)
+
+                    let recoveredStatus =
+                        match state.Status with
+                        | BodyContactStatus.BodyFalling when
+                            tick >= state.ExitsAt && stability >= cfg.RecoverStabilityThreshold
+                            ->
+                            BodyContactStatus.BodyRecovering
+                        | BodyContactStatus.BodyStaggering when stability >= cfg.RecoverStabilityThreshold ->
+                            BodyContactStatus.BodyRecovering
+                        | BodyContactStatus.BodyRecovering when
+                            tick > state.EnteredAt && stability >= cfg.RecoverStabilityThreshold
+                            ->
+                            BodyContactStatus.BodyStable
+                        | _ -> state.Status
+
+                    frame.ContactState[slot] <-
+                        { state with
+                            Stability = float32 stability
+                            PerturbationX = state.PerturbationX * float32 perturbationDecay
+                            PerturbationY = state.PerturbationY * float32 perturbationDecay
+                            AngularPerturbation = state.AngularPerturbation * float32 perturbationDecay
+                            Status = recoveredStatus
+                            EnteredAt =
+                                if recoveredStatus <> state.Status then
+                                    tick
+                                else
+                                    state.EnteredAt
+                            Support = support }
+
+    let private publishContact (ctx: MatchContext) (world: World) (buffer: EventBuffer) (record: ContactRecord) =
+        let event =
+            { Tick = world.State.Tick
+              Data = EventData.PhysicalContact record }
+
+        buffer.Events.Add event
+
+        match record.Action, MatchWorld.sideOfPlayer ctx record.Actor with
+        | Some actionId, ValueSome side ->
+            match MatchWorld.slotOf ctx side record.Actor with
+            | ValueSome slot ->
+                let frame = (MatchWorld.team world side).Frame
+
+                match frame.ContactActions[slot] with
+                | Some action when
+                    action.Id = actionId
+                    && (record.BallTouched || action.Kind <> ContactActionKind.ContactTrap)
+                    ->
+                    ContactActionPlanner.publish
+                        world
+                        action
+                        MotionEvidencePhase.Confirmed
+                        (ValueSome(
+                            System.Numerics.Vector3(float32 record.PointX, float32 record.PointY, float32 record.PointZ)
+                        ))
+
+                    frame.ContactActions[slot] <-
+                        Some
+                            { action with
+                                Phase = ContactActionPhase.ContactActionCompleted }
+                | _ -> ()
+            | ValueNone -> ()
+
+            if world.Observation.Enabled then
+                world.Observation.Associate(event, ActionCause actionId)
+        | _ -> ()
+
+    /// Times and publishes a fall or stagger a contact caused this tick; a foul fells its victim whatever the
+    /// impulse, since the boot took his standing leg. A body that drops without evidence and an event is invisible.
+    let private announceBody
+        (ctx: SystemContext)
+        (world: World)
+        (buffer: EventBuffer)
+        (pid: PlayerId)
+        (foul: FoulSeverity voption)
+        : unit =
+        match MatchWorld.sideOfPlayer ctx.Ctx pid with
+        | ValueNone -> ()
+        | ValueSome side ->
+            match MatchWorld.slotOf ctx.Ctx side pid with
+            | ValueNone -> ()
+            | ValueSome slot ->
+                let frame = (MatchWorld.team world side).Frame
+                let tick = world.State.Tick
+                let cfg = ctx.Ctx.Config.Contact
+                let perSecond = float ctx.Clock.SubTicksPerSecond
+
+                let ticks (seconds: float) =
+                    int (round (seconds * perSecond)) * 1<subtick>
+
+                let old = frame.ContactState[slot]
+
+                let state =
+                    if foul.IsSome && old.Status <> BodyContactStatus.BodyFalling then
+                        { old with
+                            Status = BodyContactStatus.BodyFalling
+                            EnteredAt = tick
+                            ExitsAt = tick
+                            Support = BodySupport.NoBodySupport }
+                    else
+                        old
+
+                let fresh = state.EnteredAt = tick && state.ExitsAt = tick
+
+                if fresh then
+                    // A tripped runner goes down along his run; one knocked over standing goes the way he was pushed.
+                    let vx, vy = float frame.VelX[slot], float frame.VelY[slot]
+
+                    let dirX, dirY =
+                        if vx * vx + vy * vy > 1.0 then
+                            vx, vy
+                        else
+                            float state.PerturbationX, float state.PerturbationY
+
+                    let length = sqrt (dirX * dirX + dirY * dirY)
+
+                    let ux, uy =
+                        if length > 1e-6 then
+                            dirX / length, dirY / length
+                        else
+                            let facing = float frame.BodyFacing[slot]
+                            cos facing, sin facing
+
+                    let px, py = float frame.PosX[slot], float frame.PosY[slot]
+                    let ball = world.State.Ball
+
+                    let falls = state.Status = BodyContactStatus.BodyFalling
+
+                    // Contact resolution draws no randomness (its RNG stream is the duel's), so what follows a fall
+                    // varies by a hash of who fell and when: reproducible, and not the same every fall. The salt keeps
+                    // the time down and the injury independent of each other.
+                    let fallHash (salt: uint64) =
+                        let h =
+                            (uint64 (int tick) * 0x9E3779B97F4A7C15UL)
+                            ^^^ (uint64 (playerValue pid) * 0xBF58476D1CE4E5B9UL)
+                            ^^^ salt
+
+                        let h = (h ^^^ (h >>> 31)) * 0x94D049BB133111EBUL
+                        float ((h ^^^ (h >>> 29)) >>> 11) / 9007199254740992.0
+
+                    // Only a fair challenge in open play: after a foul the restart is the free kick, and the injury
+                    // pause would replace it. Keepers are left out because their replacement must be a keeper. A fall
+                    // from a collision with a team-mate is no challenge: he gets up and play goes on.
+                    let injured =
+                        falls
+                        && foul.IsNone
+                        && state.LastOpponentContactAt = tick
+                        && world.State.Flow = MatchFlow.Live
+                        && (MatchWorld.profileOf ctx.Ctx side slot).Role <> SlotRole.Goalkeeper
+                        && fallHash 0xD6E8FEB86659FD93UL < cfg.FallInjuryChance
+
+                    let struct (commitAt, exitsAt) =
+                        if injured then
+                            // He stays down for the whole stoppage; he is carried off before he could get up.
+                            let toGround = ticks (float cfg.FallToGroundSeconds)
+                            let pause = float ctx.Ctx.Config.Match.InjuryPauseDuration
+                            struct (tick + toGround, tick + toGround + ticks (pause + float cfg.GetUpSeconds))
+                        elif falls then
+                            let mixed = fallHash 0UL
+
+                            let ground =
+                                float cfg.GroundSecondsMin
+                                + mixed * float (cfg.GroundSecondsMax - cfg.GroundSecondsMin)
+
+                            let extra =
+                                match foul with
+                                | ValueSome FoulSeverity.RedWorthy -> float cfg.GroundExcessiveExtra
+                                | ValueSome FoulSeverity.YellowWorthy -> float cfg.GroundRecklessExtra
+                                | _ -> 0.0
+
+                            let toGround = ticks (float cfg.FallToGroundSeconds)
+                            struct (tick + toGround, tick + toGround + ticks (ground + extra + float cfg.GetUpSeconds))
+                        else
+                            struct (tick + ticks 0.15, tick + ticks (float cfg.StaggerSeconds))
+
+                    frame.ContactState[slot] <- { state with ExitsAt = exitsAt }
+
+                    world.Motion.Append
+                        { Sequence = 0UL
+                          // Its own high bit keeps body tasks apart from contact actions, which use 0x8000... ids.
+                          TaskId = 0x4000000000000000UL ||| world.Motion.NextSequence
+                          Actor = pid
+                          Generation = frame.ContactGeneration[slot]
+                          Family = if falls then MotionFamily.Fall else MotionFamily.Reaction
+                          Effector = MotionEffector.Body
+                          Phase = MotionEvidencePhase.Confirmed
+                          OccurredAt = tick
+                          AvailableAt = tick + 1<subtick>
+                          StartedAt = tick
+                          CommitAt = commitAt
+                          EndsAt = exitsAt
+                          PredictedPoint = Vector3(float32 (px + ux * 1.2), float32 (py + uy * 1.2), 0.0f)
+                          ConfirmedPoint = ValueNone
+                          BallCenter =
+                            Vector3(
+                                float32 ball.Position.X,
+                                float32 ball.Position.Y,
+                                float32 (ball.Position.Z + ball.Radius)
+                            )
+                          IncomingVelocity =
+                            ValueSome(Vector3(float32 (ux * max 1.0 length), float32 (uy * max 1.0 length), 0.0f))
+                          OutgoingVelocity = ValueNone }
+                    |> ignore
+
+                    if falls then
+                        buffer.Events.Add
+                            { Tick = tick
+                              Data = EventData.PlayerDown(pid, foul) }
+
+                    if injured then
+                        let severity =
+                            if fallHash 0xA0761D6478BD642FUL < cfg.FallInjurySevereShare then
+                                4
+                            else
+                                3
+
+                        buffer.Events.Add
+                            { Tick = tick
+                              Data = EventData.Injury(pid, severity) }
+
+    /// ballFirst: the challenge had already played the ball. That is a fair tackle unless the follow-through is
+    /// dangerous, so only DangerousBallFirstSpeed and above makes it a foul.
+    let private emitContactFoul
+        (ctx: SystemContext)
+        (world: World)
+        (buffer: EventBuffer)
+        (record: ContactRecord)
+        (ballFirst: bool)
+        =
+        let config = ctx.Ctx.Config.ContactAction
+
+        let relativeSpeed =
+            sqrt (
+                float record.RelativeVelocityX * float record.RelativeVelocityX
+                + float record.RelativeVelocityY * float record.RelativeVelocityY
+                + float record.RelativeVelocityZ * float record.RelativeVelocityZ
+            )
+
+        let challenge =
+            match record.ActionKind with
+            | Some ContactActionKind.ContactShoulderChallenge
+            | Some ContactActionKind.ContactStandingTackle
+            | Some ContactActionKind.ContactSlidingTackle -> true
+            | _ -> false
+
+        let onTheBall =
+            match record.ActionKind with
+            | Some ContactActionKind.ContactShield
+            | Some ContactActionKind.ContactTrap -> true
+            | _ -> false
+
+        // A boot on the legs without the ball is a trip whatever its speed (Law 12: careless means a lack of
+        // consideration, not a fast impact); body charges are legal until they are careless, so they need speed.
+        let trip =
+            record.SurfaceA = ContactSurface.ContactFoot
+            && record.SurfaceB = ContactSurface.ContactLeg
+
+        let threshold =
+            if ballFirst then config.DangerousBallFirstSpeed
+            elif trip then 0.0<meterPerSecond>
+            else config.CarelessRelativeSpeed
+
+        let velocityOf (player: PlayerId) =
+            match MatchWorld.sideOfPlayer ctx.Ctx player with
+            | ValueSome side ->
+                match MatchWorld.slotOf ctx.Ctx side player with
+                | ValueSome slot ->
+                    let frame = (MatchWorld.team world side).Frame
+                    ValueSome(struct (side, float frame.VelX[slot], float frame.VelY[slot]))
+                | ValueNone -> ValueNone
+            | ValueNone -> ValueNone
+
+        // Who fouls whom, and the offender's own speed: the challenger on the man he challenged, or an opponent who
+        // runs into the man shielding or receiving the ball. The normal points from the actor to the other body.
+        let offence =
+            match record.Other with
+            | Some victim when
+                challenge
+                && (trip && not ballFirst || record.NormalImpulse > 0.0)
+                && relativeSpeed >= float threshold
+                ->
+                // Force is what the offender brings: a carrier running onto a boot doubles the closing speed without
+                // the challenge being any more violent, so severity reads the offender's own speed, capped by the
+                // closing one.
+                let own =
+                    match velocityOf record.Actor with
+                    | ValueSome(struct (_, vx, vy)) -> min relativeSpeed (sqrt (vx * vx + vy * vy))
+                    | ValueNone -> relativeSpeed
+
+                ValueSome(struct (record.Actor, victim, own))
+            | Some charger when onTheBall && record.NormalImpulse > 0.0 ->
+                match velocityOf record.Actor, velocityOf charger with
+                | ValueSome(struct (actorSide, _, _)), ValueSome(struct (chargerSide, vx, vy)) when
+                    actorSide <> chargerSide
+                    ->
+                    let into = -(vx * record.NormalX + vy * record.NormalY)
+
+                    // Only a charge into his back is careless (Law 12): met from the front or the side, the man on
+                    // the ball sees the challenge and it is a contest for the ball. Counting every closing body sent
+                    // markers into receivers in the box and gave over two penalties a match.
+                    let fromBehind =
+                        match MatchWorld.slotOf ctx.Ctx actorSide record.Actor with
+                        | ValueSome slot ->
+                            let facing = float (MatchWorld.team world actorSide).Frame.BodyFacing[slot]
+                            cos facing * record.NormalX + sin facing * record.NormalY < -config.BehindCarrierCosine
+                        | ValueNone -> false
+
+                    if fromBehind && into >= float config.ChargeCarelessSpeed then
+                        ValueSome(struct (charger, record.Actor, into))
+                    else
+                        ValueNone
+                | _ -> ValueNone
+            | _ -> ValueNone
+
+        match offence with
+        | ValueSome(struct (offender, victim, offenderSpeed)) ->
+            let severity =
+                if offenderSpeed >= float config.ExcessiveRelativeSpeed then
+                    FoulSeverity.RedWorthy
+                elif offenderSpeed >= float config.RecklessRelativeSpeed then
+                    FoulSeverity.YellowWorthy
+                else
+                    FoulSeverity.Tactical
+
+            let foul =
+                { Tick = world.State.Tick
+                  Data = EventData.Foul(offender, victim, severity, CardDecision.NoCard, (record.PointX, record.PointY)) }
+
+            buffer.Events.Add foul
+
+            if world.Observation.Enabled then
+                record.Action
+                |> Option.iter (fun action -> world.Observation.Associate(foul, ActionCause action))
+
+            ValueSome(victim, severity)
+        | ValueNone -> ValueNone
+
+    let private settleBodies ctx world buffer (record: ContactRecord) foul =
+        match foul with
+        | ValueSome(victim, severity) -> announceBody ctx world buffer victim (ValueSome severity)
+        | ValueNone -> ()
+
+        announceBody ctx world buffer record.Actor ValueNone
+
+        record.Other
+        |> Option.iter (fun other -> announceBody ctx world buffer other ValueNone)
+
+    let private materializeBall
+        (cfg: BallConfig)
+        (ball: BallState)
+        (ballMotion: BallDynamics.Motion)
+        (ballOrientation: Quaternion)
+        (ballFrameContact: GoalFrameContact voption)
+        (ballStationarySince: int<subtick> option)
+        prevPos
+        =
+        { ball with
+            Radius = cfg.Radius
+            Position =
+                { X = ballMotion.X * 1.0<meter>
+                  Y = ballMotion.Y * 1.0<meter>
+                  Z = ballMotion.Z * 1.0<meter>
+                  Vx = ballMotion.Vx * 1.0<meterPerSecond>
+                  Vy = ballMotion.Vy * 1.0<meterPerSecond>
+                  Vz = ballMotion.Vz * 1.0<meterPerSecond> }
+            Spin =
+                { X = ballMotion.Wx * 1.0<radianPerSecond>
+                  Y = ballMotion.Wy * 1.0<radianPerSecond>
+                  Z = ballMotion.Wz * 1.0<radianPerSecond> }
+            Orientation = ballOrientation
+            StationarySince = ballStationarySince
+            FrameContact = ballFrameContact
+            PreviousPosition = prevPos }
+
+    let private solve (ctx: SystemContext) (world: World) (buffer: EventBuffer) (rng: Rng) : Rng =
+        let scratch = world.Contact
+        let ballCfg = ctx.Ctx.Config.Ball
+        let dt = float (SimulationClock.dt ctx.Clock)
+        let segments = max 1 ctx.Ctx.Config.Contact.CurvedPathSegments
+        let segmentDuration = dt / float segments
+        let segmentSpinDecay = ballCfg.SpinDecay ** segmentDuration
+        let originalBallPosition = world.State.Ball.Position
+        let mutable ball = world.State.Ball
+        let mutable ballMotion = BallDynamics.motionOf ball
+        let mutable ballOrientation = ball.Orientation
+        let mutable ballFrameContact = ball.FrameContact
+        let mutable ballStationarySince = ball.StationarySince
+
+        let mutable ballCanMove =
+            ball.GKHoldSince.IsNone && not (MatchWorld.holdsDrop world)
+
+        let mutable ballDirty = false
+        let mutable currentRng = rng
+        let mutable contactOrder = 0
+        let mutable tickElapsed = 0.0
+        let mutable tickImpacts = 0
+        let mutable hadBodyImpact = false
+        let mutable hadBallImpact = false
+
+        let allMask =
+            if scratch.Count >= 64 then
+                System.UInt64.MaxValue
+            else
+                (1UL <<< scratch.Count) - 1UL
+
+        let mutable stepMask = 0UL
+
+        for a = 0 to scratch.Count - 1 do
+            let pm = scratch.PairCandidates[a]
+
+            if pm <> 0UL || scratch.BallCandidate[a] then
+                stepMask <- stepMask ||| (1UL <<< a) ||| pm
+
+        let anyTickCandidate = stepMask <> 0UL
+        let mutable deferredMask = allMask &&& (~~~stepMask)
+
+        if not anyTickCandidate then
+            if ballCanMove then
+                for _ = 0 to segments - 1 do
+                    let stepFrameContact =
+                        BallDynamics.advanceWithDecay
+                            ballCfg
+                            segmentDuration
+                            segmentSpinDecay
+                            world.State.Tick
+                            &ballMotion
+
+                    if ballMotion.Wx <> 0.0 || ballMotion.Wy <> 0.0 || ballMotion.Wz <> 0.0 then
+                        let spin: Spin =
+                            { X = ballMotion.Wx * 1.0<radianPerSecond>
+                              Y = ballMotion.Wy * 1.0<radianPerSecond>
+                              Z = ballMotion.Wz * 1.0<radianPerSecond> }
+
+                        ballOrientation <- BallDynamics.orientationStep ballOrientation spin segmentDuration
+
+                    if stepFrameContact.IsSome then
+                        ballFrameContact <- stepFrameContact
+
+                    let moving =
+                        ballMotion.Vx <> 0.0
+                        || ballMotion.Vy <> 0.0
+                        || ballMotion.Vz <> 0.0
+                        || ballMotion.Z > 0.0
+
+                    ballStationarySince <-
+                        if moving then
+                            None
+                        else
+                            match ballStationarySince with
+                            | Some _ -> ballStationarySince
+                            | None -> Some world.State.Tick
+
+                ballDirty <- true
+
+            advancePlayers ctx world scratch allMask dt
+            deferredMask <- 0UL
+            tickElapsed <- dt
+
+        let segmentCount = if anyTickCandidate then segments else 0
+
+        for segment = 0 to segmentCount - 1 do
+            let mutable remaining = segmentDuration
+            let mutable segmentElapsed = 0.0
+            let mutable segmentImpacts = 0
+            let mutable saturated = false
+
+            while remaining > ctx.Ctx.Config.Contact.ToiTolerance && not saturated do
+                let spinDecay =
+                    if remaining = segmentDuration then
+                        segmentSpinDecay
+                    else
+                        -1.0
+
+                let struct (candidate, endMotion, stepFrameContact) =
+                    findEarliest ctx.Ctx world scratch ball ballMotion ballCanMove spinDecay remaining
+
+                match candidate with
+                | ValueNone ->
+                    advancePlayers ctx world scratch stepMask remaining
+
+                    if ballCanMove then
+                        ballMotion <- endMotion
+
+                        if endMotion.Wx <> 0.0 || endMotion.Wy <> 0.0 || endMotion.Wz <> 0.0 then
+                            let spin: Spin =
+                                { X = endMotion.Wx * 1.0<radianPerSecond>
+                                  Y = endMotion.Wy * 1.0<radianPerSecond>
+                                  Z = endMotion.Wz * 1.0<radianPerSecond> }
+
+                            ballOrientation <- BallDynamics.orientationStep ballOrientation spin remaining
+
+                        if stepFrameContact.IsSome then
+                            ballFrameContact <- stepFrameContact
+
+                        let moving =
+                            endMotion.Vx <> 0.0
+                            || endMotion.Vy <> 0.0
+                            || endMotion.Vz <> 0.0
+                            || endMotion.Z > 0.0
+
+                        ballStationarySince <-
+                            if moving then
+                                None
+                            else
+                                match ballStationarySince with
+                                | Some _ -> ballStationarySince
+                                | None -> Some world.State.Tick
+
+                        ballDirty <- true
+
+                    tickElapsed <- tickElapsed + remaining
+                    segmentElapsed <- segmentElapsed + remaining
+                    remaining <- 0.0
+                | ValueSome impact when segmentImpacts >= ctx.Ctx.Config.Contact.MaximumImpactIterations ->
+                    scratch.SaturationCount <- scratch.SaturationCount + 1UL
+                    saturated <- true
+
+                    if impact.IsBall then
+                        ballMotion.Vx <- 0.0
+                        ballMotion.Vy <- 0.0
+                        ballMotion.Vz <- 0.0
+                        ballDirty <- true
+                    else
+                        scratch.VelocityX[impact.PlayerA] <- 0.0
+                        scratch.VelocityY[impact.PlayerA] <- 0.0
+                        scratch.VelocityX[impact.PlayerB] <- 0.0
+                        scratch.VelocityY[impact.PlayerB] <- 0.0
+                | ValueSome impact ->
+                    // An impact can change velocities and pull previously inactive bodies into range; sync them first.
+                    if deferredMask <> 0UL then
+                        if tickElapsed > 0.0 then
+                            advancePlayers ctx world scratch deferredMask tickElapsed
+
+                        stepMask <- allMask
+                        deferredMask <- 0UL
+
+                    if ballDirty then
+                        ball <-
+                            materializeBall
+                                ballCfg
+                                ball
+                                ballMotion
+                                ballOrientation
+                                ballFrameContact
+                                ballStationarySince
+                                ball.PreviousPosition
+
+                        ballDirty <- false
+
+                    let advanceBy = max 0.0 (remaining * impact.Fraction)
+
+                    if advanceBy > 0.0 then
+                        advancePlayers ctx world scratch stepMask advanceBy
+
+                        if ballCanMove then
+                            let integrated = BallDynamics.integrate ballCfg advanceBy world.State.Tick ball
+                            ball <- integrated
+                            ballMotion <- BallDynamics.motionOf integrated
+                            ballOrientation <- integrated.Orientation
+                            ballFrameContact <- integrated.FrameContact
+                            ballStationarySince <- integrated.StationarySince
+                            ballCanMove <- integrated.GKHoldSince.IsNone && not (MatchWorld.holdsDrop world)
+
+                        tickElapsed <- tickElapsed + advanceBy
+                        segmentElapsed <- segmentElapsed + advanceBy
+                        remaining <- remaining - advanceBy
+
+                    let fraction =
+                        MatchMath.clamp01 ((float segment * segmentDuration + segmentElapsed) / dt)
+
+                    if impact.IsBall then
+                        let cancelledStrike =
+                            match ball.PendingStrike with
+                            | Some pending when
+                                pending.Side <> scratch.Sides[impact.PlayerA]
+                                || pending.Slot <> scratch.Slots[impact.PlayerA]
+                                ->
+                                Some pending.Impulse.ActorId
+                            | _ -> None
+
+                        let updatedBall, record, lostControl =
+                            resolveBallContact ctx world scratch impact fraction ball (contactOrder + 1)
+
+                        ball <- updatedBall
+                        ballMotion <- BallDynamics.motionOf updatedBall
+                        ballOrientation <- updatedBall.Orientation
+                        ballFrameContact <- updatedBall.FrameContact
+                        ballStationarySince <- updatedBall.StationarySince
+                        ballCanMove <- updatedBall.GKHoldSince.IsNone && not (MatchWorld.holdsDrop world)
+                        ballDirty <- false
+                        scratch.ResolvedBallPlayers[impact.PlayerA] <- true
+                        hadBallImpact <- true
+                        contactOrder <- contactOrder + 1
+                        publishContact ctx.Ctx world buffer record
+
+                        // A challenge's boot on a ball an opponent held takes it from him, whoever collects it next.
+                        match record.ActionKind, record.ControlBefore.Side, record.ControlBefore.Player with
+                        | Some(ContactActionKind.ContactStandingTackle | ContactActionKind.ContactSlidingTackle),
+                          Some holderSide,
+                          Some holder when holderSide <> scratch.Sides[impact.PlayerA] ->
+                            buffer.Events.Add
+                                { Tick = world.State.Tick
+                                  Data = EventData.Tackle(record.Actor, holder) }
+
+                            buffer.Events.Add
+                                { Tick = world.State.Tick
+                                  Data = EventData.Dribble(holder, false, record.PointX, record.PointY) }
+                        | _ -> ()
+
+                        match cancelledStrike with
+                        | Some actor ->
+                            world.Observation.CancelImpulse()
+
+                            buffer.Events.Add
+                                { Tick = world.State.Tick
+                                  Data = EventData.FootStrikeCancelled actor }
+                        | None -> ()
+
+                        if lostControl then
+                            buffer.Events.Add
+                                { Tick = world.State.Tick
+                                  Data = EventData.BallLoose(ball.Position.X, ball.Position.Y) }
+                    elif impact.Surface = ContactSurface.ContactFoot then
+                        let tacklerFrame = (MatchWorld.team world scratch.Sides[impact.PlayerA]).Frame
+                        let tacklerSlot = scratch.Slots[impact.PlayerA]
+
+                        match
+                            bootChallenge
+                                ctx.Ctx.Config.ContactAction
+                                world.State.Tick
+                                tacklerFrame.ContactActions
+                                tacklerFrame.ContactGeneration
+                                tacklerSlot
+                        with
+                        | Some action ->
+                            let ballFirst = action.Phase = ContactActionPhase.ContactActionCompleted
+                            let record = resolveBootContact ctx world scratch impact fraction action
+                            publishContact ctx.Ctx world buffer record
+                            let foul = emitContactFoul ctx world buffer record ballFirst
+                            settleBodies ctx world buffer record foul
+                            // One leg strike per challenge: the boot is spent, and a lingering overlap must not
+                            // re-trip the same player every remaining subtick.
+                            tacklerFrame.ContactActions[tacklerSlot] <-
+                                Some
+                                    { action with
+                                        Phase = ContactActionPhase.ContactActionRecovering }
+                        | None -> ()
+                    else
+                        let record = resolveBodyContact ctx world scratch impact fraction
+                        scratch.ResolvedBodyPairs[impact.PlayerA * scratch.Sides.Length + impact.PlayerB] <- true
+                        hadBodyImpact <- true
+
+                        if
+                            record.NormalImpulse > 0.0
+                            || record.TangentialImpulse > 0.0
+                            || record.Action.IsSome
+                        then
+                            publishContact ctx.Ctx world buffer record
+                            let foul = emitContactFoul ctx world buffer record false
+                            settleBodies ctx world buffer record foul
+
+                    segmentImpacts <- segmentImpacts + 1
+                    tickImpacts <- tickImpacts + 1
+                    // markPairCandidates refreshes scratch.Travel[a] which markBallCandidates reads.
+                    markPairCandidates scratch (max 0.0 (dt - tickElapsed))
+                    markBallCandidates ctx.Ctx world scratch ball (max 0.0 (dt - tickElapsed))
+
+                    if advanceBy <= ctx.Ctx.Config.Contact.ToiTolerance then
+                        remaining <- max 0.0 (remaining - ctx.Ctx.Config.Contact.ToiTolerance)
+                        tickElapsed <- tickElapsed + ctx.Ctx.Config.Contact.ToiTolerance
+                        segmentElapsed <- segmentElapsed + ctx.Ctx.Config.Contact.ToiTolerance
+
+            if saturated && remaining > 0.0 then
+                // Saturation constrains the implicated bodies; unrelated bodies and the ball still consume the subtick.
+                advancePlayers ctx world scratch stepMask remaining
+
+                if ballCanMove then
+                    if ballDirty then
+                        ball <-
+                            materializeBall
+                                ballCfg
+                                ball
+                                ballMotion
+                                ballOrientation
+                                ballFrameContact
+                                ballStationarySince
+                                ball.PreviousPosition
+
+                    let integrated = BallDynamics.integrate ballCfg remaining world.State.Tick ball
+                    ball <- integrated
+                    ballMotion <- BallDynamics.motionOf integrated
+                    ballOrientation <- integrated.Orientation
+                    ballFrameContact <- integrated.FrameContact
+                    ballStationarySince <- integrated.StationarySince
+                    ballCanMove <- integrated.GKHoldSince.IsNone && not (MatchWorld.holdsDrop world)
+                    ballDirty <- false
+
+        if deferredMask <> 0UL then
+            advancePlayers ctx world scratch deferredMask dt
+
+        if ballDirty then
+            ball <-
+                materializeBall
+                    ballCfg
+                    ball
+                    ballMotion
+                    ballOrientation
+                    ballFrameContact
+                    ballStationarySince
+                    (if ballCanMove then
+                         ValueSome originalBallPosition
+                     else
+                         ball.PreviousPosition)
+
+            ballDirty <- false
+        elif ballCanMove then
+            ball <-
+                { ball with
+                    PreviousPosition = ValueSome originalBallPosition }
+
+        let mutable frameSide = ClubSide.Home
+        let mutable frame = world.Home.Frame
+
+        for index = 0 to scratch.Count - 1 do
+            let side, slot = scratch.Sides[index], scratch.Slots[index]
+
+            if side <> frameSide then
+                frameSide <- side
+                frame <- (MatchWorld.team world side).Frame
+
+            let oldX, oldY = float frame.PosX[slot], float frame.PosY[slot]
+            frame.PosX[slot] <- float32 scratch.StartX[index]
+            frame.PosY[slot] <- float32 scratch.StartY[index]
+            frame.PosZ[slot] <- float32 scratch.StartZ[index]
+            frame.VelX[slot] <- float32 scratch.VelocityX[index]
+            frame.VelY[slot] <- float32 scratch.VelocityY[index]
+            frame.VelZ[slot] <- float32 scratch.VelocityZ[index]
+
+            let dxTravel, dyTravel = scratch.StartX[index] - oldX, scratch.StartY[index] - oldY
+
+            if dxTravel <> 0.0 || dyTravel <> 0.0 then
+                frame.BodyTravelDistance[slot] <-
+                    frame.BodyTravelDistance[slot]
+                    + float32 (sqrt (dxTravel * dxTravel + dyTravel * dyTravel))
+
+            let wasAirborne = scratch.AirborneAtStart[index]
+            let isGrounded = scratch.StartZ[index] = 0.0 && scratch.VelocityZ[index] = 0.0
+
+            // Airborne the legs do not cycle, and standing they do not either: landing or setting off resumes the
+            // stride where it stopped instead of starting mid-swing.
+            if isGrounded && not wasAirborne then
+                let gait = ctx.Ctx.Config.Gait
+                let vx, vy = scratch.VelocityX[index], scratch.VelocityY[index]
+                let speedSq = vx * vx + vy * vy
+                let standingSpeed = float gait.StandingSpeed
+
+                if speedSq > standingSpeed * standingSpeed then
+                    let speed = sqrt speedSq
+                    let morphology = (profileAt ctx.Ctx world scratch index).Morphology
+                    let cycles = Gait.cyclesPerSecond gait morphology speed
+                    let phase = float32 (Gait.wrap (float frame.GaitPhase[slot] + cycles * dt))
+                    // Single precision can round a phase just below one up to one, outside the published range.
+                    frame.GaitPhase[slot] <- if phase >= 1.0f then 0.0f else phase
+
+            if wasAirborne && isGrounded then
+                let profile = profileAt ctx.Ctx world scratch index
+
+                let event =
+                    { Tick = world.State.Tick
+                      Data = EventData.PlayerBodyFlight(profile.Id, frame.JumpSequence[slot], false) }
+
+                buffer.Events.Add event
+
+                world.Motion.Append
+                    { Sequence = 0UL
+                      TaskId = frame.JumpSequence[slot]
+                      Actor = profile.Id
+                      Generation = frame.ContactGeneration[slot]
+                      Family = MotionFamily.Landing
+                      Effector = MotionEffector.Body
+                      Phase = MotionEvidencePhase.Confirmed
+                      OccurredAt = world.State.Tick
+                      AvailableAt = world.State.Tick + 1<subtick>
+                      StartedAt = world.State.Tick
+                      CommitAt = world.State.Tick
+                      EndsAt = world.State.Tick
+                      PredictedPoint = Vector3(frame.PosX[slot], frame.PosY[slot], 0.0f)
+                      ConfirmedPoint = ValueSome(Vector3(frame.PosX[slot], frame.PosY[slot], 0.0f))
+                      BallCenter = Vector3(float32 ball.Position.X, float32 ball.Position.Y, float32 ball.Position.Z)
+                      IncomingVelocity = ValueNone
+                      OutgoingVelocity = ValueNone }
+                |> ignore
+
+            let finalSupport =
+                if isGrounded then
+                    BodySupport.DoubleFootSupport
+                else
+                    BodySupport.NoBodySupport
+
+            if frame.ContactState[slot].Support <> finalSupport then
+                frame.ContactState[slot] <-
+                    { frame.ContactState[slot] with
+                        Support = finalSupport }
+
+        world.State <- { world.State with Ball = ball }
+
+        if hadBodyImpact then
+            Array.Clear scratch.ResolvedBodyPairs
+
+        if hadBallImpact then
+            Array.Clear scratch.ResolvedBallPlayers
+
+        let _ = tickElapsed, tickImpacts
+        currentRng
+
+    let step: SystemStep =
+        fun ctx rng world buffer ->
+            let rng = advanceActionCommitments ctx world buffer rng
+            updateBalance ctx world world.Contact
+            initializeBodies ctx world buffer
+            solve ctx world buffer rng

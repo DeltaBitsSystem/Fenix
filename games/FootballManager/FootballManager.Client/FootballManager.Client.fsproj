@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>FootballManager</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Theme.fs" />
+    <Compile Include="ClubIdentity.fs" />
+    <Compile Include="Presentation.fs" />
+    <Compile Include="Career.fs" />
+    <Compile Include="State.fs" />
+    <Compile Include="Views/Components.fs" />
+    <Compile Include="Views/Home.fs" />
+    <Compile Include="Views/Squad.fs" />
+    <Compile Include="Views/Tactics.fs" />
+    <Compile Include="Views/Inbox.fs" />
+    <Compile Include="Views/Pages.fs" />
+    <Compile Include="Views/Shell.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\Data\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>Data\%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FSharp.Core" />
+    <ProjectReference Include="..\FootballEngine.Core\FootballEngine.Core.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\..\..\src\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
+    <ProjectReference Include="..\..\..\src\Rendering\Fenix.Render.WebGPU\Fenix.Render.WebGPU.fsproj" />
+    <ProjectReference Include="..\..\..\src\Platform\Fenix.Platform.Sdl\Fenix.Platform.Sdl.fsproj" />
+    <ProjectReference Include="..\..\..\src\Presentation\Fenix.Presentation.WebGPU.Sdl\Fenix.Presentation.WebGPU.Sdl.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fenix.Elmish\Fenix.Elmish.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
+    <ProjectReference Include="..\..\..\src\Fenix.Controls\Fenix.Controls.fsproj" />
+    <ProjectReference Include="..\..\..\src\Packages\Fenix.Desktop\Fenix.Desktop.fsproj" />
+  </ItemGroup>
+
+</Project>

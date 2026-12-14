@@ -46,6 +46,10 @@
     <Project Path="src/Fenix.Terminal/Fenix.Terminal.fsproj" />
     <Project Path="src/Packages/Fenix.Desktop/Fenix.Desktop.fsproj" />
   </Folder>
+  <Folder Name="/games/">
+    <Project Path="games/FootballManager/FootballEngine.Core/FootballEngine.Core.fsproj" />
+    <Project Path="games/FootballManager/FootballManager.Client/FootballManager.Client.fsproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fenix.Core.Tests/Fenix.Core.Tests.fsproj" />
     <Project Path="tests/Fenix.Dsl.Tests/Fenix.Dsl.Tests.fsproj" />
