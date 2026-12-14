@@ -414,7 +414,7 @@ This section captures project git conventions. Since this is a new project, conv
 | Silk.NET.WebGPU / Native.Wgpu | 2.23.0 | Fenix.Gpu and GPU backends |
 | AlvorKit.FreeType.Native | 2.14.3.9 | Fenix.Render.WebGPU; per-RID native assets |
 | SDL3-CS | 3.4.x | Fenix.Platform.Sdl (declared; final binding decided by P1.T1) |
-| FSharp.Compiler.Service | 43.12.x | Fenix.IDE (semantic diagnostics, symbols, references, rename) |
+| FSharp.Compiler.Service | 43.14.x | Fenix.IDE (semantic diagnostics, symbols, references, rename) |
 | Expecto | 11.1.x | All test projects |
 | FsCheck | 2.16.x | Test projects |
 | BenchmarkDotNet | 0.14.x | Fenix.Benchmarks |

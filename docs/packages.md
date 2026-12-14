@@ -64,6 +64,8 @@ Native assets: wgpu comes from `Silk.NET.WebGPU.Native.Wgpu`, FreeType from
 `AlvorKit.FreeType.Native`. SDL3 is loaded from the system on Linux; a
 packaged SDL3 for Windows/macOS is still open (P8.T1/P8.T2).
 
-Packages declare `FSharp.Core >= 10.1.300` (the .NET 10.0.3xx SDK baseline) so
-a fresh app does not hit a downgrade error. The repo itself builds with the
-newer version pinned in `Directory.Packages.props`.
+Packages declare `FSharp.Core >= 11.0.102`, the same version the repo pins in
+`Directory.Packages.props` and the one `FSharp.Compiler.Service` 43.14.102
+requires, so the toolkit, the IDE and the apps built on it share one F#
+runtime. An app on an older .NET 11 SDK band must reference FSharp.Core
+11.0.102 explicitly to avoid a downgrade error.

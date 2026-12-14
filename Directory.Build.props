@@ -9,7 +9,7 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <Version>0.1.0-dev</Version>
-    <FenixPackageFSharpCoreVersion>10.1.300</FenixPackageFSharpCoreVersion>
+    <FenixPackageFSharpCoreVersion>11.0.102</FenixPackageFSharpCoreVersion>
     <Authors>DeltaBits System</Authors>
     <Company>DeltaBits System</Company>
     <Product>Fenix</Product>

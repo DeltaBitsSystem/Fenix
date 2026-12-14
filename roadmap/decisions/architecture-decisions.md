@@ -295,6 +295,9 @@
   package is deferred until an app needs the abstractions without backends.
   Packages declare the lowest FSharp.Core of the SDK band (10.1.300). See
   `docs/packages.md`.
+- Amendment (2026-12-13, .NET 11): packages and the repo use FSharp.Core
+  11.0.102, the version `FSharp.Compiler.Service` 43.14.102 pins exactly, so
+  there is one F# runtime across the toolkit, the IDE and the game.
 
 ## ADR-0011 — No telemetry by default
 

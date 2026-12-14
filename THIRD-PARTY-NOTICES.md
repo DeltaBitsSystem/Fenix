@@ -17,8 +17,8 @@ metadata are authoritative; see the package page on NuGet.org.
 | AlvorKit.FreeType.Native | 2.14.3.9 | See package | Per-RID native FreeType assets. FreeType itself is distributed under the FreeType License or GPLv2 at the user's option. |
 | Expecto | 11.1.0 | MIT | Test framework. Used only by test projects. |
 | FsCheck | 2.16.6 | BSD-3-Clause | Property-based testing. Used only by test projects. |
-| FSharp.Core | 10.1.403 | MIT | F# runtime library. |
-| FSharp.Compiler.Service | 43.12.403 | MIT | F# compiler services. |
+| FSharp.Core | 11.0.102 | MIT | F# runtime library. |
+| FSharp.Compiler.Service | 43.14.102 | MIT | F# compiler services. |
 | BenchmarkDotNet | 0.14.0 | MIT | Benchmark project only (`benchmarks/`). |
 | Vezel.Zig.Sdk | 7.0.115 | 0BSD | Build-time MSBuild SDK for the terminal PTY helper. The Zig toolset is restored at build time and is not shipped as a runtime package. |
 
