@@ -88,3 +88,127 @@ canvas.Texts, canvas.RoundedRects, canvas.Paths
 
 Inject the theme first: that is where theme-aware props are applied. For
 pixel-level checks, add a scene and use `--fenix-check`.
+
+## Control signatures: props first, theme from context
+
+New controls take their props and never a theme:
+
+```fsharp
+Control.create value props onChanged   // theme read from the injected tree
+```
+
+The controls that follow this convention today are the whole newer set:
+`ProgressBar`, `Meter`, `TextArea`, `NumberInput`/`createInt`/`createFromText`,
+`Expander` (and `Expander.keyed`), `Choice<'T>`, `Chip`, `Badge`, `Flag`,
+`LevelMeter`, `Toggle` and `TextInput.createInContext`.
+
+Older controls (`TextInput.create`, `ComboBox.create`, `Slider.create`,
+`ScrollContainer.create`, `Checkbox.create`, …) still take the theme first.
+They keep working unchanged; the migration is mechanical — drop the theme
+argument and use the `…InContext` form where one exists. The one removed
+signature is the old `PropertyInputs.NumberInput.createWith` (theme, text,
+placeholder, min, max): use `NumberInput.createFromText` instead, which also
+adds the step and shows invalid state.
+
+Keys follow the same rule: a new control never derives its key from a label
+or a fixed string. When you do not pass `key`, identity follows the element's
+position in the tree (the runtime assigns `node.<path>` to stateful or
+focusable elements), so nine toggles labelled "Active" never collide. Pass
+`key` explicitly when a control must keep its state across reorders. A few
+legacy controls still default to label/fixed keys (`Checkbox`, `RadioButton`,
+`ComboBox`, `Slider`); give those an explicit `key` when more than one sits
+in the same view.
+
+## View state without the app model
+
+Some state belongs to the view, not the model — whether a panel is open,
+which field you are editing. `Stateful.create initial (fun state set -> …)`
+keeps one value per element position in the runtime's store, rebuilds the
+view when it changes, and drops it when the element leaves the tree. Use the
+Elmish model for anything another part of the app must see.
+
+For a whole view that is reused for different data, key the root so the old
+item's view state cannot leak into the next one:
+
+```fsharp
+View.withKey ("detail." + string player.Id) (detailView player)
+```
+
+`View.withKey` is the same identity as the `key` prop; changing the key
+starts the subtree's view state fresh, keeping it restarts nothing.
+
+## Built-in controls worth knowing
+
+- `ProgressBar.create value maximum props` and `Meter.create value maximum
+  target props`: continuous fill, optional segments (`ProgressBarStyle`) and
+  a target marker. Both clamp out-of-range values and report a range.
+- `TextArea.create text placeholder props onChanged`: multi-line field with
+  wrapping, Enter for a newline, vertical scrolling and caret movement
+  between lines.
+- `NumberInput.create value min max step props onChanged` (and `createInt`):
+  step buttons, ArrowUp/ArrowDown and the wheel step; invalid or out-of-range
+  typing is flagged and never emitted.
+- `Expander.create header body props`: disclosure whose open state is view
+  state; `Expander.keyed key initiallyOpen …` when it must survive moves,
+  `Expander.controlled isOpen onToggle …` when the model owns it.
+- `Choice.create items selected placeholder props onChanged`: `(label, value)`
+  pairs, a placeholder when nothing is selected, and ellipsis truncation of
+  the closed box.
+- `Chip.create label props` / `Badge.create label props`: pills sized to
+  their content, vertically centred, casing left to the caller.
+- `Flag.create "es" props`: a bundled ISO flag image (never an emoji glyph),
+  aspect-locked; an unknown code draws a labelled placeholder.
+
+## Icons and icon-only buttons
+
+`Icons` in `Fenix.Controls` is a small set of original line icons.
+`Fenix.Icons` adds a curated Material Design Icons subset (Apache-2.0 path
+data, licence in `src/Fenix.Icons/LICENSE-MDI.txt`, regenerated with
+`scripts/generate-icons.py`):
+
+```fsharp
+open Fenix.Icons
+
+Icons.view IconKind.Home [ width 20f ]
+Icons.draw canvas bounds color IconKind.CheckCircle
+Icons.tryGlyph "magnify"          // by MDI name, "mdi-" prefix optional
+```
+
+An icon-only button must say what it does:
+`IconButton.createIconOnly "Add item" glyph props` takes the tooltip as a
+required argument (blank is rejected) and uses it as the accessible name.
+
+## Opens at the top of a view file
+
+`Fenix.Dsl` auto-opens its builders and leaves (`vstack`, `hstack`,
+`overlay`, `grid`, `text`, `button`, …). Everything else is a normal open:
+
+```fsharp
+open Fenix.Core            // Point, Size, Rect, Color, Dim
+open Fenix.Layout          // layout types used directly
+open Fenix.Dsl
+open Fenix.Dsl.Props       // width, height, grow, background, onClick, …
+open Fenix.Controls        // ScrollContainer, TextInput, ProgressBar, …
+```
+
+`ScrollContainer`, the text fields and the other controls live in
+`Fenix.Controls`; without that open the compiler reports them as unknown —
+that is the whole fix.
+
+## Children in list expressions
+
+Mixing `for … ->` with plain elements in one element list is the one trap:
+
+```fsharp
+// FS3221: the arrow form disables the implicit yields of its neighbours.
+vstack []
+    [ text "Title" []
+      for player in players -> playerRow player ]   // error on "Title"!
+
+// Compute the loop separately and join with @ …
+let rows = players |> List.map playerRow
+vstack [] ([ text "Title" [] ] @ rows)
+```
+
+or keep the loop in its own list.
+

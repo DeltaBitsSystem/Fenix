@@ -5,6 +5,8 @@
   <ItemGroup>
     <Compile Include="CheckboxTests.fs" />
     <Compile Include="IndicatorTests.fs" />
+    <Compile Include="FlagTests.fs" />
+    <Compile Include="NewControlsTests.fs" />
     <Compile Include="ComboBoxTests.fs" />
     <Compile Include="RadioButtonTests.fs" />
     <Compile Include="SliderTests.fs" />
@@ -35,6 +37,7 @@
     <ProjectReference Include="..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Controls\Fenix.Controls.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Icons\Fenix.Icons.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Terminal\Fenix.Terminal.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Elmish\Fenix.Elmish.fsproj" />
   </ItemGroup>

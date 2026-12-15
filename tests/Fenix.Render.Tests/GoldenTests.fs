@@ -235,7 +235,7 @@ let private imageScene (canvas: ICanvas) =
         64f
         64f
         { ImageOptions.Default with
-            Fit = Contain }
+            Fit = ImageFit.Contain }
 
     draw
         152f
@@ -243,7 +243,7 @@ let private imageScene (canvas: ICanvas) =
         64f
         64f
         { ImageOptions.Default with
-            Fit = Cover }
+            Fit = ImageFit.Cover }
 
     draw
         224f
@@ -251,7 +251,7 @@ let private imageScene (canvas: ICanvas) =
         64f
         64f
         { ImageOptions.Default with
-            Fit = ScaleDown }
+            Fit = ImageFit.ScaleDown }
 
     draw
         8f
@@ -293,7 +293,7 @@ let private imageScene (canvas: ICanvas) =
         { ImageOptions.Default with
             Source = Some(rect 8f 4f 16f 8f)
             CornerRadius = 12f
-            Fit = Cover }
+            Fit = ImageFit.Cover }
 
 let private pathScene (canvas: ICanvas) =
     canvas.Clear(rgb 250uy 250uy 245uy)

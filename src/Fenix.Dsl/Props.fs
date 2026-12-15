@@ -146,6 +146,93 @@ module Props =
             { e with
                 Style = { e.Style with Height = Some Dim.Fill } }
 
+    /// Width as a share (0 to 100) of the parent's content width.
+    let widthPercent (percent: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Width = Some(Dim.Percent percent) } }
+
+    /// Height as a share (0 to 100) of the parent's content height. Inside a vertical scroll it is
+    /// a share of the viewport.
+    let heightPercent (percent: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        Height = Some(Dim.Percent percent) } }
+
+    /// Width divided by height; the open axis follows the declared one, or the element fits the
+    /// largest box of this shape when neither is declared.
+    let aspectRatio (ratio: float32) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        AspectRatio = Some ratio } }
+
+    let private placement (change: Placement -> Placement) : Prop =
+        fun e ->
+            let current =
+                match e.Style.Position with
+                | Absolute placement -> placement
+                | Flow -> Placement.Default
+
+            { e with
+                Style =
+                    { e.Style with
+                        Position = Absolute(change current) } }
+
+    /// Takes the element out of its parent's flow and places it against the parent's content box.
+    /// Combine with `left`/`top`/`right`/`bottom`, `placeAt` and `anchor`.
+    let absolute: Prop = placement id
+
+    let left (offset: Dim) : Prop =
+        placement (fun p -> { p with Left = Some offset })
+
+    let top (offset: Dim) : Prop =
+        placement (fun p -> { p with Top = Some offset })
+
+    let right (offset: Dim) : Prop =
+        placement (fun p -> { p with Right = Some offset })
+
+    let bottom (offset: Dim) : Prop =
+        placement (fun p -> { p with Bottom = Some offset })
+
+    /// Places the element's anchor (top-left unless `anchor` says otherwise) at a point of the
+    /// parent's content box, for markers on a pitch, a chart or a map.
+    let placeAt (x: Dim) (y: Dim) : Prop =
+        placement (fun p -> { p with Left = Some x; Top = Some y })
+
+    /// The point of the element (0 to 1 of its own size) that lands on its offsets.
+    let anchor (x: float32) (y: float32) : Prop =
+        placement (fun p ->
+            { p with
+                Anchor = Some { X = x; Y = y } })
+
+    /// Keeps an absolutely placed element inside its parent even when its offsets push it out.
+    let clampInside: Prop = placement (fun p -> { p with ClampInside = true })
+
+    /// Number of columns the element covers inside a `grid`.
+    let gridSpan (columns: int) : Prop =
+        fun e ->
+            { e with
+                Style =
+                    { e.Style with
+                        GridSpan = max 1 columns } }
+
+    /// Space between grid rows when it should differ from the column gap.
+    let rowGap (v: float32) : Prop =
+        fun e ->
+            match e.Style.Direction with
+            | Direction.Grid template ->
+                { e with
+                    Style =
+                        { e.Style with
+                            Direction = Direction.Grid { template with RowGap = Some v } } }
+            | _ -> e
+
     let minWidth (v: float32) : Prop =
         fun e ->
             { e with
@@ -231,6 +318,25 @@ module Props =
     let background (v: FillStyle) : Prop = fun e -> { e with Background = Some v }
     let border (v: StrokeStyle) : Prop = fun e -> { e with Border = Some v }
 
+    let private borderOf (element: Element) =
+        element.Border
+        |> Option.defaultValue
+            { Width = 1f
+              Color = Color.rgb 0uy 0uy 0uy }
+
+    /// Width of the element border. Starts a one-colour border when `border` was not set, so
+    /// `borderWidth` and `borderColor` can be written in either order.
+    let borderWidth (v: float32) : Prop =
+        fun e ->
+            { e with
+                Border = Some { borderOf e with Width = max 0f v } }
+
+    /// Colour of the element border, with the same start-a-border behaviour as `borderWidth`.
+    let borderColor (color: Color) : Prop =
+        fun e ->
+            { e with
+                Border = Some { borderOf e with Color = color } }
+
     let private borderSide (key: string) (v: StrokeStyle) : Prop =
         fun e ->
             { e with
@@ -244,10 +350,12 @@ module Props =
     let cornerRadius (v: float32) : Prop =
         fun e -> { e with CornerRadius = Some v }
 
+    /// Paints the element and everything inside it at `v` (0 to 1) as one layer, so overlapping
+    /// children do not show through each other. Hit testing is unchanged.
     let opacity (v: float32) : Prop =
         fun e ->
             { e with
-                Extra = e.Extra.Add("opacity", box v) }
+                Extra = e.Extra.Add(ElementKeys.Opacity, box (max 0f (min 1f v))) }
 
     // Identity
     let key (v: string) : Prop = fun e -> { e with Key = Some v }
@@ -345,6 +453,35 @@ module Props =
         fun e ->
             { e with
                 Extra = e.Extra.Add(ElementKeys.Cursor, box v) }
+
+    /// Lets the mouse drag this element: a primary press followed by a move of a few
+    /// pixels starts a drag that carries `payload` until the button is released over an
+    /// element with a matching `onDrop`. A click still fires on press.
+    let draggable (payload: obj) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.DragPayload, payload) }
+
+    /// What follows the pointer while this element is dragged. Without it, a drag shows
+    /// no preview, only the drop target's hover state.
+    let dragPreview (preview: Element) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.DragPreview, box preview) }
+
+    /// Accepts drops whose payload is a `'payload`; other payloads pass to the next
+    /// target up the tree. The innermost accepting element under the pointer wins.
+    let onDrop<'payload> (handler: 'payload -> unit) : Prop =
+        let accept (payload: obj) =
+            match payload with
+            | :? 'payload as value ->
+                handler value
+                true
+            | _ -> false
+
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.DropTarget, box accept) }
 
     // Events
     let onClick (v: unit -> unit) : Prop = fun e -> { e with OnClick = Some v }

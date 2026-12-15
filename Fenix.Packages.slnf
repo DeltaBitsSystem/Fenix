@@ -6,6 +6,7 @@
       "src/Fenix.Layout/Fenix.Layout.fsproj",
       "src/Fenix.Dsl/Fenix.Dsl.fsproj",
       "src/Fenix.Controls/Fenix.Controls.fsproj",
+      "src/Fenix.Icons/Fenix.Icons.fsproj",
       "src/Fenix.Elmish/Fenix.Elmish.fsproj",
       "src/Fenix.Designer/Fenix.Designer.fsproj",
       "src/Fenix.Ai/Fenix.Ai.fsproj",

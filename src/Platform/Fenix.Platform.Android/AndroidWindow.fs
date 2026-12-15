@@ -272,6 +272,10 @@ type AndroidWindow(context: Context, initialTitle: string) =
             with get () = title
             and set value = title <- value
 
+        // An Android activity fills its window; the system owns its size.
+        member _.Resize _ = ()
+        member _.SetFullscreen _ = ()
+
         member _.Metrics = metrics
         member _.ApplicationEvents = appEvents.Publish
         member _.WindowEvents = windowEvents.Publish

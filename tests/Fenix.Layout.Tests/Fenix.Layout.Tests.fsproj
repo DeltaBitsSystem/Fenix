@@ -23,6 +23,7 @@
     <Compile Include="IdeShellRegressionTests.fs" />
     <Compile Include="InvalidationTests.fs" />
     <Compile Include="TextLayoutTests.fs" />
+    <Compile Include="PlacementTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

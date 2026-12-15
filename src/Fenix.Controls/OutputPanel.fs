@@ -5,6 +5,8 @@ open Fenix.Render
 open Fenix.Layout
 open Fenix.Dsl
 
+/// Qualified access keeps `Error` from shadowing `Result.Error` in callers that open Fenix.Controls.
+[<RequireQualifiedAccess>]
 type OutputKind =
     | Info
     | Warning
@@ -63,19 +65,19 @@ module OutputPanel =
 
     let private kindColor (theme: ExtendedTheme) (kind: OutputKind) =
         match kind with
-        | Info -> theme.Output.Info
-        | Warning -> theme.Output.Warning
-        | Error -> theme.Output.Error
-        | Build -> theme.Output.Success
-        | Debug -> theme.Accent.Primary
+        | OutputKind.Info -> theme.Output.Info
+        | OutputKind.Warning -> theme.Output.Warning
+        | OutputKind.Error -> theme.Output.Error
+        | OutputKind.Build -> theme.Output.Success
+        | OutputKind.Debug -> theme.Accent.Primary
 
     let private kindIcon (kind: OutputKind) =
         match kind with
-        | Info -> "i"
-        | Warning -> "!"
-        | Error -> "x"
-        | Build -> ">"
-        | Debug -> "?"
+        | OutputKind.Info -> "i"
+        | OutputKind.Warning -> "!"
+        | OutputKind.Error -> "x"
+        | OutputKind.Build -> ">"
+        | OutputKind.Debug -> "?"
 
     let createWithLabels
         (theme: ExtendedTheme)
@@ -267,6 +269,8 @@ module OutputPanel =
 
         let handleScroll (delta: float32) =
             let stored = (slot ()).State
+
+            let delta = ScrollContainer.wheelPixels delta
 
             let next =
                 if stored.ViewportHeight <= 0f then

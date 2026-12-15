@@ -97,6 +97,8 @@ module StudioVerification =
                 member _.Show() = host.Show()
                 member _.Hide() = host.Hide()
                 member _.RequestFrame() = host.RequestFrame()
+                member _.Resize size = host.Resize size
+                member _.SetFullscreen value = host.SetFullscreen value
                 member _.Close() = host.Close()
                 member _.Dispose() = () }
 

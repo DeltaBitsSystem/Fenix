@@ -415,7 +415,7 @@ let tests =
                                 Width = 64f
                                 Height = 32f },
                               { ImageOptions.Default with
-                                  Fit = Contain }
+                                  Fit = ImageFit.Contain }
                           ))
 
                   expectPixel contained 24 8 (255uy, 0uy, 0uy, 255uy) 2

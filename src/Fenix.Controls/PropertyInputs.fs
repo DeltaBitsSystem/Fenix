@@ -7,47 +7,6 @@ open Fenix.Dsl
 open Fenix.Dsl.Leaves
 open Fenix.Dsl.Props
 
-module NumberInput =
-    let tryValue minimum maximum (text: string) =
-        match Single.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture) with
-        | true, value when Single.IsFinite value && value >= minimum && value <= maximum -> Some value
-        | _ -> None
-
-    let createWith (theme: ExtendedTheme) (value: string) (placeholder: string) minimum maximum props onChanged =
-        let inputKey =
-            (List.fold (fun element prop -> prop element) Element.Default props).Key
-            |> Option.defaultValue "number.input"
-
-        let current =
-            tryValue minimum maximum value
-            |> Option.orElse (tryValue minimum maximum placeholder)
-            |> Option.defaultValue minimum
-
-        let control label delta =
-            let next = max minimum (min maximum (current + delta))
-
-            button
-                label
-                [ width 22f
-                  height 26f
-                  shrink 0f
-                  ghost
-                  accessibleName label
-                  textStyle (toTextStyle theme.Text.Secondary)
-                  onClick (fun () ->
-                      if next <> current || value = "" then
-                          onChanged next) ]
-
-        hstack
-            ([ gap 2f; height 28f; align Align.Center ] @ props)
-            [ TextInput.create theme value placeholder [ key (inputKey + ".text"); grow 1f; height 26f ] (fun text ->
-                  tryValue minimum maximum text |> Option.iter onChanged)
-              control "-" -1f
-              control "+" 1f ]
-
-    let create (theme: ExtendedTheme) (value: float32) minimum maximum props onChanged =
-        createWith theme (value.ToString(CultureInfo.InvariantCulture)) "0" minimum maximum props onChanged
-
 module ColorInput =
     let tryColor (text: string) =
         if

@@ -112,14 +112,14 @@ module PropertyInspector =
                 [ Checkbox.create theme (shown = "true") "" [ fieldKey; height 26f ] (fun value ->
                       set (if value then "true" else "false")) ]
         | NumberProperty(minimum, maximum) ->
-            NumberInput.createWith
-                theme
+            NumberInput.createFromText
                 (current |> Option.defaultValue "")
                 property.Default
                 (minimum |> Option.defaultValue 0f)
                 (maximum |> Option.defaultValue System.Single.MaxValue)
+                1f
                 [ fieldKey; grow 1f; shrink 1f; small theme ]
-                (number >> set)
+                (NumberInput.formatValue >> set)
         | ColorProperty ->
             ColorInput.createWith
                 theme

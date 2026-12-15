@@ -221,7 +221,7 @@ module ListView =
 
         let handleScroll (delta: float32) =
             if isEnabled elem then
-                scrollTo ((slot ()).Offset - delta)
+                scrollTo ((slot ()).Offset - ScrollContainer.wheelPixels delta)
 
         let enabled = isEnabled elem
 

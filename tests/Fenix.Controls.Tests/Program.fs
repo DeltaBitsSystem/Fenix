@@ -12,6 +12,8 @@ let main argv =
             [ AccessibilityTests.tests
               CheckboxTests.tests
               IndicatorTests.tests
+              FlagTests.tests
+              NewControlsTests.tests
               ComboBoxTests.tests
               RadioButtonTests.tests
               SliderTests.tests

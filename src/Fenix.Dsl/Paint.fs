@@ -218,7 +218,34 @@ module Paint =
             canvas.DrawLine({ X = x; Y = rect.Y + inset }, { X = x; Y = rect.Bottom - inset }, border)
         | None -> ()
 
+    let private opacityOf (element: Element) =
+        match element.Extra.TryFind ElementKeys.Opacity with
+        | Some(:? float32 as value) -> value
+        | _ -> 1f
+
     let rec paint
+        (measureText: string -> TextStyle -> TextMetrics)
+        (canvas: ICanvas)
+        (element: Element)
+        (result: LayoutResult)
+        =
+        let opacity = opacityOf element
+
+        // A fully transparent subtree costs nothing to skip; a partial one is drawn once into a
+        // layer and composited, the only way children that overlap fade as one shape.
+        if opacity <= 0.001f then
+            ()
+        elif opacity < 0.999f then
+            canvas.PushLayer
+                { LayerOptions.Default with
+                    Opacity = opacity }
+
+            paintContent measureText canvas element result
+            canvas.PopLayer()
+        else
+            paintContent measureText canvas element result
+
+    and private paintContent
         (measureText: string -> TextStyle -> TextMetrics)
         (canvas: ICanvas)
         (element: Element)

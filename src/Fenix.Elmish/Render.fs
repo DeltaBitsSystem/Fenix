@@ -211,6 +211,12 @@ module Render =
 
         let mutable capturedPointer: string option = None
         let mutable pressedPath: int list option = None
+        // A press on a draggable element arms a drag; it starts only once the pointer
+        // travels past dragThreshold, so a plain click never turns into a drag.
+        let mutable pendingDrag: (obj * Element option * Point) option = None
+        let mutable activeDrag: (obj * Element option) option = None
+        let mutable dragPosition = ({ X = 0f; Y = 0f }: Point)
+        let dragThreshold = 4f
         let mutable activeModalKey: string option = None
         let mutable surfaceAvailable = true
         let mutable activeTouch: TouchScroll.ActiveTouch option = None
@@ -232,8 +238,58 @@ module Render =
             | None -> []
             | Some result -> HitTest.findPathChain currentElement result point
 
+        let armDrag (pointer: PointerEvent) (chain: Element list) =
+            pendingDrag <-
+                if pointer.ChangedButton = Some Primary then
+                    chain
+                    |> List.tryPick (fun element ->
+                        element.Extra.TryFind ElementKeys.DragPayload
+                        |> Option.map (fun payload ->
+                            let preview =
+                                match element.Extra.TryFind ElementKeys.DragPreview with
+                                | Some(:? Element as preview) -> Some preview
+                                | _ -> None
+
+                            payload, preview, pointer.Position))
+                else
+                    None
+
+        let moveDrag (position: Point) =
+            match activeDrag, pendingDrag with
+            | Some _, _ ->
+                dragPosition <- position
+                true
+            | None, Some(payload, preview, origin) when
+                abs (position.X - origin.X) > dragThreshold
+                || abs (position.Y - origin.Y) > dragThreshold
+                ->
+                activeDrag <- Some(payload, preview)
+                pendingDrag <- None
+                pressedPath <- None
+                dragPosition <- position
+                true
+            | _ -> false
+
+        let dropDrag (position: Point) =
+            pendingDrag <- None
+
+            match activeDrag with
+            | None -> false
+            | Some(payload, _) ->
+                activeDrag <- None
+
+                pointerChain position
+                |> List.exists (fun element ->
+                    match element.Extra.TryFind ElementKeys.DropTarget with
+                    | Some(:? (obj -> bool) as accept) -> accept payload
+                    | _ -> false)
+                |> ignore
+
+                true
+
         let routePointerPress (pointer: PointerEvent) =
             let chain = pointerChain pointer.Position
+            armDrag pointer chain
 
             let chain =
                 if List.forall KeyboardNavigation.isEnabled chain then
@@ -241,57 +297,75 @@ module Render =
                 else
                     []
 
-            let paths = pointerPathChain pointer.Position
+            let scrollbarTarget =
+                if pointer.ChangedButton = Some Primary then
+                    chain
+                    |> List.tryFind (fun element ->
+                        match element.Extra.TryFind ElementKeys.ScrollbarHit with
+                        | Some(:? (Point -> bool) as over) -> over pointer.Position
+                        | _ -> false)
+                else
+                    None
 
+            match scrollbarTarget with
+            | Some target ->
+                capturedPointer <- target.Key
+                pressedPath <- None
+                target.OnPointerDown |> Option.iter (fun handler -> handler pointer.Position)
+                true
+            | None ->
+                let paths = pointerPathChain pointer.Position
 
-            let pathOf (target: Element) =
-                chain
-                |> List.tryFindIndex (fun element -> obj.ReferenceEquals(element, target))
-                |> Option.bind (fun index -> List.tryItem index paths)
+                let pathOf (target: Element) =
+                    chain
+                    |> List.tryFindIndex (fun element -> obj.ReferenceEquals(element, target))
+                    |> Option.bind (fun index -> List.tryItem index paths)
 
-            let pointerTarget =
-                chain
-                |> List.tryFind (fun element -> element.OnPointerDown.IsSome || element.OnPointerPressed.IsSome)
+                let pointerTarget =
+                    chain
+                    |> List.tryFind (fun element -> element.OnPointerDown.IsSome || element.OnPointerPressed.IsSome)
 
-            let pointerHandled =
-                match pointerTarget with
-                | Some target ->
-                    capturedPointer <- target.Key
-                    target.OnPointerPressed |> Option.iter (fun handler -> handler pointer)
-                    target.OnPointerDown |> Option.iter (fun handler -> handler pointer.Position)
-                    true
-                | None ->
-                    capturedPointer <- None
-                    false
-
-            let clickTarget = chain |> List.tryFind (fun element -> element.OnClick.IsSome)
-
-            let clickHandled =
-                match clickTarget with
-                | Some target ->
-                    Logger.verbose
-                        LogArea.HitTest
-                        (obj ())
-                        (sprintf "Hit: %s" (target.Key |> Option.defaultValue "no-key"))
-
-                    match pointer.ChangedButton with
-                    | Some Primary -> target.OnClick |> Option.iter (fun handler -> handler ())
-                    | _ -> ()
-
-                    focusTarget target
-                    true
-                | None ->
+                let pointerHandled =
                     match pointerTarget with
-                    | Some target when target.OnFocus.IsSome -> focusTarget target
-                    | _ -> clearFocus ()
+                    | Some target ->
+                        capturedPointer <- target.Key
+                        target.OnPointerPressed |> Option.iter (fun handler -> handler pointer)
+                        target.OnPointerDown |> Option.iter (fun handler -> handler pointer.Position)
+                        true
+                    | None ->
+                        capturedPointer <- None
+                        false
 
-                    false
+                let clickTarget = chain |> List.tryFind (fun element -> element.OnClick.IsSome)
 
-            pressedPath <- clickTarget |> Option.orElse pointerTarget |> Option.bind pathOf
+                let clickHandled =
+                    match clickTarget with
+                    | Some target ->
+                        Logger.verbose
+                            LogArea.HitTest
+                            (obj ())
+                            (sprintf "Hit: %s" (target.Key |> Option.defaultValue "no-key"))
 
-            pointerHandled || clickHandled
+                        match pointer.ChangedButton with
+                        | Some Primary -> target.OnClick |> Option.iter (fun handler -> handler ())
+                        | _ -> ()
+
+                        focusTarget target
+                        true
+                    | None ->
+                        match pointerTarget with
+                        | Some target when target.OnFocus.IsSome -> focusTarget target
+                        | _ -> clearFocus ()
+
+                        false
+
+                pressedPath <- clickTarget |> Option.orElse pointerTarget |> Option.bind pathOf
+
+                pointerHandled || clickHandled
 
         let routePointerRelease (pointer: PointerEvent) =
+            let dropped = dropDrag pointer.Position
+
             let handled =
                 match capturedPointer |> Option.bind (fun key -> findElementByKey currentElement key) with
                 | Some element when KeyboardNavigation.isEnabled element ->
@@ -301,7 +375,7 @@ module Render =
 
             capturedPointer <- None
             pressedPath <- None
-            handled
+            handled || dropped
 
         let tooltipClock = Stopwatch.StartNew()
         let mutable tooltip = Tooltip.initial
@@ -399,6 +473,7 @@ module Render =
 
         let routePointerMove (pointer: PointerEvent) =
             let hoverChanged = updateHover pointer.Position
+            let dragMoved = moveDrag pointer.Position
 
             let moveHandled =
                 match capturedPointer |> Option.bind (fun key -> findElementByKey currentElement key) with
@@ -407,7 +482,7 @@ module Render =
                     element.OnPointerMove.IsSome
                 | None -> false
 
-            hoverChanged || moveHandled
+            hoverChanged || moveHandled || dragMoved
 
         let scrollAtPosition (position: Point) (delta: float32) =
             match currentResult with
@@ -453,9 +528,18 @@ module Render =
                     |> List.tryFindIndex (fun element -> obj.ReferenceEquals(element, target))
                     |> Option.bind (fun index -> List.tryItem index paths)
 
+                let overScrollbar =
+                    chain
+                    |> List.exists (fun element ->
+                        match element.Extra.TryFind ElementKeys.ScrollbarHit with
+                        | Some(:? (Point -> bool) as over) -> over pointer.Position
+                        | _ -> false)
+
                 let pointerTarget =
                     chain
-                    |> List.tryFind (fun element -> element.OnPointerDown.IsSome || element.OnPointerPressed.IsSome)
+                    |> List.tryFind (fun element ->
+                        (element.OnPointerDown.IsSome || element.OnPointerPressed.IsSome)
+                        && not (element.Extra.ContainsKey ElementKeys.ScrollbarHit))
 
                 let clickTarget = chain |> List.tryFind (fun element -> element.OnClick.IsSome)
                 let hasScrollTarget = chain |> List.exists (fun element -> element.OnScroll.IsSome)
@@ -492,7 +576,7 @@ module Render =
                         needsRepaint <- true
                     | None ->
                         capturedPointer <- None
-                        pendingTouchClick <- clickTarget
+                        pendingTouchClick <- (if overScrollbar then None else clickTarget)
 
                         activeTouch <-
                             Some(TouchScroll.beginTouch pointer.Id pointer.Position pointer.Timestamp hasScrollTarget)
@@ -951,6 +1035,25 @@ module Render =
                                     |> markFocus focusState.FocusedKey
 
                                 profiler.Measure("paint", "frame", (fun () -> Paint.paint mt canvas painted result))
+
+                                match activeDrag with
+                                | Some(_, Some preview) ->
+                                    // Laid out on its own and centred on the pointer, so the
+                                    // preview never shifts the page under it.
+                                    let node = ToLayout.toLayoutNode mt preview
+                                    let previewResult = LayoutCompute.compute size node
+                                    let rect = previewResult.Rect
+
+                                    canvas.PushTransform(
+                                        System.Numerics.Matrix3x2.CreateTranslation(
+                                            dragPosition.X - rect.Width / 2f - rect.X,
+                                            dragPosition.Y - rect.Height / 2f - rect.Y
+                                        )
+                                    )
+
+                                    Paint.paint mt canvas preview previewResult
+                                    canvas.PopTransform()
+                                | _ -> ()
 
                                 if Tooltip.visible tooltipClock.Elapsed tooltip then
                                     Tooltip.paint (theme stateModel) canvas size tooltip

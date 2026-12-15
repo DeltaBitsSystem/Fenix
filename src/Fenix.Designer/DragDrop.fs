@@ -23,8 +23,9 @@ module DragDrop =
     let private midpoint axis (rect: Rect) =
         match axis with
         | Direction.Row -> rect.X + rect.Width / 2f
-        | Direction.Column -> rect.Y + rect.Height / 2f
-        | Direction.Overlay -> rect.Y + rect.Height / 2f
+        | Direction.Column
+        | Direction.Overlay
+        | Direction.Grid _ -> rect.Y + rect.Height / 2f
 
     let private insertionIndex (container: DesignerNode) (geometry: Map<string, Rect>) (position: Point) =
         let children = directChildRects container geometry
@@ -33,8 +34,9 @@ module DragDrop =
         let coordinate =
             match axis with
             | Direction.Row -> position.X
-            | Direction.Column -> position.Y
-            | Direction.Overlay -> position.Y
+            | Direction.Column
+            | Direction.Overlay
+            | Direction.Grid _ -> position.Y
 
         match children with
         | [] -> 0

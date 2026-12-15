@@ -123,6 +123,11 @@ and IWindow =
     abstract member Show: unit -> unit
     abstract member Hide: unit -> unit
     abstract member RequestFrame: unit -> unit
+    /// Asks for a new logical size; the platform answers with MetricsChanged. A platform
+    /// that cannot resize (a phone) ignores it.
+    abstract member Resize: Size -> unit
+    /// Enters or leaves borderless fullscreen; ignored where windows are always fullscreen.
+    abstract member SetFullscreen: bool -> unit
     abstract member Close: unit -> unit
 
 and IApplicationHost =

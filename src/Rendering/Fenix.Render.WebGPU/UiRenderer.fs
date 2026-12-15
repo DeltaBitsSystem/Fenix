@@ -358,26 +358,36 @@ type private Scissor =
     member this.Width = this.MaxX - this.MinX
     member this.Height = this.MaxY - this.MinY
 
-[<Struct>]
-type private CanvasState =
-    { Transform: Matrix3x2
-      Clip: Rect option }
-
 type private QuadBatch =
     { FirstInstance: int
       InstanceCount: int
       Scissor: Scissor
-      Group: GpuBindGroup }
+      Group: GpuBindGroup
+      ClipDepth: int }
 
 type private PathBatch =
     { FirstVertex: int
       VertexCount: int
-      Scissor: Scissor }
+      Scissor: Scissor
+      ClipDepth: int }
+
+[<Struct>]
+type private CanvasState =
+    {
+        Transform: Matrix3x2
+        Clip: Rect option
+        /// Number of path clips open; each one owns a stencil bit.
+        ClipDepth: int
+        /// The clip path written at each level, or None where no path clip is open.
+        Clips: PathBatch option[]
+    }
 
 type private LayerItem =
     | DrawQuads of QuadBatch
     | DrawPath of PathBatch
-    | ChildLayer of int
+    /// Writes a clip path into the stencil bit `Depth`.
+    | ClipPush of PathBatch * Depth: int
+    | ChildLayer of int * Depth: int * Clips: PathBatch option[]
 
 type private LayerTarget =
     { Items: ResizeArray<LayerItem>
@@ -597,6 +607,48 @@ type WebGpuUiRenderer
         blend.Alpha <- alpha
         blend
 
+    let stencilFace compare failOp depthFailOp passOp =
+        let mutable face = StencilFaceState()
+        face.Compare <- compare
+        face.FailOp <- failOp
+        face.DepthFailOp <- depthFailOp
+        face.PassOp <- passOp
+        face
+
+    let stencilFormat = TextureFormat.Depth24PlusStencil8
+
+    /// Every UI pipeline shares the same stencil attachment. Content keeps the bits it entered
+    /// with (`PassOp.Keep`) and compares them with the reference the replay sets per batch.
+    let contentDepthStencil =
+        let keep =
+            stencilFace CompareFunction.Equal StencilOperation.Keep StencilOperation.Keep StencilOperation.Keep
+
+        let mutable state = DepthStencilState()
+        state.Format <- stencilFormat
+        state.DepthWriteEnabled <- Silk.NET.Core.Bool32(0u)
+        state.DepthCompare <- CompareFunction.Always
+        state.StencilFront <- keep
+        state.StencilBack <- keep
+        state.StencilReadMask <- 0xFFu
+        state.StencilWriteMask <- 0u
+        state
+
+    /// A clip pass replaces the bit at `level` where the path covers, so nested clips own one bit
+    /// each and a content draw passes only where every open clip is inside.
+    let clipDepthStencil (level: int) =
+        let replace =
+            stencilFace CompareFunction.Always StencilOperation.Keep StencilOperation.Keep StencilOperation.Replace
+
+        let mutable state = DepthStencilState()
+        state.Format <- stencilFormat
+        state.DepthWriteEnabled <- Silk.NET.Core.Bool32(0u)
+        state.DepthCompare <- CompareFunction.Always
+        state.StencilFront <- replace
+        state.StencilBack <- replace
+        state.StencilReadMask <- uint32 (1 <<< level)
+        state.StencilWriteMask <- uint32 (1 <<< level)
+        state
+
     let createPipeline
         (label: string)
         (shaderSource: string)
@@ -606,6 +658,8 @@ type WebGpuUiRenderer
         (vertexStride: uint64 option)
         (instanceStep: bool)
         (blend: BlendState)
+        (targetWriteMask: ColorWriteMask)
+        (depthStencil: DepthStencilState option)
         =
         let shader = device.CreateShader(label, shaderSource)
 
@@ -687,12 +741,17 @@ type WebGpuUiRenderer
             let mutable target = ColorTargetState()
             target.Format <- targetFormat
             target.Blend <- &&blendState
-            target.WriteMask <- ColorWriteMask.All
+            target.WriteMask <- targetWriteMask
 
             let mutable fragment = FragmentState()
             fragment.Module <- shader.Handle
             fragment.TargetCount <- 1un
             fragment.Targets <- &&target
+
+            let mutable depthState =
+                match depthStencil with
+                | Some state -> state
+                | None -> Unchecked.defaultof<DepthStencilState>
 
             Native.withUtf8 vertexEntry (fun vertexEntryPtr ->
                 Native.withUtf8 fragmentEntry (fun fragmentEntryPtr ->
@@ -713,7 +772,12 @@ type WebGpuUiRenderer
                     descriptor.Layout <- pipelineLayout.Handle
                     descriptor.Vertex <- vertex
                     descriptor.Primitive <- primitive
-                    descriptor.DepthStencil <- NativePtr.nullPtr<DepthStencilState>
+
+                    descriptor.DepthStencil <-
+                        match depthStencil with
+                        | Some _ -> &&depthState
+                        | None -> NativePtr.nullPtr<DepthStencilState>
+
                     descriptor.Multisample <- multisample
                     descriptor.Fragment <- &&fragment
                     device.CreateRenderPipeline(label, descriptor)))
@@ -739,6 +803,8 @@ type WebGpuUiRenderer
             (Some InstanceStride)
             true
             normalBlend
+            ColorWriteMask.All
+            (Some contentDepthStencil)
 
     let pathPipeline =
         createPipeline
@@ -750,11 +816,36 @@ type WebGpuUiRenderer
             (Some PathVertexStride)
             false
             normalBlend
+            ColorWriteMask.All
+            (Some contentDepthStencil)
 
-    let compositePipelines = Dictionary<struct (BlendMode * bool), GpuRenderPipeline>()
+    let clipPipelines = Array.create 8 None
 
-    let getCompositePipeline (mode: BlendMode) (replace: bool) =
-        let key = struct (mode, replace)
+    let clipPipeline (level: int) =
+        match clipPipelines[level] with
+        | Some pipeline -> pipeline
+        | None ->
+            let pipeline =
+                createPipeline
+                    $"ui clip {level}"
+                    Shaders.path
+                    "vs_main"
+                    "fs_main"
+                    pathPipelineLayout
+                    (Some PathVertexStride)
+                    false
+                    normalBlend
+                    ColorWriteMask.None
+                    (Some(clipDepthStencil level))
+
+            clipPipelines[level] <- Some pipeline
+            pipeline
+
+    let compositePipelines =
+        Dictionary<struct (BlendMode * bool * bool), GpuRenderPipeline>()
+
+    let getCompositePipeline (mode: BlendMode) (replace: bool) (stencil: bool) =
+        let key = struct (mode, replace, stencil)
 
         match compositePipelines.TryGetValue key with
         | true, pipeline -> pipeline
@@ -785,12 +876,24 @@ type WebGpuUiRenderer
                     None
                     false
                     blend
+                    ColorWriteMask.All
+                    (if stencil then Some contentDepthStencil else None)
 
             compositePipelines[key] <- pipeline
             pipeline
 
     let blurPipeline =
-        createPipeline "ui blur" Shaders.blur "vs_main" "fs_main" compositePipelineLayout None false replaceBlend
+        createPipeline
+            "ui blur"
+            Shaders.blur
+            "vs_main"
+            "fs_main"
+            compositePipelineLayout
+            None
+            false
+            replaceBlend
+            ColorWriteMask.All
+            None
 
     let globalsBuffer =
         device.CreateBuffer(BufferUsage.Uniform ||| BufferUsage.CopyDst, 32UL, "ui globals")
@@ -906,14 +1009,17 @@ type WebGpuUiRenderer
     let mutable scale = 1f
     let mutable supersample = 1f
     let mutable sceneView = NativePtr.nullPtr<TextureView>
+    let mutable stencilTarget: GpuTexture option = None
     let mutable state = Unchecked.defaultof<CanvasState>
 
     let mutable baseState =
         { Transform = Matrix3x2.Identity
-          Clip = None }
+          Clip = None
+          ClipDepth = 0
+          Clips = Array.create 8 None }
 
     let mutable fullScissor = Unchecked.defaultof<Scissor>
-    let mutable activeQuad: (int * Scissor * GpuBindGroup) option = None
+    let mutable activeQuad: (int * Scissor * GpuBindGroup * int) option = None
     let mutable currentLayer = 0
     let mutable disposed = false
     let mutable warnedImage = false
@@ -1011,7 +1117,7 @@ type WebGpuUiRenderer
 
     let flushQuads () =
         match activeQuad with
-        | Some(first, scissor, group) ->
+        | Some(first, scissor, group, clipDepth) ->
             let count = instances.Count / InstanceFloats - first
 
             if count > 0 then
@@ -1023,7 +1129,8 @@ type WebGpuUiRenderer
                             { FirstInstance = first
                               InstanceCount = count
                               Scissor = scissor
-                              Group = group }
+                              Group = group
+                              ClipDepth = clipDepth }
                     )
 
             activeQuad <- None
@@ -1034,16 +1141,18 @@ type WebGpuUiRenderer
             false
         else
             match activeQuad with
-            | Some(_, activeScissor, activeGroup) when
-                activeScissor = scissor && obj.ReferenceEquals(activeGroup, group)
+            | Some(_, activeScissor, activeGroup, activeDepth) when
+                activeScissor = scissor
+                && activeDepth = state.ClipDepth
+                && obj.ReferenceEquals(activeGroup, group)
                 ->
                 true
             | Some _ ->
                 flushQuads ()
-                activeQuad <- Some(instances.Count / InstanceFloats, scissor, group)
+                activeQuad <- Some(instances.Count / InstanceFloats, scissor, group, state.ClipDepth)
                 true
             | None ->
-                activeQuad <- Some(instances.Count / InstanceFloats, scissor, group)
+                activeQuad <- Some(instances.Count / InstanceFloats, scissor, group, state.ClipDepth)
                 true
 
     let addInstanceExtra
@@ -1209,7 +1318,8 @@ type WebGpuUiRenderer
                     DrawPath
                         { FirstVertex = first
                           VertexCount = positions.Length
-                          Scissor = currentScissor () }
+                          Scissor = currentScissor ()
+                          ClipDepth = state.ClipDepth }
                 )
 
     let addStroke (rect: Rect) (radius: float32) (stroke: StrokeStyle) =
@@ -1337,6 +1447,18 @@ type WebGpuUiRenderer
                 )
 
             uiTarget <- Some texture
+            texture
+
+    let ensureStencilTarget () =
+        match stencilTarget with
+        | Some texture when texture.Width = width && texture.Height = height -> texture
+        | current ->
+            current |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
+
+            let texture =
+                device.CreateTexture(width, height, stencilFormat, TextureUsage.RenderAttachment, "ui stencil")
+
+            stencilTarget <- Some texture
             texture
 
     let mutable atlasClock = 0L
@@ -1703,6 +1825,11 @@ type WebGpuUiRenderer
                     (texture :> IDisposable).Dispose()
                     reraise ()
 
+    let stencilReference (depth: int) =
+        if depth <= 0 then 0u
+        elif depth >= 8 then 0xFFu
+        else (1u <<< depth) - 1u
+
     let drawQuadsInPass (pass: nativeptr<RenderPassEncoder>) (buffer: GpuBuffer) (batches: QuadBatch list) =
         setPipeline pass quadPipeline
         device.Api.RenderPassEncoderSetVertexBuffer(pass, 0u, buffer.Handle, 0UL, uint64 instanceBufferBytes)
@@ -1711,6 +1838,7 @@ type WebGpuUiRenderer
             let scissor = batch.Scissor
 
             if scissor.Width > 0 && scissor.Height > 0 then
+                device.Api.RenderPassEncoderSetStencilReference(pass, stencilReference batch.ClipDepth)
                 let groupAddress = NativePtr.toNativeInt batch.Group.Handle
 
                 if groupAddress <> lastBindGroup then
@@ -1748,6 +1876,8 @@ type WebGpuUiRenderer
             let scissor = batch.Scissor
 
             if scissor.Width > 0 && scissor.Height > 0 then
+                device.Api.RenderPassEncoderSetStencilReference(pass, stencilReference batch.ClipDepth)
+
                 device.Api.RenderPassEncoderSetScissorRect(
                     pass,
                     uint32 scissor.MinX,
@@ -1760,7 +1890,7 @@ type WebGpuUiRenderer
                 drawCalls <- drawCalls + 1
                 pathVertexCount <- pathVertexCount + batch.VertexCount
 
-    let beginPass (view: nativeptr<TextureView>) (clear: bool) (clearColor: Vector4) =
+    let beginPass (view: nativeptr<TextureView>) (clear: bool) (clearColor: Vector4) (stencil: bool) =
         let mutable attachment = RenderPassColorAttachment()
         attachment.View <- view
         attachment.LoadOp <- (if clear then LoadOp.Clear else LoadOp.Load)
@@ -1773,9 +1903,29 @@ type WebGpuUiRenderer
         color.A <- float clearColor.W
         attachment.ClearValue <- color
 
+        let mutable depthStencilAttachment = RenderPassDepthStencilAttachment()
+
+        if stencil then
+            let target = ensureStencilTarget ()
+            depthStencilAttachment.View <- target.View
+            depthStencilAttachment.DepthLoadOp <- LoadOp.Clear
+            depthStencilAttachment.DepthStoreOp <- StoreOp.Discard
+            depthStencilAttachment.DepthClearValue <- 1f
+            depthStencilAttachment.DepthReadOnly <- Silk.NET.Core.Bool32(0u)
+            depthStencilAttachment.StencilLoadOp <- LoadOp.Clear
+            depthStencilAttachment.StencilStoreOp <- StoreOp.Discard
+            depthStencilAttachment.StencilClearValue <- 0u
+            depthStencilAttachment.StencilReadOnly <- Silk.NET.Core.Bool32(0u)
+
         let mutable descriptor = RenderPassDescriptor()
         descriptor.ColorAttachmentCount <- 1un
         descriptor.ColorAttachments <- &&attachment
+
+        descriptor.DepthStencilAttachment <-
+            if stencil then
+                &&depthStencilAttachment
+            else
+                NativePtr.nullPtr<RenderPassDepthStencilAttachment>
 
         let pass = device.Api.CommandEncoderBeginRenderPass(frameEncoder, &descriptor)
         Native.checkPointer "render pass" pass
@@ -1788,6 +1938,26 @@ type WebGpuUiRenderer
         device.Api.RenderPassEncoderEnd pass
         device.Api.RenderPassEncoderRelease pass
 
+    let drawClipInPass (pass: nativeptr<RenderPassEncoder>) (buffer: GpuBuffer) (batch: PathBatch) (level: int) =
+        if batch.VertexCount > 0 && batch.Scissor.Width > 0 && batch.Scissor.Height > 0 then
+            setPipeline pass (clipPipeline level)
+            device.Api.RenderPassEncoderSetBindGroup(pass, 0u, pathBindGroup.Handle, 0un, NativePtr.nullPtr<uint32>)
+            lastBindGroup <- NativePtr.toNativeInt pathBindGroup.Handle
+            bindGroupSwitches <- bindGroupSwitches + 1
+            device.Api.RenderPassEncoderSetVertexBuffer(pass, 0u, buffer.Handle, 0UL, uint64 pathVertexBufferBytes)
+            device.Api.RenderPassEncoderSetStencilReference(pass, uint32 (1 <<< level))
+
+            device.Api.RenderPassEncoderSetScissorRect(
+                pass,
+                uint32 batch.Scissor.MinX,
+                uint32 batch.Scissor.MinY,
+                uint32 batch.Scissor.Width,
+                uint32 batch.Scissor.Height
+            )
+
+            device.Api.RenderPassEncoderDraw(pass, uint32 batch.VertexCount, 1u, uint32 batch.FirstVertex, 0u)
+            drawCalls <- drawCalls + 1
+
     let compositeTextureWithScissor
         (source: GpuTexture)
         (targetView: nativeptr<TextureView>)
@@ -1797,16 +1967,29 @@ type WebGpuUiRenderer
         (opacity: float32)
         (mode: BlendMode)
         (replace: bool)
+        (stencilDepth: int)
+        (activeClips: PathBatch option[])
+        (stencil: bool)
         =
         let data = [| opacity; 0f; 0f; 0f; 0f; 0f; 0f; 0f |]
         let buffer = makePassBuffer data
         let group = makeCompositeGroup "ui composite" buffer source.View
 
         try
-            let pass = beginPass targetView clear clearColor
+            let pass = beginPass targetView clear clearColor stencil
 
             try
-                let pipeline = getCompositePipeline mode replace
+                if stencil then
+                    match pathVertexBuffer with
+                    | Some vertexBuffer ->
+                        for level in 0 .. stencilDepth - 1 do
+                            activeClips[level]
+                            |> Option.iter (fun batch -> drawClipInPass pass vertexBuffer batch level)
+                    | None -> ()
+
+                    device.Api.RenderPassEncoderSetStencilReference(pass, stencilReference stencilDepth)
+
+                let pipeline = getCompositePipeline mode replace stencil
                 setPipeline pass pipeline
                 device.Api.RenderPassEncoderSetBindGroup(pass, 0u, group.Handle, 0un, NativePtr.nullPtr<uint32>)
 
@@ -1834,8 +2017,23 @@ type WebGpuUiRenderer
         (opacity: float32)
         (mode: BlendMode)
         (replace: bool)
+        (stencilDepth: int)
+        (activeClips: PathBatch option[])
         =
-        compositeTextureWithScissor source targetView clear clearColor (scissorFor clip) opacity mode replace
+        compositeTextureWithScissor
+            source
+            targetView
+            clear
+            clearColor
+            (scissorFor clip)
+            opacity
+            mode
+            replace
+            stencilDepth
+            activeClips
+            true
+
+    let noClips: PathBatch option[] = Array.create 8 None
 
     let recordBlur (source: GpuTexture) (destination: GpuTexture) (directionX: float32) (directionY: float32) =
         let data =
@@ -1852,7 +2050,7 @@ type WebGpuUiRenderer
         let group = makeBlurGroup buffer source.View
 
         try
-            let pass = beginPass destination.View true Vector4.Zero
+            let pass = beginPass destination.View true Vector4.Zero false
 
             try
                 setPipeline pass blurPipeline
@@ -1896,7 +2094,7 @@ type WebGpuUiRenderer
 
         device.Api.CommandEncoderCopyTextureToTexture(frameEncoder, &sourceImage, &destinationImage, &extent)
 
-    let rec renderLayer (layerId: int) (target: GpuTexture option) : GpuTexture =
+    let rec renderLayer (layerId: int) (inherited: PathBatch option[]) (target: GpuTexture option) : GpuTexture =
         let layer = layers[layerId]
 
         let target =
@@ -1906,6 +2104,8 @@ type WebGpuUiRenderer
 
         let mutable pass = None
         let mutable clear = true
+        let mutable preparedDepth = 0
+        let activeClips: PathBatch option[] = Array.copy inherited
 
         let clearColor =
             if layer.Options.IsNone then
@@ -1916,31 +2116,55 @@ type WebGpuUiRenderer
         let quadBatches = ResizeArray<QuadBatch>()
         let pathBatches = ResizeArray<PathBatch>()
 
-        let ensurePass () =
-            match pass with
-            | Some value -> value
-            | None ->
-                let value = beginPass target.View clear clearColor
-                pass <- Some value
-                clear <- false
-                value
-
         let flushBatches () =
             if quadBatches.Count > 0 || pathBatches.Count > 0 then
-                let currentPass = ensurePass ()
+                match pass with
+                | Some currentPass ->
+                    if quadBatches.Count > 0 then
+                        match instanceBuffer with
+                        | Some buffer -> drawQuadsInPass currentPass buffer (List.ofSeq quadBatches)
+                        | None -> ()
 
-                if quadBatches.Count > 0 then
-                    match instanceBuffer with
-                    | Some buffer -> drawQuadsInPass currentPass buffer (List.ofSeq quadBatches)
-                    | None -> ()
-
-                if pathBatches.Count > 0 then
-                    match pathVertexBuffer with
-                    | Some buffer -> drawPathsInPass currentPass buffer (List.ofSeq pathBatches)
-                    | None -> ()
+                    if pathBatches.Count > 0 then
+                        match pathVertexBuffer with
+                        | Some buffer -> drawPathsInPass currentPass buffer (List.ofSeq pathBatches)
+                        | None -> ()
+                | None -> ()
 
                 quadBatches.Clear()
                 pathBatches.Clear()
+
+        let startPass (depth: int) =
+            match pass with
+            | Some value ->
+                flushBatches ()
+                endPass value
+            | None -> ()
+
+            let value = beginPass target.View clear clearColor true
+            pass <- Some value
+            clear <- false
+            preparedDepth <- depth
+
+            match pathVertexBuffer with
+            | Some buffer ->
+                for level in 0 .. depth - 1 do
+                    activeClips[level]
+                    |> Option.iter (fun batch -> drawClipInPass value buffer batch level)
+            | None -> ()
+
+            value
+
+        let ensurePass (depth: int) =
+            match pass with
+            | Some value when preparedDepth = depth -> value
+            | _ -> startPass depth
+
+        let ensureDepth (depth: int) =
+            if pass.IsSome && preparedDepth <> depth then
+                flushBatches ()
+
+            ensurePass depth |> ignore
 
         let finishPass () =
             flushBatches ()
@@ -1954,20 +2178,36 @@ type WebGpuUiRenderer
         for item in layer.Items do
             match item with
             | DrawQuads batch ->
+                ensureDepth batch.ClipDepth
+
+                // Quads and paths go to separate draws; flushing on every switch keeps paint
+                // order, so a quad painted after a path lands on top of it.
+                if pathBatches.Count > 0 then
+                    flushBatches ()
+
                 quadBatches.Add batch
 
                 if quadBatches.Count >= 64 then
                     flushBatches ()
             | DrawPath batch ->
+                ensureDepth batch.ClipDepth
+
+                if quadBatches.Count > 0 then
+                    flushBatches ()
+
                 pathBatches.Add batch
 
                 if pathBatches.Count >= 64 then
                     flushBatches ()
-            | ChildLayer childId ->
+            | ClipPush(batch, level) ->
+                flushBatches ()
+                finishPass ()
+                activeClips[level] <- Some batch
+            | ChildLayer(childId, childDepth, childClips) ->
                 flushBatches ()
                 finishPass ()
                 let options = layers[childId].Options |> Option.defaultValue LayerOptions.Default
-                let child = renderLayer childId None
+                let child = renderLayer childId childClips None
 
                 let mutable compositeSource = child
                 let mutable blurred: GpuTexture option = None
@@ -1989,7 +2229,17 @@ type WebGpuUiRenderer
                     recordBlur backdrop blurredBackdrop 1f 0f
                     recordBlur blurredBackdrop backdrop 0f 1f
 
-                    compositeTexture backdrop target.View false Vector4.Zero options.Clip 1f options.BlendMode true
+                    compositeTexture
+                        backdrop
+                        target.View
+                        false
+                        Vector4.Zero
+                        options.Clip
+                        1f
+                        options.BlendMode
+                        true
+                        childDepth
+                        childClips
 
                     releaseTransient backdrop
                     releaseTransient blurredBackdrop
@@ -2003,6 +2253,8 @@ type WebGpuUiRenderer
                     (max 0f (min 1f options.Opacity))
                     options.BlendMode
                     false
+                    childDepth
+                    childClips
 
                 blurred |> Option.iter releaseTransient
 
@@ -2107,7 +2359,9 @@ type WebGpuUiRenderer
                     { X = 0f
                       Y = 0f
                       Width = float32 width / scale
-                      Height = float32 height / scale } }
+                      Height = float32 height / scale }
+              ClipDepth = 0
+              Clips = Array.create 8 None }
 
         state <- baseState
         states.Add baseState
@@ -2163,7 +2417,7 @@ type WebGpuUiRenderer
         device.WriteBuffer(globalsBuffer, uniformData)
 
         let target = ensureUiTarget ()
-        let baseLayer = renderLayer 0 (Some target)
+        let baseLayer = renderLayer 0 noClips (Some target)
 
         // The base layer is rendered into the (possibly supersampled) UI target; the
         // final composite downsamples it into the surface with a surface-sized scissor.
@@ -2178,6 +2432,9 @@ type WebGpuUiRenderer
               MaxY = max 1 surfaceHeight }
             1f
             Normal
+            false
+            0
+            noClips
             false
 
         // Release transients acquired by this frame but keep the pool bounded.
@@ -2208,7 +2465,8 @@ type WebGpuUiRenderer
                         DrawPath
                             { FirstVertex = first
                               VertexCount = mesh.Indices.Length
-                              Scissor = currentScissor () }
+                              Scissor = currentScissor ()
+                              ClipDepth = state.ClipDepth }
                     )
 
         fill
@@ -2221,6 +2479,110 @@ type WebGpuUiRenderer
             if style.Width > 0f then
                 let mesh = pathCache.GetOrAdd(path, false, style.Width, options, scale, 0.35f)
                 emit mesh (colorToVector style.Color))
+
+    member private _.PushClipPathWith(path: Path) =
+        let level = state.ClipDepth
+
+        if level >= 8 then
+            // The stencil has one bit per nesting level; deeper clips fall back to bounds.
+            let bounds = transformRect state.Transform path.Bounds
+
+            let clip =
+                match state.Clip with
+                | Some current -> intersect current bounds
+                | None -> Some bounds
+
+            states.Add state
+            state <- { state with Clip = clip }
+        else
+            let mesh =
+                pathCache.GetOrAdd(path, true, 0f, PathStrokeOptions.Default, scale, 0.35f)
+
+            if mesh.IsEmpty then
+                states.Add state
+
+                state <-
+                    { state with
+                        Clip =
+                            Some
+                                { X = 0f
+                                  Y = 0f
+                                  Width = 0f
+                                  Height = 0f } }
+            else
+                flushQuads ()
+                let first = pathVertices.Count / PathVertexFloats
+
+                for index in mesh.Indices do
+                    let vertex = mesh.Vertices[index]
+                    let position = Vector2.Transform(Vector2(vertex.Px, vertex.Py), state.Transform)
+                    pathVertices.Add position.X
+                    pathVertices.Add position.Y
+                    pathVertices.Add 1f
+                    pathVertices.Add 1f
+                    pathVertices.Add 1f
+                    pathVertices.Add 1f
+
+                batchCount <- batchCount + 1
+
+                let batch =
+                    { FirstVertex = first
+                      VertexCount = mesh.Indices.Length
+                      Scissor = currentScissor ()
+                      ClipDepth = level }
+
+                currentLayerItems().Add(ClipPush(batch, level))
+
+                let clips = Array.copy state.Clips
+                clips[level] <- Some batch
+                states.Add state
+
+                state <-
+                    { state with
+                        ClipDepth = level + 1
+                        Clips = clips }
+
+    member private _.DrawPathGradientWith(path: Path, gradient: LinearGradient) =
+        let mesh =
+            pathCache.GetOrAdd(path, true, 0f, PathStrokeOptions.Default, scale, 0.35f)
+
+        if not mesh.IsEmpty then
+            // Shaded in path space, so the gradient follows the shape under any transform.
+            let shaded = PathGradient.shade mesh path.Bounds gradient
+
+            if shaded.Length > 0 then
+                flushQuads ()
+                let first = pathVertices.Count / PathVertexFloats
+
+                for struct (point, color) in shaded do
+                    let position = Vector2.Transform(point, state.Transform)
+                    pathVertices.Add position.X
+                    pathVertices.Add position.Y
+                    pathVertices.Add color.X
+                    pathVertices.Add color.Y
+                    pathVertices.Add color.Z
+                    pathVertices.Add color.W
+
+                batchCount <- batchCount + 1
+
+                currentLayerItems()
+                    .Add(
+                        DrawPath
+                            { FirstVertex = first
+                              VertexCount = shaded.Length
+                              Scissor = currentScissor ()
+                              ClipDepth = state.ClipDepth }
+                    )
+
+    interface IGradientPathCanvas with
+        member this.DrawPathGradient(path, gradient, stroke) =
+            this.DrawPathGradientWith(path, gradient)
+
+            stroke
+            |> Option.iter (fun style -> this.DrawPathWith(path, None, Some style, PathStrokeOptions.Default))
+
+    interface IPathClipCanvas with
+        member this.PushClipPath(path) = this.PushClipPathWith(path)
 
     interface IStyledPathCanvas with
         member this.DrawPathStroked(path, fill, stroke, options) =
@@ -2420,16 +2782,20 @@ type WebGpuUiRenderer
                     let mutable targetRect = destRect
                     let mutable sourceRect = source
 
-                    if options.Fit = Contain || options.Fit = Cover || options.Fit = ScaleDown then
+                    if
+                        options.Fit = ImageFit.Contain
+                        || options.Fit = ImageFit.Cover
+                        || options.Fit = ImageFit.ScaleDown
+                    then
                         let sourceAspect = source.Width / source.Height
                         let targetAspect = destRect.Width / destRect.Height
 
-                        if options.Fit = Contain || options.Fit = ScaleDown then
+                        if options.Fit = ImageFit.Contain || options.Fit = ImageFit.ScaleDown then
                             let containScale =
                                 min (destRect.Width / source.Width) (destRect.Height / source.Height)
 
                             let fitScale =
-                                if options.Fit = ScaleDown then
+                                if options.Fit = ImageFit.ScaleDown then
                                     min 1f containScale
                                 else
                                     containScale
@@ -2576,7 +2942,7 @@ type WebGpuUiRenderer
                   Clip = clip }
 
             layers.Add layer
-            layers[parent].Items.Add(ChildLayer(layers.Count - 1))
+            layers[parent].Items.Add(ChildLayer(layers.Count - 1, state.ClipDepth, Array.copy state.Clips))
             currentLayer <- layers.Count - 1
 
         member _.PopLayer() =
@@ -2609,6 +2975,8 @@ type WebGpuUiRenderer
                         (texture :> IDisposable).Dispose()
 
                 transientPool.Clear()
+                stencilTarget |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
+                stencilTarget <- None
                 uiTarget |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
                 sceneGroup |> Option.iter (fun group -> (group :> IDisposable).Dispose())
                 (defaultQuadGroup :> IDisposable).Dispose()
@@ -2631,6 +2999,10 @@ type WebGpuUiRenderer
                     (pipeline :> IDisposable).Dispose()
 
                 compositePipelines.Clear()
+
+                for pipeline in clipPipelines do
+                    pipeline |> Option.iter (fun value -> (value :> IDisposable).Dispose())
+
                 (blurPipeline :> IDisposable).Dispose()
                 (pathPipeline :> IDisposable).Dispose()
                 (quadPipeline :> IDisposable).Dispose()

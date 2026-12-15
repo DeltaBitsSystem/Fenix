@@ -13,10 +13,10 @@ let private parseOk data =
 
 let private endPoint command =
     match command with
-    | MoveTo point
-    | LineTo point
-    | QuadraticTo(_, point)
-    | CubicTo(_, _, point) -> Some point
+    | PathCommand.MoveTo point
+    | PathCommand.LineTo point
+    | PathCommand.QuadraticTo(_, point)
+    | PathCommand.CubicTo(_, _, point) -> Some point
     | _ -> None
 
 let private near (expected: Point) (actual: Point) =
@@ -28,30 +28,40 @@ let tests =
         [ test "absolute move, lines, horizontal, vertical and close" {
               Expect.equal
                   (parseOk "M1 2 L3 4 H10 V20 Z")
-                  [ MoveTo(p 1f 2f); LineTo(p 3f 4f); LineTo(p 10f 4f); LineTo(p 10f 20f); Close ]
+                  [ PathCommand.MoveTo(p 1f 2f)
+                    PathCommand.LineTo(p 3f 4f)
+                    PathCommand.LineTo(p 10f 4f)
+                    PathCommand.LineTo(p 10f 20f)
+                    PathCommand.Close ]
                   "commands"
           }
           test "relative commands accumulate from the current point" {
               Expect.equal
                   (parseOk "m1 1 l2 0 v3 h-2 z")
-                  [ MoveTo(p 1f 1f); LineTo(p 3f 1f); LineTo(p 3f 4f); LineTo(p 1f 4f); Close ]
+                  [ PathCommand.MoveTo(p 1f 1f)
+                    PathCommand.LineTo(p 3f 1f)
+                    PathCommand.LineTo(p 3f 4f)
+                    PathCommand.LineTo(p 1f 4f)
+                    PathCommand.Close ]
                   "commands"
           }
           test "implicit lineto after moveto and compact numbers" {
               Expect.equal
                   (parseOk "M0,0 10-5.5.5.5")
-                  [ MoveTo(p 0f 0f); LineTo(p 10f -5.5f); LineTo(p 0.5f 0.5f) ]
+                  [ PathCommand.MoveTo(p 0f 0f)
+                    PathCommand.LineTo(p 10f -5.5f)
+                    PathCommand.LineTo(p 0.5f 0.5f) ]
                   "commands"
           }
-          test "exponents parse" { Expect.equal (parseOk "M1e1 2E-1") [ MoveTo(p 10f 0.2f) ] "exponent" }
+          test "exponents parse" { Expect.equal (parseOk "M1e1 2E-1") [ PathCommand.MoveTo(p 10f 0.2f) ] "exponent" }
           test "smooth cubic reflects the previous control point" {
               match parseOk "M0 0 C0 10 10 10 10 0 S20 -10 20 0" with
-              | [ _; _; CubicTo(c1, _, _) ] -> Expect.equal c1 (p 10f -10f) "reflected"
+              | [ _; _; PathCommand.CubicTo(c1, _, _) ] -> Expect.equal c1 (p 10f -10f) "reflected"
               | other -> failtestf "unexpected %A" other
           }
           test "smooth quadratic reflects the previous control point" {
               match parseOk "M0 0 Q5 10 10 0 T20 0" with
-              | [ _; _; QuadraticTo(c, end') ] ->
+              | [ _; _; PathCommand.QuadraticTo(c, end') ] ->
                   Expect.equal c (p 15f -10f) "reflected"
                   Expect.equal end' (p 20f 0f) "end"
               | other -> failtestf "unexpected %A" other
@@ -73,7 +83,7 @@ let tests =
           test "sweep flag picks the side of the arc" {
               let midY data =
                   match parseOk data with
-                  | [ _; CubicTo(_, _, mid); _ ] -> mid.Y
+                  | [ _; PathCommand.CubicTo(_, _, mid); _ ] -> mid.Y
                   | other -> failtestf "unexpected %A" other
 
               Expect.isLessThan (midY "M0 10 A10 10 0 0 1 20 10") 10f "sweep 1 goes up in y-down space"
@@ -84,7 +94,10 @@ let tests =
               Expect.equal (commands |> List.last |> endPoint) (Some(p 10f 0f)) "reaches end"
           }
           test "zero radius arc is a line" {
-              Expect.equal (parseOk "M0 0 A0 5 0 0 1 4 0") [ MoveTo(p 0f 0f); LineTo(p 4f 0f) ] "line"
+              Expect.equal
+                  (parseOk "M0 0 A0 5 0 0 1 4 0")
+                  [ PathCommand.MoveTo(p 0f 0f); PathCommand.LineTo(p 4f 0f) ]
+                  "line"
           }
           test "invalid data returns errors" {
               Expect.isError (SvgPath.parse "10 10") "no command"
@@ -110,5 +123,8 @@ let tests =
                         Height = 48f }
                       path
 
-              Expect.equal fitted.Commands [ MoveTo(p 124f 0f); LineTo(p 172f 48f) ] "scaled 2x, centered"
+              Expect.equal
+                  fitted.Commands
+                  [ PathCommand.MoveTo(p 124f 0f); PathCommand.LineTo(p 172f 48f) ]
+                  "scaled 2x, centered"
           } ]

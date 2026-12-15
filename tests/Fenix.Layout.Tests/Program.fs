@@ -31,4 +31,5 @@ let main argv =
               MeasureArrangeTests.tests
               IdeShellRegressionTests.tests
               InvalidationTests.tests
-              TextLayoutTests.tests ])
+              TextLayoutTests.tests
+              PlacementTests.tests ])

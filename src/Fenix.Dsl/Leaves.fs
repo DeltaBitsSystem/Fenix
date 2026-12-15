@@ -52,6 +52,10 @@ module Leaves =
         let elem =
             { Element.Default with
                 Kind = Image
-                Image = Some handle }
+                Image = Some handle
+                // Pixels keep their proportions; an image is fitted by `ImageFit`, not squeezed by flex.
+                Style =
+                    { Element.Default.Style with
+                        Shrink = 0f } }
 
         List.fold (fun e p -> p e) elem props

@@ -3266,9 +3266,9 @@ module Ide =
 
             let kind =
                 match stream, state.Process.Operation with
-                | StandardError, _ -> Error
-                | StandardOutput, Some RunOperation -> Debug
-                | StandardOutput, _ -> Build
+                | StandardError, _ -> OutputKind.Error
+                | StandardOutput, Some RunOperation -> OutputKind.Debug
+                | StandardOutput, _ -> OutputKind.Build
 
             let message =
                 { Timestamp = timestamp
@@ -3312,22 +3312,22 @@ module Ide =
         | ProcessCompleted(runId, timestamp, exitCode, cancelled, error) when runId = state.Process.RunId ->
             let kind =
                 match state.Process.Operation with
-                | Some RunOperation -> Debug
+                | Some RunOperation -> OutputKind.Debug
                 | None
-                | Some BuildOperation -> Build
+                | Some BuildOperation -> OutputKind.Build
 
             let nextProcess, outputKind, outputText, statusMessage =
                 match error with
                 | Some message ->
                     { state.Process with
                         Status = ProcessFailed message },
-                    Error,
+                    OutputKind.Error,
                     sprintf "error | %s" message,
                     "Error: " + message
                 | None when cancelled ->
                     { state.Process with
                         Status = ProcessStopped },
-                    Warning,
+                    OutputKind.Warning,
                     "stop | proceso cancelado",
                     "Proceso detenido."
                 | None when exitCode = 0 ->
@@ -3339,7 +3339,7 @@ module Ide =
                 | None ->
                     { state.Process with
                         Status = ProcessFinished exitCode },
-                    Error,
+                    OutputKind.Error,
                     sprintf "exit | código %d" exitCode,
                     sprintf "Falló con código %d." exitCode
 
@@ -3547,7 +3547,7 @@ module Ide =
                     OutputMessages =
                         state.OutputMessages
                         @ [ { Timestamp = ""
-                              Kind = Info
+                              Kind = OutputKind.Info
                               Text = sprintf "%s guardado con exito." (System.IO.Path.GetFileName fileId) } ] },
                 Cmd.none
             | Result.Error message ->
@@ -3557,7 +3557,7 @@ module Ide =
                     OutputMessages =
                         state.OutputMessages
                         @ [ { Timestamp = ""
-                              Kind = Error
+                              Kind = OutputKind.Error
                               Text = sprintf "Error al guardar %s: %s" (System.IO.Path.GetFileName fileId) message } ] },
                 Cmd.none
 

@@ -8,6 +8,7 @@
     <Compile Include="Png.fs" />
     <Compile Include="ImageCache.fs" />
     <Compile Include="PathTessellator.fs" />
+    <Compile Include="PathGradient.fs" />
     <Compile Include="ICanvas.fs" />
     <Compile Include="RecordingCanvas.fs" />
   </ItemGroup>

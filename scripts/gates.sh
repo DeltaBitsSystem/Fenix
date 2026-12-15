@@ -40,7 +40,7 @@ smoke() {
   local name=$1 project=$2
   step "Smoke: $name (20s timeout)"
   local code=0
-  timeout 20s dotnet run --project "$project" || code=$?
+  timeout --foreground -k 5s 20s dotnet run --project "$project" < /dev/null || code=$?
   if [[ $code -ne 0 && $code -ne 124 ]]; then
     echo "Smoke $name failed with exit code $code" >&2
     exit 1

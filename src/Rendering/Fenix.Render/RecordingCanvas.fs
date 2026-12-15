@@ -12,9 +12,11 @@ type CanvasOp =
     | OpText of string * Point * TextStyle
     | OpImage of ImageHandle * Rect
     | OpPath of Path * FillStyle option * StrokeStyle option
+    | OpPathGradient of Path * LinearGradient * StrokeStyle option
     | OpGradient of Rect * radius: float32 * LinearGradient
     | OpShadow of Rect * radius: float32 * Shadow
     | OpPushClip of Rect
+    | OpPushClipPath of Path
     | OpPopClip
 
 /// A canvas that records calls instead of drawing, for testing painters and
@@ -96,6 +98,13 @@ type RecordingCanvas() =
         member _.PushLayer _ = ()
         member _.PopLayer() = ()
         member _.DrawImage(image, rect, _) = ops.Add(OpImage(image, rect))
+
+    interface IGradientPathCanvas with
+        member _.DrawPathGradient(path, gradient, stroke) =
+            ops.Add(OpPathGradient(path, gradient, stroke))
+
+    interface IPathClipCanvas with
+        member _.PushClipPath(path) = ops.Add(OpPushClipPath path)
 
     interface IStyledPathCanvas with
         member _.DrawPathStroked(path, fill, stroke, _) =

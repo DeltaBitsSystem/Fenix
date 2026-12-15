@@ -12,16 +12,23 @@
     <Compile Include="Editor\Cursor.fs" />
     <Compile Include="Editor\Editing.fs" />
     <Compile Include="TextInput.fs" />
+    <Compile Include="NumberInput.fs" />
+    <Compile Include="TextArea.fs" />
     <Compile Include="PropertyInputs.fs" />
     <Compile Include="ScrollContainer.fs" />
     <Compile Include="DiffViewer.fs" />
     <Compile Include="Checkbox.fs" />
     <Compile Include="Icon.fs" />
+    <Compile Include="Flag.fs" />
     <Compile Include="Toggle.fs" />
     <Compile Include="LevelMeter.fs" />
+    <Compile Include="ProgressBar.fs" />
+    <Compile Include="Chip.fs" />
+    <Compile Include="Expander.fs" />
     <Compile Include="RadioButton.fs" />
     <Compile Include="Slider.fs" />
     <Compile Include="ComboBox.fs" />
+    <Compile Include="Choice.fs" />
     <Compile Include="TabControl.fs" />
     <Compile Include="Menu.fs" />
     <Compile Include="TreeView.fs" />
@@ -44,5 +51,6 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\..\assets\icons\*.png" LogicalName="Fenix.Controls.Icons.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\assets\flags\*.png" LogicalName="Fenix.Controls.Flags.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

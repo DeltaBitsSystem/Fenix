@@ -8,6 +8,7 @@ open Fenix.Render
 open Fenix.Render.WebGPU
 open Silk.NET.WebGPU
 open Fenix.Render.Tests.Golden
+open Fenix.Render.Testing
 
 let private rect x y w h : Rect = { X = x; Y = y; Width = w; Height = h }
 let private fill color : FillStyle option = Some { Color = color }
@@ -226,6 +227,162 @@ let tests =
         "Fenix.Render.Defects"
         [ pathFillTests
 
+          testCase "Hard gradient stops split a path into exact halves on the CPU" (fun _ ->
+              let red = Color.rgb 255uy 0uy 0uy
+              let blue = Color.rgb 0uy 0uy 255uy
+
+              let halves =
+                  { Direction = GradientDirection.ToRight
+                    Stops =
+                      [| { Color = red; Offset = 0f }
+                         { Color = red; Offset = 0.5f }
+                         { Color = blue; Offset = 0.5f }
+                         { Color = blue; Offset = 1f } |] }
+
+              let path = polygon NonZero [ [ 0f, 0f; 100f, 0f; 50f, 100f ] ]
+              let mesh = PathTessellator.fill path 0.25f
+              let shaded = PathGradient.shade mesh path.Bounds halves
+
+              let area (a: System.Numerics.Vector2) (b: System.Numerics.Vector2) (c: System.Numerics.Vector2) =
+                  abs ((b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y)) / 2f
+
+              let total =
+                  [ for index in 0 .. shaded.Length / 3 - 1 do
+                        let struct (a, _) = shaded[index * 3]
+                        let struct (b, _) = shaded[index * 3 + 1]
+                        let struct (c, _) = shaded[index * 3 + 2]
+                        area a b c ]
+                  |> List.sum
+
+              Expect.floatClose Accuracy.medium (float total) 5000.0 "the pieces cover the triangle once"
+
+              for struct (point, color) in shaded do
+                  if point.X < 49.9f then
+                      Expect.equal color.Z 0f $"point at x {point.X} is red"
+                  elif point.X > 50.1f then
+                      Expect.equal color.X 0f $"point at x {point.X} is blue")
+
+          testCase "A path filled with a sash gradient paints both colours on the GPU" (fun _ ->
+              let white = Color.rgb 255uy 255uy 255uy
+              let red = Color.rgb 255uy 0uy 0uy
+
+              // A diagonal band from the top-left to the bottom-right corner, as on a sashed shirt.
+              let sash =
+                  { Direction = GradientDirection.ToBottomRight
+                    Stops =
+                      [| { Color = white; Offset = 0f }
+                         { Color = white; Offset = 0.4f }
+                         { Color = red; Offset = 0.4f }
+                         { Color = red; Offset = 0.6f }
+                         { Color = white; Offset = 0.6f }
+                         { Color = white; Offset = 1f } |] }
+
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear(Color.rgb 0uy 0uy 0uy)
+                  CanvasPaths.drawPathGradient canvas (polygon NonZero [ square 0f 0f 64f 64f ]) sash None)
+              <| fun frame ->
+                  expectPixel frame 32 32 (255, 0, 0, 255) 2
+                  expectPixel frame 4 4 (255, 255, 255, 255) 2
+                  expectPixel frame 60 60 (255, 255, 255, 255) 2
+                  expectPixel frame 60 4 (255, 0, 0, 255) 2)
+
+          testCase "Quads and paths keep paint order when they alternate in one layer" (fun _ ->
+              // Quads and paths are batched into separate draws. Before the flush on a kind
+              // switch, every quad was drawn after every path, so a number tag painted on a
+              // shirt path vanished underneath it.
+              let red = Color.rgb 255uy 0uy 0uy
+              let green = Color.rgb 0uy 255uy 0uy
+              let blue = Color.rgb 0uy 0uy 255uy
+
+              withFrame 64 32 (fun canvas ->
+                  canvas.DrawPath(polygon NonZero [ square 0f 0f 32f 32f ], fill red, None)
+                  canvas.DrawRect(rect 8f 8f 16f 16f, fill green, None)
+                  canvas.DrawRect(rect 32f 0f 32f 32f, fill green, None)
+                  canvas.DrawPath(polygon NonZero [ square 40f 8f 56f 24f ], fill blue, None))
+              <| fun frame ->
+                  expectPixel frame 16 16 (0, 255, 0, 255) 2
+                  expectPixel frame 2 2 (255, 0, 0, 255) 2
+                  expectPixel frame 48 16 (0, 0, 255, 255) 2
+                  expectPixel frame 34 2 (0, 255, 0, 255) 2)
+
+          testCase "The recording canvas reports path clips in order" (fun _ ->
+              let canvas = RecordingCanvas()
+              let circle = Path.Circle(pt 10f 10f, 5f)
+              CanvasPaths.pushClipPath canvas circle
+              (canvas :> ICanvas).DrawRect(rect 0f 0f 20f 20f, fill Color.White, None)
+              (canvas :> ICanvas).PopClip()
+
+              match canvas.Ops with
+              | [ OpPushClipPath path; OpRect _; OpPopClip ] ->
+                  Expect.equal path circle "the clip path is recorded in order"
+              | ops -> failtest $"expected a clip path, a rect and a pop, got {ops}")
+
+          testCase "A path clip cuts drawing to the path" (fun _ ->
+              let red = Color.rgb 255uy 0uy 0uy
+              let blue = Color.rgb 0uy 0uy 255uy
+
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear(Color.rgb 0uy 0uy 0uy)
+                  canvas.DrawRect(rect 0f 0f 64f 64f, fill red, None)
+                  CanvasPaths.pushClipPath canvas (Path.Circle(pt 32f 32f, 24f))
+                  canvas.DrawRect(rect 0f 0f 64f 64f, fill blue, None)
+                  canvas.PopClip())
+              <| fun frame ->
+                  expectPixel frame 32 32 (0, 0, 255, 255) 2
+                  expectPixel frame 32 10 (0, 0, 255, 255) 2
+                  expectPixel frame 6 6 (255, 0, 0, 255) 2
+                  expectPixel frame 60 32 (255, 0, 0, 255) 2)
+
+          testCase "Nested path clips intersect and PopClip restores the parent clip" (fun _ ->
+              let red = Color.rgb 255uy 0uy 0uy
+              let green = Color.rgb 0uy 255uy 0uy
+              let yellow = Color.rgb 255uy 255uy 0uy
+
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear(Color.rgb 0uy 0uy 0uy)
+                  canvas.DrawRect(rect 0f 0f 64f 64f, fill red, None)
+                  CanvasPaths.pushClipPath canvas (Path.Circle(pt 24f 32f, 20f))
+                  CanvasPaths.pushClipPath canvas (Path.Circle(pt 40f 32f, 20f))
+                  canvas.DrawRect(rect 0f 0f 64f 64f, fill green, None)
+                  canvas.PopClip()
+                  canvas.PopClip())
+              <| fun frame ->
+                  expectPixel frame 32 32 (0, 255, 0, 255) 2
+                  expectPixel frame 8 32 (255, 0, 0, 255) 2
+                  expectPixel frame 40 16 (255, 0, 0, 255) 2
+                  expectPixel frame 48 32 (255, 0, 0, 255) 2
+
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear(Color.rgb 0uy 0uy 0uy)
+                  canvas.DrawRect(rect 0f 0f 64f 64f, fill red, None)
+                  CanvasPaths.pushClipPath canvas (Path.Circle(pt 24f 32f, 20f))
+                  canvas.DrawRect(rect 0f 0f 64f 64f, fill green, None)
+                  canvas.PopClip()
+                  canvas.DrawRect(rect 48f 24f 8f 16f, fill yellow, None))
+              <| fun frame ->
+                  expectPixel frame 24 32 (0, 255, 0, 255) 2
+                  expectPixel frame 8 32 (0, 255, 0, 255) 2
+                  expectPixel frame 52 32 (255, 255, 0, 255) 2)
+
+          testCase "A rect clip nested with a path clip keeps both" (fun _ ->
+              let red = Color.rgb 255uy 0uy 0uy
+              let blue = Color.rgb 0uy 0uy 255uy
+
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear(Color.rgb 0uy 0uy 0uy)
+                  canvas.DrawRect(rect 0f 0f 64f 64f, fill red, None)
+                  canvas.PushClip(rect 0f 0f 32f 64f)
+                  CanvasPaths.pushClipPath canvas (Path.Circle(pt 24f 32f, 20f))
+                  canvas.DrawRect(rect 0f 0f 64f 64f, fill blue, None)
+                  canvas.PopClip()
+                  canvas.PopClip())
+              <| fun frame ->
+                  expectPixel frame 24 32 (0, 0, 255, 255) 2
+                  expectPixel frame 12 32 (0, 0, 255, 255) 2
+                  expectPixel frame 40 32 (255, 0, 0, 255) 2
+                  expectPixel frame 2 2 (255, 0, 0, 255) 2
+                  expectPixel frame 24 58 (255, 0, 0, 255) 2)
+
           testCase "Multiply and Screen layers leave the base untouched where the layer is transparent" (fun _ ->
               blendProbe Multiply (fun frame ->
                   expectPixel frame 5 5 (200, 100, 50, 255) 1
@@ -280,7 +437,7 @@ let tests =
                       image,
                       rect 0f 0f 64f 64f,
                       { ImageOptions.Default with
-                          Fit = ScaleDown }
+                          Fit = ImageFit.ScaleDown }
                   ))
               <| fun frame ->
                   expectPixel frame 32 32 (255, 0, 0, 255) 2
@@ -295,7 +452,7 @@ let tests =
                       image,
                       rect 0f 0f 64f 64f,
                       { ImageOptions.Default with
-                          Fit = Contain }
+                          Fit = ImageFit.Contain }
                   ))
               <| fun frame -> expectPixel frame 5 5 (255, 0, 0, 255) 2
 
@@ -306,7 +463,7 @@ let tests =
                       ImageHandle(solid 40 0uy 0uy 255uy),
                       rect 0f 0f 64f 32f,
                       { ImageOptions.Default with
-                          Fit = ScaleDown }
+                          Fit = ImageFit.ScaleDown }
                   ))
               <| fun frame ->
                   expectPixel frame 32 16 (0, 0, 255, 255) 2

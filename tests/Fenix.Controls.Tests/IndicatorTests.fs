@@ -104,8 +104,8 @@ let tests =
 
                         for command in path.Commands do
                             match command with
-                            | MoveTo point
-                            | LineTo point ->
+                            | PathCommand.MoveTo point
+                            | PathCommand.LineTo point ->
                                 Expect.isTrue
                                     (point.X >= 0f && point.X <= 48f && point.Y >= 0f && point.Y <= 48f)
                                     "inside bounds"

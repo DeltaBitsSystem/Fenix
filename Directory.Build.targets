@@ -1,0 +1,4 @@
+<Project>
+  <!-- Stops MSBuild's upward search here, so a repository that embeds Fenix as a submodule
+       cannot inject its own targets (a second FSharp.Core reference, for one) into Fenix projects. -->
+</Project>

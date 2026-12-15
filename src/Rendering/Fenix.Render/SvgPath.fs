@@ -104,7 +104,7 @@ module SvgPath =
         if start = finish then
             []
         elif rx = 0f || ry = 0f then
-            [ LineTo finish ]
+            [ PathCommand.LineTo finish ]
         else
             let phi = float rotationDegrees * Math.PI / 180.0
             let cosPhi, sinPhi = Math.Cos phi, Math.Sin phi
@@ -175,7 +175,7 @@ module SvgPath =
                       else
                           point (float32 bx) (float32 by)
 
-                  CubicTo(
+                  PathCommand.CubicTo(
                       point (float32 (ax + k * dax)) (float32 (ay + k * day)),
                       point (float32 (bx - k * dbx)) (float32 (by - k * dby)),
                       finishPoint
@@ -209,55 +209,55 @@ module SvgPath =
 
                 match upper with
                 | 'Z' ->
-                    commands.Add Close
+                    commands.Add PathCommand.Close
                     current <- subpathStart
                     lastControl <- None
                 | 'M' ->
                     let p = point (reader.Number() + ox) (reader.Number() + oy)
-                    commands.Add(MoveTo p)
+                    commands.Add(PathCommand.MoveTo p)
                     current <- p
                     subpathStart <- p
                     lastControl <- None
                     command <- if relative then 'l' else 'L'
                 | 'L' ->
                     let p = point (reader.Number() + ox) (reader.Number() + oy)
-                    commands.Add(LineTo p)
+                    commands.Add(PathCommand.LineTo p)
                     current <- p
                     lastControl <- None
                 | 'H' ->
                     let p = point (reader.Number() + ox) current.Y
-                    commands.Add(LineTo p)
+                    commands.Add(PathCommand.LineTo p)
                     current <- p
                     lastControl <- None
                 | 'V' ->
                     let p = point current.X (reader.Number() + oy)
-                    commands.Add(LineTo p)
+                    commands.Add(PathCommand.LineTo p)
                     current <- p
                     lastControl <- None
                 | 'C' ->
                     let c1 = point (reader.Number() + ox) (reader.Number() + oy)
                     let c2 = point (reader.Number() + ox) (reader.Number() + oy)
                     let p = point (reader.Number() + ox) (reader.Number() + oy)
-                    commands.Add(CubicTo(c1, c2, p))
+                    commands.Add(PathCommand.CubicTo(c1, c2, p))
                     lastControl <- Some c2
                     current <- p
                 | 'S' ->
                     let c1 = reflect ()
                     let c2 = point (reader.Number() + ox) (reader.Number() + oy)
                     let p = point (reader.Number() + ox) (reader.Number() + oy)
-                    commands.Add(CubicTo(c1, c2, p))
+                    commands.Add(PathCommand.CubicTo(c1, c2, p))
                     lastControl <- Some c2
                     current <- p
                 | 'Q' ->
                     let c = point (reader.Number() + ox) (reader.Number() + oy)
                     let p = point (reader.Number() + ox) (reader.Number() + oy)
-                    commands.Add(QuadraticTo(c, p))
+                    commands.Add(PathCommand.QuadraticTo(c, p))
                     lastControl <- Some c
                     current <- p
                 | 'T' ->
                     let c = reflect ()
                     let p = point (reader.Number() + ox) (reader.Number() + oy)
-                    commands.Add(QuadraticTo(c, p))
+                    commands.Add(PathCommand.QuadraticTo(c, p))
                     lastControl <- Some c
                     current <- p
                 | 'A' ->
@@ -301,10 +301,10 @@ module SvgPath =
                 path.Commands
                 |> List.map (fun command ->
                     match command with
-                    | MoveTo p -> MoveTo(map p)
-                    | LineTo p -> LineTo(map p)
-                    | QuadraticTo(c, p) -> QuadraticTo(map c, map p)
-                    | CubicTo(c1, c2, p) -> CubicTo(map c1, map c2, map p)
-                    | ArcTo(center, rx, ry, startAngle, sweepAngle) ->
-                        ArcTo(map center, rx * scale, ry * scale, startAngle, sweepAngle)
-                    | Close -> Close) }
+                    | PathCommand.MoveTo p -> PathCommand.MoveTo(map p)
+                    | PathCommand.LineTo p -> PathCommand.LineTo(map p)
+                    | PathCommand.QuadraticTo(c, p) -> PathCommand.QuadraticTo(map c, map p)
+                    | PathCommand.CubicTo(c1, c2, p) -> PathCommand.CubicTo(map c1, map c2, map p)
+                    | PathCommand.ArcTo(center, rx, ry, startAngle, sweepAngle) ->
+                        PathCommand.ArcTo(map center, rx * scale, ry * scale, startAngle, sweepAngle)
+                    | PathCommand.Close -> PathCommand.Close) }

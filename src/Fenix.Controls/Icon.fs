@@ -309,3 +309,21 @@ module IconButton =
                         else
                             glyph |> Option.map _.IconName |> Option.defaultValue ""
                     ) }
+
+    /// An icon-only button. The tooltip is required (and becomes the accessible name),
+    /// so an icon never ships without a discoverable meaning. No key is forced: identity
+    /// follows the element's position in the tree unless the caller passes `key`.
+    let createIconOnly (tooltip: string) (glyph: IconGlyph) (props: Prop list) : Element =
+        if tooltip.Trim() = "" then
+            invalidArg "tooltip" "An icon-only button needs a tooltip."
+
+        let hasExplicitKey =
+            (List.fold (fun element prop -> prop element) Element.Default props).Key.IsSome
+
+        let button =
+            create (Some glyph) "" ([ Props.tooltip tooltip; Props.accessibleName tooltip ] @ props)
+
+        if hasExplicitKey then
+            button
+        else
+            { button with Key = None }

@@ -203,3 +203,35 @@ let overflow (v: Overflow) (n: LayoutNode) : LayoutNode =
 let clip (n: LayoutNode) : LayoutNode = n |> overflow Overflow.Hidden
 
 let scrollable (n: LayoutNode) : LayoutNode = n |> overflow Overflow.Scroll
+
+// ════════════════════════════════════════════════════════════
+// PROPS - Placement, aspect and grid
+// ════════════════════════════════════════════════════════════
+
+let absolute (placement: Placement) (n: LayoutNode) : LayoutNode =
+    { n with
+        Layout =
+            { n.Layout with
+                Position = Absolute placement } }
+
+let aspectRatio (ratio: float32) (n: LayoutNode) : LayoutNode =
+    { n with
+        Layout =
+            { n.Layout with
+                AspectRatio = Some ratio } }
+
+let grid (columns: Dim list) (gap: float32) (children: LayoutNode[]) : LayoutNode =
+    { defaultNode with
+        Layout =
+            { LayoutProps.Default with
+                Direction = Direction.Grid { Columns = columns; RowGap = None }
+                Gap = gap }
+        Children = children }
+
+let gridSpan (span: int) (n: LayoutNode) : LayoutNode =
+    { n with
+        Layout = { n.Layout with GridSpan = span } }
+
+let measured (measureContent: LayoutConstraint -> Size) (n: LayoutNode) : LayoutNode =
+    { n with
+        MeasureContent = Some measureContent }

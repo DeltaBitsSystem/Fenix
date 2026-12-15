@@ -15,6 +15,8 @@ type RecordedCall =
     | DrawRoundedRect of Rect * float32 * FillStyle option * StrokeStyle option
     | DrawLine of Point * Point * StrokeStyle
     | DrawText of string * Point * TextStyle
+    | PushLayer of LayerOptions
+    | PopLayer
 
 type RecordingCanvas(calls: RecordedCall list ref) =
     interface ICanvas with
@@ -49,8 +51,13 @@ type RecordingCanvas(calls: RecordedCall list ref) =
         member _.DrawRectShadow(_rect, _shadow, _fill, _stroke) = ()
         member _.DrawRoundedRectShadow(_rect, _radius, _shadow, _fill, _stroke) = ()
         member _.DrawPath(_, _, _) = ()
-        member _.PushLayer _ = ()
-        member _.PopLayer() = ()
+
+        member _.PushLayer options =
+            calls := RecordedCall.PushLayer options :: !calls
+
+        member _.PopLayer() =
+            calls := RecordedCall.PopLayer :: !calls
+
         member _.DrawImage(_, _, _) = ()
 
 let private emptyNode =
@@ -125,6 +132,65 @@ let tests =
               Expect.isTrue (painting.Wait(System.TimeSpan.FromSeconds 5.0)) "Paint finishes"
               Expect.equal calls.Value.Length 1 "Only the laid-out child is painted"
           }
+          test "opacity paints the element and its children inside one layer" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let child =
+                  { Element.Default with
+                      Background = Some { Color = Color.rgb 0uy 0uy 255uy } }
+
+              let element =
+                  { Element.Default with
+                      Background = Some { Color = Color.rgb 255uy 0uy 0uy }
+                      Children = [ child ] }
+                  |> Props.opacity 0.5f
+
+              let result =
+                  { makeResult (0f, 0f, 100f, 50f) with
+                      Children = [| makeResult (10f, 10f, 20f, 20f) |] }
+
+              Paint.paint
+                  (fun _ _ ->
+                      { Width = 0f
+                        Height = 0f
+                        Baseline = 0f })
+                  canvas
+                  element
+                  result
+
+              match List.rev calls.Value with
+              | RecordedCall.PushLayer options :: RecordedCall.DrawRect _ :: RecordedCall.DrawRect _ :: [ RecordedCall.PopLayer ] ->
+                  Expect.floatClose Accuracy.medium (float options.Opacity) 0.5 "layer opacity"
+              | other -> failtest $"expected one layer around both rects, got %A{other}"
+          }
+
+          test "a fully transparent element paints nothing and an opaque one opens no layer" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let element =
+                  { Element.Default with
+                      Background = Some { Color = Color.rgb 255uy 0uy 0uy } }
+
+              let measure _ _ =
+                  { Width = 0f
+                    Height = 0f
+                    Baseline = 0f }
+
+              Paint.paint measure canvas (element |> Props.opacity 0f) (makeResult (0f, 0f, 10f, 10f))
+              Expect.isEmpty calls.Value "nothing painted at opacity 0"
+
+              Paint.paint measure canvas element (makeResult (0f, 0f, 10f, 10f))
+
+              Expect.isFalse
+                  (calls.Value
+                   |> List.exists (function
+                       | RecordedCall.PushLayer _ -> true
+                       | _ -> false))
+                  "no layer at full opacity"
+          }
+
           test "paint draws only the requested side border" {
               let calls = ref []
               let canvas = RecordingCanvas(calls) :> ICanvas
@@ -157,6 +223,85 @@ let tests =
               Expect.equal stroke bottom "Uses the requested stroke"
               Expect.equal a.Y 59.5f "Sits on the bottom edge"
               Expect.equal b.Y 59.5f "Runs along the bottom edge"
+          }
+
+          test "borderWidth widens a rect border and keeps its colour in either prop order" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let measure _ _ =
+                  { Width = 80f
+                    Height = 16f
+                    Baseline = 13f }
+
+              let elem =
+                  Element.Default
+                  |> Props.borderColor (Color.rgb 10uy 20uy 30uy)
+                  |> Props.borderWidth 3f
+
+              Paint.paint measure canvas elem (makeResult (10f, 10f, 100f, 50f))
+
+              let strokes =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawRect(_, _, stroke) -> stroke
+                      | _ -> None)
+
+              Expect.equal
+                  strokes
+                  [ { Width = 3f
+                      Color = Color.rgb 10uy 20uy 30uy } ]
+                  "the border takes the width and keeps the colour"
+
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let elem =
+                  Element.Default
+                  |> Props.borderWidth 2f
+                  |> Props.borderColor (Color.rgb 40uy 50uy 60uy)
+
+              Paint.paint measure canvas elem (makeResult (10f, 10f, 100f, 50f))
+
+              let strokes =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawRect(_, _, stroke) -> stroke
+                      | _ -> None)
+
+              Expect.equal
+                  strokes
+                  [ { Width = 2f
+                      Color = Color.rgb 40uy 50uy 60uy } ]
+                  "setting the colour last keeps the width"
+          }
+
+          test "borderWidth applies to a rounded rect" {
+              let calls = ref []
+              let canvas = RecordingCanvas(calls) :> ICanvas
+
+              let measure _ _ =
+                  { Width = 80f
+                    Height = 16f
+                    Baseline = 13f }
+
+              let elem = Element.Default |> Props.cornerRadius 8f |> Props.borderWidth 2f
+
+              Paint.paint measure canvas elem (makeResult (10f, 10f, 100f, 50f))
+
+              let rounded =
+                  calls.Value
+                  |> List.choose (function
+                      | RecordedCall.DrawRoundedRect(rect, radius, fill, stroke) -> Some(rect, radius, fill, stroke)
+                      | _ -> None)
+
+              Expect.equal rounded.Length 1 "one rounded border"
+
+              match rounded.Head with
+              | _, radius, None, Some stroke ->
+                  Expect.equal radius 8f "keeps the corner radius"
+                  Expect.equal stroke.Width 2f "the stroke is two pixels"
+              | _ -> failtest "expected a rounded rect with only a stroke"
           }
           test "paint draws text centered" {
               let calls = ref []

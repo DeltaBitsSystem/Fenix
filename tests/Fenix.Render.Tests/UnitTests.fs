@@ -100,6 +100,41 @@ let private pngBytes (width: int) (height: int) (colorType: byte) (channels: int
           chunk "IDAT" (compressed.ToArray())
           chunk "IEND" Array.empty ]
 
+/// Packed-depth PNG: `scanlines` are already byte-aligned row bytes without filter bytes.
+let private packedPng
+    (width: int)
+    (height: int)
+    (bitDepth: byte)
+    (colorType: byte)
+    (extraChunks: (string * byte[]) list)
+    (scanlines: byte[] list)
+    =
+    let signature = [| 137uy; 80uy; 78uy; 71uy; 13uy; 10uy; 26uy; 10uy |]
+
+    let header =
+        Array.concat
+            [ be32 (uint32 width)
+              be32 (uint32 height)
+              [| bitDepth; colorType; 0uy; 0uy; 0uy |] ]
+
+    let raw = ResizeArray<byte>()
+
+    for row in scanlines do
+        raw.Add 0uy
+        raw.AddRange row
+
+    use compressed = new MemoryStream()
+
+    (use zlib = new ZLibStream(compressed, CompressionLevel.Optimal, true)
+     zlib.Write(raw.ToArray(), 0, raw.Count))
+
+    Array.concat
+        [ signature
+          chunk "IHDR" header
+          yield! extraChunks |> List.map (fun (kind, data) -> chunk kind data)
+          chunk "IDAT" (compressed.ToArray())
+          chunk "IEND" Array.empty ]
+
 let tests =
     testList
         "Fenix.Render.Unit"
@@ -187,6 +222,82 @@ let tests =
                     match Png.decode (pngBytes 1 1 4uy 2 [| 10uy; 90uy |]) with
                     | Error message -> failtest message
                     | Ok decoded -> Expect.equal decoded.Pixels [| 10uy; 10uy; 10uy; 90uy |] "gray alpha")
+
+                testCase "Decodes 4-bit indexed and 1-bit grayscale fixtures" (fun _ ->
+                    let palette = [| 255uy; 0uy; 0uy; 0uy; 255uy; 0uy |]
+
+                    let bytes =
+                        packedPng 3 2 4uy 3uy [ "PLTE", palette ] [ [| 0x01uy; 0x00uy |]; [| 0x10uy; 0x10uy |] ]
+
+                    match Png.decode bytes with
+                    | Error message -> failtest message
+                    | Ok decoded ->
+                        Expect.equal
+                            decoded.Pixels
+                            [| 255uy
+                               0uy
+                               0uy
+                               255uy
+                               0uy
+                               255uy
+                               0uy
+                               255uy
+                               255uy
+                               0uy
+                               0uy
+                               255uy
+                               0uy
+                               255uy
+                               0uy
+                               255uy
+                               255uy
+                               0uy
+                               0uy
+                               255uy
+                               0uy
+                               255uy
+                               0uy
+                               255uy |]
+                            "4-bit indices expand to palette colours"
+
+                    match Png.decode (packedPng 8 1 1uy 0uy [] [ [| 0xAAuy |] ]) with
+                    | Error message -> failtest message
+                    | Ok decoded ->
+                        Expect.equal
+                            decoded.Pixels
+                            [| 255uy
+                               255uy
+                               255uy
+                               255uy
+                               0uy
+                               0uy
+                               0uy
+                               255uy
+                               255uy
+                               255uy
+                               255uy
+                               255uy
+                               0uy
+                               0uy
+                               0uy
+                               255uy
+                               255uy
+                               255uy
+                               255uy
+                               255uy
+                               0uy
+                               0uy
+                               0uy
+                               255uy
+                               255uy
+                               255uy
+                               255uy
+                               255uy
+                               0uy
+                               0uy
+                               0uy
+                               255uy |]
+                            "1-bit grey becomes black and white")
 
                 testCase "Rejects data without a PNG signature" (fun _ ->
                     match Png.decode [| 1uy; 2uy; 3uy |] with
@@ -357,7 +468,7 @@ let tests =
                     let mesh = PathTessellator.strokeWith options (builder.Build()) 10f 0.25f
                     Expect.equal mesh.TriangleCount 4 "two quads")
 
-                testCase "A circle without an explicit MoveTo starts at its arc" (fun _ ->
+                testCase "A circle without an explicit PathCommand.MoveTo starts at its arc" (fun _ ->
                     let mesh = PathTessellator.fill (Path.Circle({ X = 20f; Y = 20f }, 16f)) 0.25f
                     Expect.isGreaterThan mesh.TriangleCount 0 "circle triangles"
                     Expect.isLessThan mesh.Vertices[0].Px 37f "first point is on the circle"

@@ -317,6 +317,60 @@ let tests =
               Expect.isEmpty (rounded canvas) "No scrollbar without overflow"
           }
 
+          test "a wheel notch becomes a readable page step and precise deltas pass through" {
+              Expect.equal (ScrollContainer.wheelPixels 1f) ScrollContainer.wheelStep "One notch is a page step"
+              Expect.equal (ScrollContainer.wheelPixels -1f) -ScrollContainer.wheelStep "The direction is preserved"
+
+              Expect.equal (ScrollContainer.wheelPixels 0.5f) (ScrollContainer.wheelStep * 0.5f) "Fractions scale"
+              Expect.equal (ScrollContainer.wheelPixels 24f) 24f "Pixel deltas are left alone"
+          }
+
+          test "dragging the scrollbar thumb moves the content proportionally" {
+              let keyName = "scrollbar-drag"
+              let store = ControlStateStore()
+
+              let first = scrollIn store keyName
+              render first viewport tallContent |> ignore
+
+              first.OnPointerDown.Value { X = 96f; Y = 10f }
+              first.OnPointerMove.Value { X = 96f; Y = 60f }
+
+              let second = scrollIn store keyName
+              let canvas = render second viewport tallContent
+
+              Expect.equal
+                  (transformed canvas).Head.M32
+                  -156.25f
+                  "Fifty pixels of thumb travel is most of the content range"
+          }
+
+          test "clicking the scrollbar track pages toward the click" {
+              let keyName = "scrollbar-track"
+              let store = ControlStateStore()
+
+              let first = scrollIn store keyName
+              render first viewport tallContent |> ignore
+              first.OnPointerDown.Value { X = 96f; Y = 90f }
+
+              let second = scrollIn store keyName
+              let canvas = render second viewport tallContent
+
+              Expect.equal (transformed canvas).Head.M32 -90f "A track click moves most of a viewport"
+          }
+
+          test "the scrollbar strip reports hits for press routing" {
+              let element = ScrollContainer.create theme [ key "scrollbar-hit" ] []
+              render element viewport tallContent |> ignore
+
+              let hit =
+                  element.Extra.TryFind ElementKeys.ScrollbarHit
+                  |> Option.map (fun value -> value :?> (Point -> bool))
+
+              Expect.isSome hit "The container exposes its scrollbar strip"
+              Expect.isTrue (hit.Value { X = 96f; Y = 50f }) "The strip covers the right edge"
+              Expect.isFalse (hit.Value { X = 50f; Y = 50f }) "The content does not count as the strip"
+          }
+
           test "children are painted manually and clipped to the viewport" {
               let child =
                   { Element.Default with

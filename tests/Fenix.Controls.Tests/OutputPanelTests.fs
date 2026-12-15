@@ -86,7 +86,7 @@ let private render (element: Element) (rect: Rect) =
 let private messages count =
     [ for index in 0 .. count - 1 do
           { Timestamp = string index
-            Kind = Info
+            Kind = OutputKind.Info
             Text = sprintf "message-%d" index } ]
 
 let private drawnY (canvas: RecordingCanvas) text =
@@ -117,7 +117,7 @@ let tests =
         [ test "OutputPanel.create returns Element with Custom kind" {
               let messages =
                   [ { Timestamp = "10:00"
-                      Kind = Info
+                      Kind = OutputKind.Info
                       Text = "hello" } ]
 
               let elem = OutputPanel.create theme messages [] (fun () -> ())
@@ -155,13 +155,13 @@ let tests =
           test "OutputPanel.create with multiple messages" {
               let msgs =
                   [ { Timestamp = "1"
-                      Kind = Info
+                      Kind = OutputKind.Info
                       Text = "a" }
                     { Timestamp = "2"
-                      Kind = Error
+                      Kind = OutputKind.Error
                       Text = "b" }
                     { Timestamp = "3"
-                      Kind = Warning
+                      Kind = OutputKind.Warning
                       Text = "c" } ]
 
               let elem = OutputPanel.create theme msgs [] (fun () -> ())

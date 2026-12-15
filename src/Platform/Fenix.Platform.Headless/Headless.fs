@@ -126,6 +126,18 @@ type HeadlessWindow(id, title, size) =
             with get () = title
             and set _ = ()
 
+        member this.Resize(size: Size) =
+            let scale = metrics.ScaleFactor
+
+            this.SetMetrics
+                { metrics with
+                    LogicalSize = size
+                    PixelSize =
+                        { Width = int (round (size.Width * scale))
+                          Height = int (round (size.Height * scale)) } }
+
+        member _.SetFullscreen _ = ()
+
         member _.Metrics = metrics
         member _.ApplicationEvents = appEvents.Publish
         member _.WindowEvents = windowEvents.Publish

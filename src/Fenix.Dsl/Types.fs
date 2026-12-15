@@ -614,12 +614,28 @@ module ElementKeys =
     let ScrollOffset = "element.scrollOffset"
 
     [<Literal>]
+    let ScrollbarHit = "element.scrollbarHit"
+
+    [<Literal>]
+    let DragPayload = "element.dragPayload"
+
+    [<Literal>]
+    let DragPreview = "element.dragPreview"
+
+    [<Literal>]
+    let DropTarget = "element.dropTarget"
+
+    [<Literal>]
     let TextWrap = "text.wrap"
 
     [<Literal>]
     let TextMaxLines = "text.maxLines"
 
     [<Literal>]
+    let Opacity = "opacity"
+
+    /// A `Deferred` builder: the element is replaced by what it builds from its stored state.
+    let Deferred = "state.deferred"
     let BorderTop = "border.top"
 
     [<Literal>]

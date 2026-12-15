@@ -159,8 +159,30 @@ type internal SdlEventLoop() =
                 stopped.Set()
 
 type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
+    // FENIX_SCALE renders at a fixed pixel density whatever the display reports: a capture at 2
+    // keeps the layout of a 1x window with twice the pixels, which is what store stills and
+    // README media need. The window opens with that many pixels, and pointer positions are
+    // divided back into logical units.
+    let densityOverride =
+        match
+            Single.TryParse(
+                Environment.GetEnvironmentVariable "FENIX_SCALE",
+                Globalization.NumberStyles.Float,
+                Globalization.CultureInfo.InvariantCulture
+            )
+        with
+        | true, value when value > 0f -> Some value
+        | _ -> None
+
+    let density = defaultArg densityOverride 1f
+
     let nativeWindow =
-        SdlNative.SDL_CreateWindow(title, int size.Width, int size.Height, SdlNative.WindowResizable)
+        SdlNative.SDL_CreateWindow(
+            title,
+            int (size.Width * density),
+            int (size.Height * density),
+            SdlNative.WindowResizable
+        )
 
     let windowId =
         if nativeWindow = nativeint 0 then
@@ -206,7 +228,9 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
             let scale =
                 let reported = SdlNative.SDL_GetWindowDisplayScale nativeWindow
 
-                if reported > 0f then
+                if densityOverride.IsSome then
+                    density
+                elif reported > 0f then
                     reported
                 elif logicalWidth > 0 then
                     float32 pixelWidth / float32 logicalWidth
@@ -229,8 +253,13 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
                     Edges.Zero
 
             { LogicalSize =
-                { Width = float32 logicalWidth
-                  Height = float32 logicalHeight }
+                match densityOverride with
+                | Some value ->
+                    { Width = float32 pixelWidth / value
+                      Height = float32 pixelHeight / value }
+                | None ->
+                    { Width = float32 logicalWidth
+                      Height = float32 logicalHeight }
               PixelSize =
                 { PixelSize.Width = pixelWidth
                   Height = pixelHeight }
@@ -238,6 +267,18 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
               SafeArea = safeArea }
 
     let mutable metrics = readMetrics ()
+
+    let publishInput (event: InputEvent) =
+        match densityOverride, event with
+        | Some value, Pointer pointer ->
+            inputEvents.Trigger(
+                Pointer
+                    { pointer with
+                        Position =
+                            { X = pointer.Position.X / value
+                              Y = pointer.Position.Y / value } }
+            )
+        | _ -> inputEvents.Trigger event
 
     let requestFrame () =
         if Interlocked.Exchange(&pendingFrame, 1) = 0 then
@@ -307,16 +348,16 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
             let modifiers = Marshal.ReadInt16(buffer, 32) |> int
             let isRepeat = Marshal.ReadByte(buffer, 37) <> 0uy
 
-            inputEvents.Trigger(Key(SdlInput.mapKeyEvent scancode nativeCode modifiers isRepeat (readTimestamp ())))
+            publishInput (Key(SdlInput.mapKeyEvent scancode nativeCode modifiers isRepeat (readTimestamp ())))
         | SdlNative.EventKeyUp -> ()
         | SdlNative.EventTextInput ->
             let text = readUtf8 24
 
             if not (String.IsNullOrEmpty text) then
-                inputEvents.Trigger(TextCommitted text)
+                publishInput (TextCommitted text)
         | SdlNative.EventTextEditing ->
             let text = readUtf8 24
-            inputEvents.Trigger(SdlInput.mapComposition text (readInt 32) (readInt 36))
+            publishInput (SdlInput.mapComposition text (readInt 32) (readInt 36))
         | SdlNative.EventMouseMotion ->
             let which = readUInt32 20
 
@@ -324,7 +365,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
                 let buttonState = readUInt32 24
                 mouseButtons <- SdlInput.buttonsFromMask buttonState
 
-                inputEvents.Trigger(
+                publishInput (
                     Pointer(
                         SdlInput.mouseMotion
                             (readFloat 28)
@@ -353,11 +394,11 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
                         (readTimestamp ())
 
                 mouseButtons <- pointer.Buttons
-                inputEvents.Trigger(Pointer pointer)
+                publishInput (Pointer pointer)
         | SdlNative.EventMouseWheel ->
             let delta = SdlInput.mapWheelDelta (readInt 32) (readFloat 24) (readFloat 28)
 
-            inputEvents.Trigger(
+            publishInput (
                 Pointer(
                     SdlInput.mouseWheel
                         (readFloat 36)
@@ -384,7 +425,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
                 | SdlNative.EventFingerCanceled -> None, Set.empty
                 | _ -> None, Set.singleton Primary
 
-            inputEvents.Trigger(
+            publishInput (
                 Pointer(
                     SdlInput.touchPointer
                         fingerId
@@ -404,7 +445,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
             let penId = int64 (readUInt32 20)
             let buttons = SdlInput.penButtonsFromState (readUInt32 24)
 
-            inputEvents.Trigger(
+            publishInput (
                 Pointer(
                     SdlInput.penPointer
                         penId
@@ -423,7 +464,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
             let buttons = SdlInput.penButtonsFromState (readUInt32 24)
             let button = int (Marshal.ReadByte(buffer, 36))
 
-            inputEvents.Trigger(
+            publishInput (
                 Pointer(
                     SdlInput.penPointer
                         penId
@@ -440,7 +481,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
             let penId = int64 (readUInt32 20)
             let buttons = SdlInput.penButtonsFromState (readUInt32 24)
 
-            inputEvents.Trigger(
+            publishInput (
                 Pointer(
                     SdlInput.penPointer
                         penId
@@ -461,7 +502,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
 
             match SdlInput.penPressure (readInt 36) (readFloat 40) with
             | Some pressure ->
-                inputEvents.Trigger(
+                publishInput (
                     Pointer(
                         SdlInput.penPointer
                             penId
@@ -507,6 +548,20 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
 
                 if nativeWindow <> nativeint 0 then
                     SdlNative.SDL_SetWindowTitle(nativeWindow, value) |> ignore
+
+        // SDL sizes are logical points on every platform it supports, the same unit as Size.
+        member _.Resize(size: Size) =
+            if nativeWindow <> nativeint 0 then
+                SdlNative.SDL_SetWindowSize(
+                    nativeWindow,
+                    int (round (size.Width * density)),
+                    int (round (size.Height * density))
+                )
+                |> ignore
+
+        member _.SetFullscreen(fullscreen: bool) =
+            if nativeWindow <> nativeint 0 then
+                SdlNative.SDL_SetWindowFullscreen(nativeWindow, fullscreen) |> ignore
 
         member _.Metrics = metrics
         member _.ApplicationEvents = appEvents.Publish

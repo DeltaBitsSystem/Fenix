@@ -40,6 +40,7 @@
     <Project Path="src/Gpu/Fenix.Gpu/Fenix.Gpu.fsproj" />
     <Project Path="src/Fenix.Designer/Fenix.Designer.fsproj" />
     <Project Path="src/Fenix.Controls/Fenix.Controls.fsproj" />
+    <Project Path="src/Fenix.Icons/Fenix.Icons.fsproj" />
     <Project Path="src/Fenix.IDE/Fenix.IDE.fsproj" />
     <Project Path="src/Fenix.Ai/Fenix.Ai.fsproj" />
     <Project Path="src/Fenix.Terminal.Pty/Fenix.Terminal.Pty.fsproj" />

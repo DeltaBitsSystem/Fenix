@@ -162,6 +162,14 @@ module internal SdlNative =
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_SetWindowSize(nativeint window, int width, int height)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_SetWindowFullscreen(nativeint window, [<MarshalAs(UnmanagedType.I1)>] bool fullscreen)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
     extern bool SDL_ShowWindow(nativeint window)
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]

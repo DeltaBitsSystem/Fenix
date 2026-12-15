@@ -18,11 +18,22 @@ module ScrollContainer =
     [<Sealed>]
     type private ScrollSlot(initial: ScrollEntry) =
         member val Entry = initial with get, set
+        member val Dragging = false with get, set
+        member val DragStartY = 0f with get, set
+        member val DragStartOffset = 0f with get, set
 
     let private scrollbarWidth = 8f
     let private scrollbarMargin = 2f
     let private minimumThumb = 24f
     let private thumbRadius = 3f
+
+    /// One wheel notch arrives as a single unit from the platform. Treat it as
+    /// a comfortable page step instead of a single pixel; precise trackpad
+    /// deltas already come in pixels and pass through unchanged.
+    let wheelStep = 56f
+
+    let wheelPixels (delta: float32) =
+        if abs delta <= 1.5f then delta * wheelStep else delta
 
     let maxOffset (contentExtent: float32) (viewportExtent: float32) = max 0f (contentExtent - viewportExtent)
 
@@ -109,11 +120,69 @@ module ScrollContainer =
             cell.GetOrCreate(fun () -> ScrollSlot initial)
 
         let current = (slot ()).Entry
+        let mutable renderedRect: Rect option = None
+
+        let scrollbarGeometry () =
+            match renderedRect with
+            | None -> None
+            | Some rect ->
+                let entry = (slot ()).Entry
+                let track = scrollbarTrack rect
+
+                scrollbarThumb track entry.OffsetY entry.ContentHeight entry.ViewportHeight
+                |> Option.map (fun thumb -> track, thumb)
+
+        let scrollbarContains (point: Point) =
+            match scrollbarGeometry () with
+            | Some(track, _) -> track.Contains point
+            | None -> false
+
+        let beginScrollbar (point: Point) =
+            match scrollbarGeometry () with
+            | None -> ()
+            | Some(track, thumb) ->
+                let target = (slot ()).Entry
+
+                if thumb.Contains point then
+                    let dragged = slot ()
+                    dragged.Dragging <- true
+                    dragged.DragStartY <- point.Y
+                    dragged.DragStartOffset <- target.OffsetY
+                elif track.Contains point then
+                    let direction = if point.Y < thumb.Y then -1f else 1f
+                    let next = target.OffsetY + direction * target.ViewportHeight * 0.9f
+
+                    (slot ()).Entry <-
+                        { target with
+                            OffsetY = clampOffset next target.ContentHeight target.ViewportHeight }
+
+        let moveScrollbar (point: Point) =
+            let dragged = slot ()
+
+            if dragged.Dragging then
+                match scrollbarGeometry () with
+                | Some(track, thumb) ->
+                    let stored = dragged.Entry
+                    let travel = max 1f (track.Height - thumb.Height)
+                    let maximum = maxOffset stored.ContentHeight stored.ViewportHeight
+
+                    let next =
+                        dragged.DragStartOffset + (point.Y - dragged.DragStartY) / travel * maximum
+
+                    dragged.Entry <-
+                        { stored with
+                            OffsetY = clampOffset next stored.ContentHeight stored.ViewportHeight }
+                | None -> ()
+
+        let endScrollbar (point: Point) =
+            moveScrollbar point
+            (slot ()).Dragging <- false
 
         let extra =
             configured.Extra
             |> fun m -> m.Add(Keys.scrollX, box current.OffsetX)
             |> fun m -> m.Add(Keys.scrollY, box current.OffsetY)
+            |> fun m -> m.Add(ElementKeys.ScrollbarHit, box (fun (point: Point) -> scrollbarContains point))
 
         let renderCallback
             (canvas: ICanvas)
@@ -122,6 +191,7 @@ module ScrollContainer =
             (mt: string -> TextStyle -> TextMetrics)
             =
             let rect = result.Rect
+            renderedRect <- Some rect
             let contentWidth, contentHeight = paintedContentExtent rect result
             let stored = (slot ()).Entry
             let offsetX = clampOffset stored.OffsetX contentWidth rect.Width
@@ -171,6 +241,7 @@ module ScrollContainer =
 
         let handleScroll (delta: float32) =
             let stored = (slot ()).Entry
+            let delta = wheelPixels delta
 
             let next =
                 if stored.ViewportHeight <= 0f then
@@ -191,4 +262,7 @@ module ScrollContainer =
                     .Add(ElementKeys.ScrollOffset, box scrollOffset)
             Theme = Some theme
             RenderCallback = Some renderCallback
-            OnScroll = Some handleScroll }
+            OnScroll = Some handleScroll
+            OnPointerDown = Some beginScrollbar
+            OnPointerMove = Some moveScrollbar
+            OnPointerUp = Some endScrollbar }

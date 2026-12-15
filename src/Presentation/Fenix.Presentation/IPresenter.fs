@@ -3,6 +3,12 @@ namespace Fenix.Presentation
 open System
 open Fenix.Render
 
+/// The pixels of one presented window frame: RGBA, eight bits a channel, top row first.
+type CapturedFrame =
+    { Width: int
+      Height: int
+      Rgba: byte array }
+
 type IPresenter =
     inherit IDisposable
     abstract member BeginFrame: FrameInfo -> ICanvas option

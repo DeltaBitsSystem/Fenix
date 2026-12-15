@@ -31,21 +31,37 @@ type Rect =
 // DIMENSIONS
 // ════════════════════════════════════════════════════════════
 
+/// A size or an offset along one axis.
+/// `Px` is logical pixels, `Fr` a flex weight shared with siblings, `Percent` a share (0 to 100)
+/// of the parent's content box, `Fill` the whole content box and `Auto` the measured content.
 [<Struct>]
 type Dim =
     | Px of float32
     | Fr of float32
     | Auto
     | Fill
+    | Percent of percent: float32
 
 // ════════════════════════════════════════════════════════════
 // ENUMS
 // ════════════════════════════════════════════════════════════
 
+/// One track of a grid's column template: `Px` fixed, `Fr` a share of the width left after the
+/// other tracks, `Percent` a share of the grid's content width, `Auto` the widest cell in the
+/// column. `Fill` counts as `Fr 1`.
+type GridTemplate =
+    {
+        Columns: Dim list
+        /// Space between rows; `None` uses the container's gap, which always separates columns.
+        RowGap: float32 option
+    }
+
 type Direction =
     | Row
     | Column
     | Overlay
+    /// Children fill the cells left to right and wrap into auto-sized rows.
+    | Grid of GridTemplate
 
 type Justify =
     | Start
@@ -230,6 +246,8 @@ type ImageData =
 
 type ImageHandle = ImageHandle of ImageData
 
+/// Qualified access: a bare `Fill` must mean `Dim.Fill` in layout code that opens Fenix.Core.
+[<RequireQualifiedAccess>]
 type ImageFit =
     | Contain
     | Cover
@@ -350,28 +368,72 @@ module Size =
           Height = a.Height + (b.Height - a.Height) * t }
 
 // ════════════════════════════════════════════════════════════
+// POSITION
+// ════════════════════════════════════════════════════════════
+
+/// Where an absolutely placed child sits inside its parent's content box.
+/// Offsets take `Px` or `Percent`; any other `Dim` counts as unset. The child's `Anchor`
+/// (0 to 1 of its own size) lands on the point the offsets name, so `Left = Percent 50`
+/// with `Anchor.X = 0.5` centres it. Without an anchor, `Left`/`Top` pin the child's near
+/// edge and `Right`/`Bottom` its far edge. With both `Left` and `Right` set the child stretches
+/// between them, and the same for `Top` and `Bottom`.
+type Placement =
+    {
+        Left: Dim option
+        Top: Dim option
+        Right: Dim option
+        Bottom: Dim option
+        Anchor: Point option
+        /// Keeps the placed child inside the content box when its offsets would push it out.
+        ClampInside: bool
+    }
+
+    static member Default =
+        { Left = None
+          Top = None
+          Right = None
+          Bottom = None
+          Anchor = None
+          ClampInside = false }
+
+type Position =
+    /// Laid out by the parent's direction, taking space from its siblings.
+    | Flow
+    /// Measured on its own and placed against the parent's content box; takes no space
+    /// from siblings and is painted after them in child order.
+    | Absolute of Placement
+
+// ════════════════════════════════════════════════════════════
 // LAYOUT PROPS
 // ════════════════════════════════════════════════════════════
 
 type LayoutProps =
-    { Direction: Direction
-      Width: Dim option
-      Height: Dim option
-      MinWidth: float32 option
-      MaxWidth: float32 option
-      MinHeight: float32 option
-      MaxHeight: float32 option
-      Grow: float32
-      Shrink: float32
-      Basis: Dim option
-      Justify: Justify
-      Align: Align
-      AlignSelf: Align option
-      Wrap: Wrap
-      Gap: float32
-      Padding: Edges
-      Margin: Edges
-      Overflow: Overflow }
+    {
+        Direction: Direction
+        Width: Dim option
+        Height: Dim option
+        MinWidth: float32 option
+        MaxWidth: float32 option
+        MinHeight: float32 option
+        MaxHeight: float32 option
+        Grow: float32
+        Shrink: float32
+        Basis: Dim option
+        Justify: Justify
+        Align: Align
+        AlignSelf: Align option
+        Wrap: Wrap
+        Gap: float32
+        Padding: Edges
+        Margin: Edges
+        Overflow: Overflow
+        /// Width divided by height. Fills in the size the props leave open, or fits the node
+        /// inside the space it is given when neither axis is set.
+        AspectRatio: float32 option
+        Position: Position
+        /// Number of grid columns this child covers; ignored outside a grid.
+        GridSpan: int
+    }
 
     static member Default =
         { Direction = Direction.Row
@@ -391,7 +453,10 @@ type LayoutProps =
           Gap = 0f
           Padding = Edges.Zero
           Margin = Edges.Zero
-          Overflow = Overflow.Visible }
+          Overflow = Overflow.Visible
+          AspectRatio = None
+          Position = Flow
+          GridSpan = 1 }
 
 // ════════════════════════════════════════════════════════════
 // LAYOUT NODE (minimal type for layout computation)

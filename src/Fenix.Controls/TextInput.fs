@@ -67,17 +67,17 @@ module TextInput =
         member val LastRect: Rect option = None with get, set
         member val LastMeasure: (string -> TextStyle -> TextMetrics) option = None with get, set
         member val LastStyle: TextStyle option = None with get, set
+        member val LastPadding = 8f with get, set
         member val PressedColumn: int option = None with get, set
 
-    let create
-        (theme: ExtendedTheme)
+    let private createCore
+        (forcedTheme: Theme option)
         (text: string)
         (placeholder: string)
         (props: Prop list)
         (onChanged: string -> unit)
         : Element =
         let cell = StateCell("textInput")
-        let padding = theme.Input.Padding.Left
 
         let runtime () =
             cell.GetOrCreate(fun () -> TextInputRuntime text)
@@ -143,6 +143,13 @@ module TextInput =
             =
             let rt = runtime ()
 
+            let theme =
+                element.Theme
+                |> Option.orElse forcedTheme
+                |> Option.defaultValue ExtendedTheme.Default
+
+            let padding = theme.Input.Padding.Left
+
             if rt.ModelText <> text then
                 if Editing.text rt.Session <> text then
                     rt.Session <- Editing.ofText text
@@ -194,9 +201,16 @@ module TextInput =
             (runtime ()).LastRect <- Some result.Rect
             (runtime ()).LastMeasure <- Some mt
             (runtime ()).LastStyle <- Some ts
+            (runtime ()).LastPadding <- padding
+
+            let invalid =
+                match element.Extra.TryFind "controls.invalid" with
+                | Some(:? bool as value) -> value
+                | _ -> false
 
             let borderColor =
                 if not enabled then theme.Input.DisabledText
+                elif invalid then theme.Danger
                 elif focused then theme.Input.FocusBorder
                 elif pressed then theme.Input.FocusBorder
                 elif hovered then theme.Input.HoverBorder
@@ -262,7 +276,7 @@ module TextInput =
             match (runtime ()).LastRect, (runtime ()).LastMeasure, (runtime ()).LastStyle with
             | Some rect, Some mt, Some style ->
                 let value = displayValue (currentText ())
-                let x = point.X - (rect.X + padding) + (runtime ()).ScrollX
+                let x = point.X - (rect.X + (runtime ()).LastPadding) + (runtime ()).ScrollX
                 Some(columnAt mt style value x)
             | _ -> None
 
@@ -346,7 +360,7 @@ module TextInput =
 
         { elem with
             Extra = extra
-            Theme = Some theme
+            Theme = forcedTheme
             OnTextChanged = Some handleText
             OnKeyDown = Some handleKey
             OnCopy = if masked then None else Some copyText
@@ -363,4 +377,22 @@ module TextInput =
             { Semantics.Default with
                 Role = Some Role.TextBox
                 Name = if placeholder = "" then None else Some placeholder
-                Value = if masked then None else Some text }
+                Value = if masked then None else Some text
+                Invalid =
+                    match elem.Extra.TryFind "controls.invalid" with
+                    | Some(:? bool as value) -> value
+                    | _ -> false }
+
+    let create
+        (theme: ExtendedTheme)
+        (text: string)
+        (placeholder: string)
+        (props: Prop list)
+        (onChanged: string -> unit)
+        : Element =
+        createCore (Some theme) text placeholder props onChanged
+
+    /// Props-first form: the theme comes from the injected tree, never passed. Prefer this in
+    /// new code; `create` stays for callers that already hold a theme value.
+    let createInContext (text: string) (placeholder: string) (props: Prop list) (onChanged: string -> unit) : Element =
+        createCore None text placeholder props onChanged

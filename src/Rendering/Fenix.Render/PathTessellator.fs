@@ -193,34 +193,34 @@ module PathTessellator =
 
         for command in path.Commands do
             match command with
-            | MoveTo point ->
+            | PathCommand.MoveTo point ->
                 finishContour false
                 current <- point
                 contourStart <- point
                 append point
                 hasPoint <- true
-            | LineTo point ->
+            | PathCommand.LineTo point ->
                 if not hasPoint then
                     append current
                     hasPoint <- true
 
                 append point
                 current <- point
-            | QuadraticTo(control, finish) ->
+            | PathCommand.QuadraticTo(control, finish) ->
                 if not hasPoint then
                     append current
                     hasPoint <- true
 
                 flattenQuadratic current control finish
                 current <- finish
-            | CubicTo(control1, control2, finish) ->
+            | PathCommand.CubicTo(control1, control2, finish) ->
                 if not hasPoint then
                     append current
                     hasPoint <- true
 
                 flattenCubic current control1 control2 finish
                 current <- finish
-            | ArcTo(center, radiusX, radiusY, startAngle, sweepAngle) ->
+            | PathCommand.ArcTo(center, radiusX, radiusY, startAngle, sweepAngle) ->
                 let startPoint =
                     point (center.X + cos startAngle * radiusX) (center.Y + sin startAngle * radiusY)
 
@@ -235,7 +235,7 @@ module PathTessellator =
                     point
                         (center.X + cos (startAngle + sweepAngle) * radiusX)
                         (center.Y + sin (startAngle + sweepAngle) * radiusY)
-            | Close ->
+            | PathCommand.Close ->
                 if hasPoint then
                     append contourStart
                     finishContour true

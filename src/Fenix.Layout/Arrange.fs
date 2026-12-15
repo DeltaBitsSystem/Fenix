@@ -29,7 +29,9 @@ let private flexBaseSize availableMain isRow (child: LayoutNode, result: Measure
     | Some(Dim.Px value) -> max 0f value
     | Some Dim.Fill -> max 0f availableMain
     | Some(Fr _) -> 0f
-    | Some Auto -> mainSize isRow result.DesiredSize
+    | Some Auto
+    | Some(Percent _) -> mainSize isRow result.DesiredSize
+    | None when Measure.scrollTakesLeftover isRow child -> 0f
     | None ->
         match mainDim isRow child.Layout with
         | Some(Fr _) -> 0f
@@ -59,6 +61,10 @@ let private arrangeMainSizes
         let minimum = Option.defaultValue 0f (mainMin isRow child.Layout)
         let maximum = Option.defaultValue infinityf (mainMax isRow child.Layout)
         sizes.[i] <- min maximum (max minimum sizes.[i])
+
+    let floors =
+        children
+        |> Array.map (fun (child, _) -> Option.defaultValue 0f (Resolve.shrinkFloor isRow child.Layout))
 
     let redistribute isGrow space =
         let mutable remaining = space
@@ -100,7 +106,7 @@ let private arrangeMainSizes
                             child.Layout.Shrink
 
                     let share = remaining * weight / weightTotal
-                    let minimum = Option.defaultValue 0f (mainMin isRow child.Layout)
+                    let minimum = floors.[i]
                     let maximum = Option.defaultValue infinityf (mainMax isRow child.Layout)
                     let oldSize = sizes.[i]
 
@@ -229,16 +235,27 @@ let rec private positionLine
                 | _ -> false
 
             let explicitCross =
-                match (if isRow then c.Layout.Height else c.Layout.Width) with
-                | Some(Dim.Px _) -> true
-                | _ -> false
+                c.Layout.AspectRatio.IsSome
+                || match (if isRow then c.Layout.Height else c.Layout.Width) with
+                   | Some(Dim.Px _) -> true
+                   | _ -> false
+
+            // Fill and stretch still honour the child's own bounds, so a capped column centres.
+            let crossMinimum =
+                Option.defaultValue 0f (if isRow then c.Layout.MinHeight else c.Layout.MinWidth)
+
+            let crossMaximum =
+                Option.defaultValue infinityf (if isRow then c.Layout.MaxHeight else c.Layout.MaxWidth)
+
+            let bounded value =
+                min crossMaximum (max crossMinimum value)
 
             let childCross =
                 if fillCross then
-                    crossSpace
+                    bounded (crossSpace - marginCross) + marginCross
                 else
                     match align with
-                    | Align.Stretch when not explicitCross -> crossSpace
+                    | Align.Stretch when not explicitCross -> bounded (crossSpace - marginCross) + marginCross
                     | _ -> crossSize isRow desired
 
             let crossPos =
@@ -271,6 +288,64 @@ let rec private positionLine
 
             arrange childRect c r)
 
+and private arrangeAbsolute (contentRect: Rect) (child: LayoutNode) (result: MeasureResult) =
+    match child.Layout.Position with
+    | Absolute placement ->
+        let margin = child.Layout.Margin
+
+        let size =
+            { Width = max 0f (result.DesiredSize.Width - margin.Left - margin.Right)
+              Height = max 0f (result.DesiredSize.Height - margin.Top - margin.Bottom) }
+
+        arrange (Resolve.place contentRect placement margin size) child result
+    | Flow -> arrange contentRect child result
+
+and private arrangeGrid (contentRect: Rect) (layout: LayoutProps) (template: GridTemplate) (children: LayoutNode[]) =
+    let columnGap = max 0f layout.Gap
+    let rowGap = max 0f (defaultArg template.RowGap layout.Gap)
+
+    let widths, cells, rowHeights, results =
+        Measure.gridSolve Measure.measure template columnGap contentRect.Width children
+
+    let columnStarts = Resolve.trackStarts widths columnGap
+    let rowStarts = Resolve.trackStarts rowHeights rowGap
+
+    Array.mapi
+        (fun index (child: LayoutNode) ->
+            let cell: Resolve.GridCell = cells[index]
+            let result: MeasureResult = results[index]
+            let margin = child.Layout.Margin
+            let cellWidth = Resolve.spanWidth widths columnGap cell
+            let rowHeight = rowHeights[cell.Row]
+            let align = Option.defaultValue layout.Align child.Layout.AlignSelf
+
+            let width =
+                match child.Layout.Width with
+                | Some(Dim.Px value) -> min value cellWidth
+                | _ -> cellWidth
+
+            let height =
+                match align, child.Layout.Height with
+                | _, Some(Dim.Px value) -> min value rowHeight
+                | Align.Stretch, _ -> rowHeight
+                | _ -> min rowHeight result.DesiredSize.Height
+
+            let y =
+                match align with
+                | Align.Center -> (rowHeight - height) / 2f
+                | Align.End -> rowHeight - height
+                | Align.Start
+                | Align.Stretch -> 0f
+
+            let rect =
+                { X = contentRect.X + columnStarts[cell.Column] + margin.Left
+                  Y = contentRect.Y + rowStarts[cell.Row] + y + margin.Top
+                  Width = max 0f (width - margin.Left - margin.Right)
+                  Height = max 0f (height - margin.Top - margin.Bottom) }
+
+            arrange rect child result)
+        children
+
 and arrange (rect: Rect) (node: LayoutNode) (measureResult: MeasureResult) : ArrangeResult =
     node.IsArrangeValid <- true
     let p = node.Layout
@@ -284,89 +359,113 @@ and arrange (rect: Rect) (node: LayoutNode) (measureResult: MeasureResult) : Arr
 
     if node.Children.Length = 0 then
         { Rect = rect; Children = [||] }
-    elif p.Direction = Direction.Overlay then
-        let children =
-            Array.map2
-                (fun (child: LayoutNode) (result: MeasureResult) ->
-                    let margin = child.Layout.Margin
-                    let availableWidth = max 0f (contentRect.Width - margin.Left - margin.Right)
-                    let availableHeight = max 0f (contentRect.Height - margin.Top - margin.Bottom)
-
-                    let width =
-                        match child.Layout.Width with
-                        | Some Dim.Fill -> availableWidth
-                        | Some(Dim.Px value) -> max 0f value
-                        | _ -> max 0f (min (result.DesiredSize.Width - margin.Left - margin.Right) availableWidth)
-
-                    let height =
-                        match child.Layout.Height with
-                        | Some Dim.Fill -> availableHeight
-                        | Some(Dim.Px value) -> max 0f value
-                        | _ -> max 0f (min (result.DesiredSize.Height - margin.Top - margin.Bottom) availableHeight)
-
-                    let childRect =
-                        { X = contentRect.X + margin.Left
-                          Y = contentRect.Y + margin.Top
-                          Width = width
-                          Height = height }
-
-                    arrange childRect child result)
-                node.Children
-                measureResult.Children
-
-        { Rect = rect; Children = children }
     else
-        let pairs = Array.zip node.Children measureResult.Children
+        let contentConstraint =
+            { MinWidth = 0f
+              MaxWidth = contentRect.Width
+              MinHeight = 0f
+              MaxHeight = contentRect.Height }
 
-        if p.Wrap = Wrap.Wrap then
-            let gap = max 0f p.Gap
-            let contentMain = mainRect isRow contentRect
-            let lines = ResizeArray<ResizeArray<LayoutNode * MeasureResult>>()
-            let mutable currentLine = ResizeArray<LayoutNode * MeasureResult>()
-            let mutable lineMainUsed = 0f
+        let children = Measure.resolveChildren node contentConstraint
+        let results: ArrangeResult[] = Array.zeroCreate children.Length
 
-            for (c, r) in pairs do
-                let childMain = mainSize isRow r.DesiredSize
+        let flowIndexes =
+            [| 0 .. children.Length - 1 |]
+            |> Array.filter (fun index -> not (Resolve.isAbsolute children[index]))
 
-                let willFit =
-                    lineMainUsed = 0f
-                    || (lineMainUsed + childMain + (if currentLine.Count > 0 then gap else 0f))
-                       <= contentMain
+        for index in 0 .. children.Length - 1 do
+            if Resolve.isAbsolute children[index] then
+                results[index] <- arrangeAbsolute contentRect children[index] measureResult.Children[index]
 
-                if willFit then
-                    if currentLine.Count > 0 then
-                        lineMainUsed <- lineMainUsed + gap
+        let flowChildren = flowIndexes |> Array.map (fun index -> children[index])
 
-                    lineMainUsed <- lineMainUsed + childMain
-                    currentLine.Add(c, r)
-                else
+        let flowMeasures =
+            flowIndexes |> Array.map (fun index -> measureResult.Children[index])
+
+        let flowResults =
+            match p.Direction with
+            | Direction.Overlay ->
+                Array.map2
+                    (fun (child: LayoutNode) (result: MeasureResult) ->
+                        let margin = child.Layout.Margin
+                        let availableWidth = max 0f (contentRect.Width - margin.Left - margin.Right)
+                        let availableHeight = max 0f (contentRect.Height - margin.Top - margin.Bottom)
+
+                        let width =
+                            match child.Layout.Width with
+                            | Some Dim.Fill -> availableWidth
+                            | Some(Dim.Px value) -> max 0f value
+                            | _ -> max 0f (min (result.DesiredSize.Width - margin.Left - margin.Right) availableWidth)
+
+                        let height =
+                            match child.Layout.Height with
+                            | Some Dim.Fill -> availableHeight
+                            | Some(Dim.Px value) -> max 0f value
+                            | _ ->
+                                max 0f (min (result.DesiredSize.Height - margin.Top - margin.Bottom) availableHeight)
+
+                        let childRect =
+                            { X = contentRect.X + margin.Left
+                              Y = contentRect.Y + margin.Top
+                              Width = width
+                              Height = height }
+
+                        arrange childRect child result)
+                    flowChildren
+                    flowMeasures
+            | Direction.Grid template -> arrangeGrid contentRect p template flowChildren
+            | Direction.Row
+            | Direction.Column ->
+                let pairs = Array.zip flowChildren flowMeasures
+
+                if p.Wrap = Wrap.Wrap then
+                    let gap = max 0f p.Gap
+                    let contentMain = mainRect isRow contentRect
+                    let lines = ResizeArray<ResizeArray<LayoutNode * MeasureResult>>()
+                    let mutable currentLine = ResizeArray<LayoutNode * MeasureResult>()
+                    let mutable lineMainUsed = 0f
+
+                    for (c, r) in pairs do
+                        let childMain = mainSize isRow r.DesiredSize
+
+                        let willFit =
+                            lineMainUsed = 0f
+                            || (lineMainUsed + childMain + (if currentLine.Count > 0 then gap else 0f))
+                               <= contentMain
+
+                        if willFit then
+                            if currentLine.Count > 0 then
+                                lineMainUsed <- lineMainUsed + gap
+
+                            lineMainUsed <- lineMainUsed + childMain
+                            currentLine.Add(c, r)
+                        else
+                            if currentLine.Count > 0 then
+                                lines.Add(currentLine)
+
+                            currentLine <- ResizeArray<LayoutNode * MeasureResult>()
+                            currentLine.Add(c, r)
+                            lineMainUsed <- childMain
+
                     if currentLine.Count > 0 then
                         lines.Add(currentLine)
 
-                    currentLine <- ResizeArray<LayoutNode * MeasureResult>()
-                    currentLine.Add(c, r)
-                    lineMainUsed <- childMain
+                    let allResults = ResizeArray<ArrangeResult>()
+                    let mutable crossAccum = 0f
 
-            if currentLine.Count > 0 then
-                lines.Add(currentLine)
+                    for line in lines do
+                        let lineArr = line.ToArray()
 
-            let allResults = ResizeArray<ArrangeResult>()
-            let mutable crossAccum = 0f
+                        let lineCross =
+                            lineArr |> Array.map (fun (_, r) -> crossSize isRow r.DesiredSize) |> Array.max
 
-            for line in lines do
-                let lineArr = line.ToArray()
+                        let arranged = positionLine contentRect lineArr crossAccum lineCross p isRow
+                        allResults.AddRange(arranged)
+                        crossAccum <- crossAccum + lineCross + gap
 
-                let lineCross =
-                    lineArr |> Array.map (fun (_, r) -> crossSize isRow r.DesiredSize) |> Array.max
+                    allResults.ToArray()
+                else
+                    positionLine contentRect pairs 0f (crossRect isRow contentRect) p isRow
 
-                let arranged = positionLine contentRect lineArr crossAccum lineCross p isRow
-                allResults.AddRange(arranged)
-                crossAccum <- crossAccum + lineCross + gap
-
-            { Rect = rect
-              Children = allResults.ToArray() }
-        else
-            let contentCross = crossRect isRow contentRect
-            let arranged = positionLine contentRect pairs 0f contentCross p isRow
-
-            { Rect = rect; Children = arranged }
+        Array.iteri (fun position index -> results[index] <- flowResults[position]) flowIndexes
+        { Rect = rect; Children = results }

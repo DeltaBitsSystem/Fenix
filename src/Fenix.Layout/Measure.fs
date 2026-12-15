@@ -47,6 +47,14 @@ module private AxisHelpers =
         else
             p.Margin.Top + p.Margin.Bottom
 
+    let shrinkFloor isRow (p: LayoutProps) = Resolve.shrinkFloor isRow p
+
+    let crossMin isRow (p: LayoutProps) =
+        if isRow then p.MinHeight else p.MinWidth
+
+    let crossMax isRow (p: LayoutProps) =
+        if isRow then p.MaxHeight else p.MaxWidth
+
     let marginCross isRow (p: LayoutProps) =
         if isRow then
             p.Margin.Top + p.Margin.Bottom
@@ -63,15 +71,56 @@ let private applyDeclaredDimensions (node: LayoutNode) (constraint': LayoutConst
     let margin = node.Layout.Margin
     let desired = Size.deflate margin desiredWithMargin
 
+    // Fill against an unbounded constraint has nothing to fill and keeps the content size; the
+    // parent's arrange pass still stretches it to the slot it gives.
     let resolve dimension maximum current marginSize =
         match dimension with
         | Some(Dim.Px value) -> value
-        | Some Dim.Fill -> max 0f (maximum - marginSize)
+        | Some Dim.Fill when Resolve.isFinite maximum -> max 0f (maximum - marginSize)
+        | Some(Dim.Percent percent) when Resolve.isFinite maximum -> max 0f ((maximum - marginSize) * percent / 100f)
         | _ -> current
 
+    let marginWidth = margin.Left + margin.Right
+    let marginHeight = margin.Top + margin.Bottom
+
     let sized =
-        { Width = resolve node.Layout.Width constraint'.MaxWidth desired.Width (margin.Left + margin.Right)
-          Height = resolve node.Layout.Height constraint'.MaxHeight desired.Height (margin.Top + margin.Bottom) }
+        { Width = resolve node.Layout.Width constraint'.MaxWidth desired.Width marginWidth
+          Height = resolve node.Layout.Height constraint'.MaxHeight desired.Height marginHeight }
+
+    let declared dimension maximum =
+        match dimension with
+        | Some(Dim.Px _)
+        | Some(Dim.Percent _) -> true
+        | Some Dim.Fill -> Resolve.isFinite maximum
+        | _ -> false
+
+    let sized =
+        match node.Layout.AspectRatio with
+        | Some ratio when ratio > 0f ->
+            let maxWidth = constraint'.MaxWidth - marginWidth
+            let maxHeight = constraint'.MaxHeight - marginHeight
+
+            match
+                declared node.Layout.Width constraint'.MaxWidth, declared node.Layout.Height constraint'.MaxHeight
+            with
+            | true, true -> sized
+            | true, false ->
+                { sized with
+                    Height = sized.Width / ratio }
+            | false, true ->
+                { sized with
+                    Width = sized.Height * ratio }
+            | false, false ->
+                let width =
+                    match Resolve.isFinite maxWidth, Resolve.isFinite maxHeight with
+                    | true, true -> min maxWidth (maxHeight * ratio)
+                    | true, false -> maxWidth
+                    | false, true -> maxHeight * ratio
+                    | false, false -> sized.Width
+
+                { Width = max 0f width
+                  Height = max 0f width / ratio }
+        | _ -> sized
 
     constraint'.Clamp(Size.inflate margin sized)
 
@@ -139,7 +188,8 @@ let private childConstraint (child: LayoutNode) (contentConstraint: LayoutConstr
         | Some Dim.Fill -> crossAvail
         | None
         | Some Auto
-        | Some(Fr _) -> crossAvail
+        | Some(Fr _)
+        | Some(Percent _) -> crossAvail
 
     if isRow then
         { MinWidth = 0f
@@ -173,7 +223,7 @@ let private redistributeSpace (pairs: (LayoutNode * MeasureResult)[]) (space: fl
             else
                 (fun c -> c.Layout.Shrink)
 
-        let getBound = if isGrow then mainMax isRow else mainMin isRow
+        let getBound = if isGrow then mainMax isRow else shrinkFloor isRow
         let defaultBound = if isGrow then infinityf else 0f
 
         let rec loop
@@ -241,6 +291,15 @@ let private applyGrow (pairs: (LayoutNode * MeasureResult)[]) (remaining: float3
 let private applyShrink (pairs: (LayoutNode * MeasureResult)[]) (overflow: float32) isRow =
     redistributeSpace pairs overflow isRow Shrink
 
+/// A growing scroll container is there to take the space its siblings leave. Starting it from
+/// zero instead of its content keeps a long list from squeezing the fixed chrome around it.
+let scrollTakesLeftover isRow (child: LayoutNode) =
+    child.Layout.Grow > 0f
+    && child.Layout.Overflow = Overflow.Scroll
+    && (match mainDim isRow child.Layout with
+        | Some(Dim.Px _) -> false
+        | _ -> true)
+
 let private applyBasis (pairs: (LayoutNode * MeasureResult)[]) (availableMain: float32) isRow =
     pairs
     |> Array.map (fun (c, r) ->
@@ -248,7 +307,9 @@ let private applyBasis (pairs: (LayoutNode * MeasureResult)[]) (availableMain: f
             match c.Layout.Basis with
             | Some(Dim.Px value) -> Some value
             | Some Dim.Fill -> Some availableMain
-            | _ -> None
+            | Some _ -> None
+            | None when scrollTakesLeftover isRow c -> Some 0f
+            | None -> None
 
         match basis with
         | Some value ->
@@ -266,12 +327,17 @@ let private applyCrossStretch (pairs: (LayoutNode * MeasureResult)[]) isRow (par
         let crossDim = crossDim isRow c.Layout
 
         let explicitCross =
-            match crossDim with
-            | Some(Dim.Px _) -> true
-            | _ -> false
+            c.Layout.AspectRatio.IsSome
+            || match crossDim with
+               | Some(Dim.Px _) -> true
+               | _ -> false
 
         if align = Stretch && not explicitCross then
-            let targetCross = max (crossSize isRow r.DesiredSize) lineCross
+            let targetCross =
+                max (crossSize isRow r.DesiredSize) lineCross
+                |> max (Option.defaultValue 0f (crossMin isRow c.Layout))
+                |> min (Option.defaultValue infinityf (crossMax isRow c.Layout))
+
             let adjusted = setCross isRow targetCross r.DesiredSize
             (c, { r with DesiredSize = adjusted })
         else
@@ -398,6 +464,109 @@ let mutable private totalMeasureCalls = 0
 let resetStats () = totalMeasureCalls <- 0
 let getMeasureCount () = totalMeasureCalls
 
+/// The constraint an absolutely placed child is measured under: the parent's content box, less
+/// its margins. Offsets on both sides were already turned into a pixel size by `Resolve.child`.
+let private absoluteConstraint (contentConstraint: LayoutConstraint) =
+    { MinWidth = 0f
+      MaxWidth = contentConstraint.MaxWidth
+      MinHeight = 0f
+      MaxHeight = contentConstraint.MaxHeight }
+
+/// Rewrites relative sizes of every child against this node's content box. On a scroll axis the
+/// content box is unbounded and the finite viewport is passed instead.
+let resolveChildren (node: LayoutNode) (contentConstraint: LayoutConstraint) =
+    let isRow = node.Layout.Direction = Direction.Row
+    let scrolls = node.Layout.Overflow = Overflow.Scroll
+
+    let viewportWidth =
+        if scrolls && isRow then
+            Some contentConstraint.MaxWidth
+        else
+            None
+
+    let viewportHeight =
+        if scrolls && not isRow then
+            Some contentConstraint.MaxHeight
+        else
+            None
+
+    let width =
+        if viewportWidth.IsSome then
+            infinityf
+        else
+            contentConstraint.MaxWidth
+
+    let height =
+        if viewportHeight.IsSome then
+            infinityf
+        else
+            contentConstraint.MaxHeight
+
+    node.Children
+    |> Array.map (Resolve.child width height viewportWidth viewportHeight)
+
+/// Measures grid cells: track widths from the template, each cell at its span's width, each row
+/// as tall as its tallest cell. Shared with arrange through `Resolve`, so both passes agree.
+let gridSolve
+    (measure: LayoutConstraint -> LayoutNode -> MeasureResult)
+    (template: GridTemplate)
+    (columnGap: float32)
+    (contentWidth: float32)
+    (children: LayoutNode[])
+    =
+    let columnCount = max 1 template.Columns.Length
+    let cells = Resolve.gridCells columnCount children
+
+    let unbounded =
+        { MinWidth = 0f
+          MaxWidth = infinityf
+          MinHeight = 0f
+          MaxHeight = infinityf }
+
+    let autoWidth column =
+        Array.zip children cells
+        |> Array.filter (fun (_, cell) -> cell.Column = column && cell.Span = 1)
+        |> Array.fold (fun widest (child, _) -> max widest (measure unbounded child).DesiredSize.Width) 0f
+
+    let widths = Resolve.gridColumns template columnGap contentWidth autoWidth
+
+    let results =
+        Array.map2
+            (fun (child: LayoutNode) cell ->
+                let width = Resolve.spanWidth widths columnGap cell
+
+                measure
+                    { MinWidth = 0f
+                      MaxWidth = width
+                      MinHeight = 0f
+                      MaxHeight = infinityf }
+                    child)
+            children
+            cells
+
+    let rowCount =
+        if cells.Length = 0 then
+            0
+        else
+            (cells |> Array.map _.Row |> Array.max) + 1
+
+    let rowHeights = Array.zeroCreate<float32> rowCount
+
+    Array.iter2
+        (fun (cell: Resolve.GridCell) (result: MeasureResult) ->
+            rowHeights[cell.Row] <- max rowHeights[cell.Row] result.DesiredSize.Height)
+        cells
+        results
+
+    widths, cells, rowHeights, results
+
+let private finishMeasure (node: LayoutNode) (constraint': LayoutConstraint) (result: MeasureResult) =
+    node.CachedConstraint <- Some constraint'
+    node.CachedMeasure <- Some result
+    node.IsMeasureValid <- true
+    measureDepth <- measureDepth - 1
+    result
+
 let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResult =
     if
         node.IsMeasureValid
@@ -414,6 +583,9 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
         let isRow = node.Layout.Direction = Direction.Row
 
         if node.Children.Length = 0 then
+            let bounded value =
+                if Resolve.isFinite value then value else 0f
+
             let desired =
                 match node.MeasureContent with
                 | Some cb -> Size.inflate node.Layout.Padding (cb contentConstraint)
@@ -421,141 +593,204 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
                     { Width =
                         match node.Layout.Width with
                         | Some(Dim.Px w) -> w
-                        | Some Dim.Fill -> contentConstraint.MaxWidth
+                        | Some Dim.Fill -> bounded contentConstraint.MaxWidth
                         | _ -> 0f
                       Height =
                         match node.Layout.Height with
                         | Some(Dim.Px h) -> h
-                        | Some Dim.Fill -> contentConstraint.MaxHeight
+                        | Some Dim.Fill -> bounded contentConstraint.MaxHeight
                         | _ -> 0f }
 
             let withMargin = Size.inflate node.Layout.Margin desired
 
-            let result =
+            finishMeasure
+                node
+                constraint'
                 { DesiredSize = applyDeclaredDimensions node nodeConstraint withMargin
                   Children = [||] }
-
-            node.CachedConstraint <- Some constraint'
-            node.CachedMeasure <- Some result
-            node.IsMeasureValid <- true
-            measureDepth <- measureDepth - 1
-            result
-        elif node.Layout.Direction = Direction.Overlay then
-            let childResults =
-                node.Children |> Array.map (fun child -> child, measure contentConstraint child)
-
-            let maxWidth =
-                childResults
-                |> Array.map (fun (_, result) -> result.DesiredSize.Width)
-                |> fun values -> if values.Length = 0 then 0f else Array.max values
-
-            let maxHeight =
-                childResults
-                |> Array.map (fun (_, result) -> result.DesiredSize.Height)
-                |> fun values -> if values.Length = 0 then 0f else Array.max values
-
-            let desired =
-                { Width = maxWidth + node.Layout.Padding.Left + node.Layout.Padding.Right
-                  Height = maxHeight + node.Layout.Padding.Top + node.Layout.Padding.Bottom }
-
-            let withMargin = Size.inflate node.Layout.Margin desired
-
-            let result =
-                { DesiredSize = applyDeclaredDimensions node nodeConstraint withMargin
-                  Children = childResults |> Array.map snd }
-
-            node.CachedConstraint <- Some constraint'
-            node.CachedMeasure <- Some result
-            node.IsMeasureValid <- true
-            measureDepth <- measureDepth - 1
-            result
         else
-            // A scroll container measures its content unbounded along the
-            // scrolling axis, so content keeps its natural size and the
-            // viewport scrolls over it instead of shrinking it to fit.
-            let childContent =
-                match node.Layout.Overflow with
-                | Overflow.Scroll when isRow ->
-                    { contentConstraint with
-                        MaxWidth = infinityf }
-                | Overflow.Scroll ->
-                    { contentConstraint with
-                        MaxHeight = infinityf }
-                | _ -> contentConstraint
+            let children = resolveChildren node contentConstraint
+            let results: MeasureResult[] = Array.zeroCreate children.Length
 
-            let availableMain =
-                if isRow then
-                    childContent.MaxWidth
-                else
-                    childContent.MaxHeight
+            for index in 0 .. children.Length - 1 do
+                if Resolve.isAbsolute children[index] then
+                    results[index] <- measure (absoluteConstraint contentConstraint) children[index]
 
-            let availableCross =
-                if isRow then
-                    childContent.MaxHeight
-                else
-                    childContent.MaxWidth
+            let flowIndexes =
+                [| 0 .. children.Length - 1 |]
+                |> Array.filter (fun index -> not (Resolve.isAbsolute children[index]))
 
-            if depth = 1 then
-                Logger.debugLazy LogArea.Layout (obj ()) (fun () ->
-                    sprintf
-                        "measure[%d] dir=%A children=%d availMain=%.0f availCross=%.0f"
-                        depth
-                        node.Layout.Direction
-                        node.Children.Length
-                        availableMain
-                        availableCross)
+            let flowChildren = flowIndexes |> Array.map (fun index -> children[index])
 
-            let gap = max 0f node.Layout.Gap
+            let store (flowResults: MeasureResult[]) =
+                Array.iteri (fun position index -> results[index] <- flowResults[position]) flowIndexes
 
-            let childrenWithFr =
-                if System.Single.IsFinite availableMain then
-                    resolveFr node.Children availableMain isRow
-                else
-                    node.Children
+            let finish (desired: Size) =
+                let withMargin = Size.inflate node.Layout.Margin desired
 
-            let totalGrow =
-                childrenWithFr |> Array.sumBy (fun child -> max 0f child.Layout.Grow)
+                finishMeasure
+                    node
+                    constraint'
+                    { DesiredSize = applyDeclaredDimensions node nodeConstraint (nodeConstraint.Clamp withMargin)
+                      Children = results }
 
-            let growMainCaps =
-                if totalGrow <= 0f || not (System.Single.IsFinite availableMain) then
-                    Array.create childrenWithFr.Length None
-                else
-                    let totalGap = gap * max 0f (float32 (childrenWithFr.Length - 1))
+            match node.Layout.Direction with
+            | Direction.Overlay ->
+                let flowResults = flowChildren |> Array.map (measure contentConstraint)
+                store flowResults
 
-                    let fixedMain =
+                let widest selector =
+                    if flowResults.Length = 0 then
+                        0f
+                    else
+                        flowResults
+                        |> Array.map (fun result -> selector result.DesiredSize)
+                        |> Array.max
+
+                finish
+                    { Width = widest _.Width + node.Layout.Padding.Left + node.Layout.Padding.Right
+                      Height = widest _.Height + node.Layout.Padding.Top + node.Layout.Padding.Bottom }
+            | Direction.Grid template ->
+                let columnGap = max 0f node.Layout.Gap
+                let rowGap = max 0f (defaultArg template.RowGap node.Layout.Gap)
+
+                let widths, _, rowHeights, flowResults =
+                    gridSolve measure template columnGap contentConstraint.MaxWidth flowChildren
+
+                store flowResults
+
+                let fills =
+                    Resolve.isFinite contentConstraint.MaxWidth
+                    && template.Columns
+                       |> List.exists (function
+                           | Dim.Fr _
+                           | Dim.Fill -> true
+                           | _ -> false)
+
+                let width =
+                    if fills then
+                        contentConstraint.MaxWidth
+                    else
+                        Array.sum widths + columnGap * float32 (max 0 (widths.Length - 1))
+
+                let height = Array.sum rowHeights + rowGap * float32 (max 0 (rowHeights.Length - 1))
+
+                finish
+                    { Width = width + node.Layout.Padding.Left + node.Layout.Padding.Right
+                      Height = height + node.Layout.Padding.Top + node.Layout.Padding.Bottom }
+            | Direction.Row
+            | Direction.Column ->
+                // A scroll container measures its content unbounded along the
+                // scrolling axis, so content keeps its natural size and the
+                // viewport scrolls over it instead of shrinking it to fit.
+                let childContent =
+                    match node.Layout.Overflow with
+                    | Overflow.Scroll when isRow ->
+                        { contentConstraint with
+                            MaxWidth = infinityf }
+                    | Overflow.Scroll ->
+                        { contentConstraint with
+                            MaxHeight = infinityf }
+                    | _ -> contentConstraint
+
+                let availableMain =
+                    if isRow then
+                        childContent.MaxWidth
+                    else
+                        childContent.MaxHeight
+
+                let availableCross =
+                    if isRow then
+                        childContent.MaxHeight
+                    else
+                        childContent.MaxWidth
+
+                if depth = 1 then
+                    Logger.debugLazy LogArea.Layout (obj ()) (fun () ->
+                        sprintf
+                            "measure[%d] dir=%A children=%d availMain=%.0f availCross=%.0f"
+                            depth
+                            node.Layout.Direction
+                            flowChildren.Length
+                            availableMain
+                            availableCross)
+
+                let gap = max 0f node.Layout.Gap
+
+                let childrenWithFr =
+                    if System.Single.IsFinite availableMain then
+                        resolveFr flowChildren availableMain isRow
+                    else
+                        flowChildren
+
+                let totalGrow =
+                    childrenWithFr |> Array.sumBy (fun child -> max 0f child.Layout.Grow)
+
+                let growMainCaps =
+                    if totalGrow <= 0f || not (System.Single.IsFinite availableMain) then
+                        Array.create childrenWithFr.Length None
+                    else
+                        let totalGap = gap * max 0f (float32 (childrenWithFr.Length - 1))
+
+                        let fixedMain =
+                            childrenWithFr
+                            |> Array.sumBy (fun child ->
+                                if child.Layout.Grow > 0f then
+                                    0f
+                                else
+                                    match child.Layout.Basis, mainDim isRow child.Layout with
+                                    | Some(Dim.Px basis), _ -> basis
+                                    | _, Some(Dim.Px size) -> size
+                                    | _ -> 0f)
+
+                        let free = max 0f (availableMain - totalGap - fixedMain)
+
                         childrenWithFr
-                        |> Array.sumBy (fun child ->
-                            if child.Layout.Grow > 0f then
-                                0f
-                            else
-                                match child.Layout.Basis, mainDim isRow child.Layout with
-                                | Some(Dim.Px basis), _ -> basis
-                                | _, Some(Dim.Px size) -> size
-                                | _ -> 0f)
+                        |> Array.map (fun child ->
+                            match child.Layout.Basis with
+                            | Some(Dim.Px basis) when child.Layout.Grow > 0f ->
+                                Some(basis + free * (child.Layout.Grow / totalGrow))
+                            | _ -> None)
 
-                    let free = max 0f (availableMain - totalGap - fixedMain)
-
+                let childResults =
                     childrenWithFr
-                    |> Array.map (fun child ->
-                        match child.Layout.Basis with
-                        | Some(Dim.Px basis) when child.Layout.Grow > 0f ->
-                            Some(basis + free * (child.Layout.Grow / totalGrow))
-                        | _ -> None)
+                    |> Array.mapi (fun i c ->
+                        let cc = childConstraint c childContent isRow growMainCaps[i]
+                        (c, measure cc c))
 
-            let childResults =
-                childrenWithFr
-                |> Array.mapi (fun i c ->
-                    let cc = childConstraint c childContent isRow growMainCaps[i]
+                // A child the line shrank is measured again at its final main size, so text that
+                // wraps or a column of labels reports the cross size it really needs there.
+                let remeasureShrunk (pairs: (LayoutNode * MeasureResult)[]) =
+                    Array.map2
+                        (fun (child: LayoutNode, original: MeasureResult) (_, sized: MeasureResult) ->
+                            let finalMain = mainSize isRow sized.DesiredSize
 
-                    let result = measure cc c
-                    (c, result))
+                            if finalMain < mainSize isRow original.DesiredSize - 0.5f then
+                                let cc = childConstraint child childContent isRow (Some finalMain)
 
-            let result =
+                                let again = measure cc child
+
+                                child,
+                                { again with
+                                    DesiredSize =
+                                        again.DesiredSize
+                                        |> setMain isRow finalMain
+                                        |> setCross
+                                            isRow
+                                            (max
+                                                (crossSize isRow again.DesiredSize)
+                                                (crossSize isRow sized.DesiredSize)) }
+                            else
+                                child, sized)
+                        childResults
+                        pairs
+
                 if node.Layout.Wrap = Wrap.Wrap then
                     let adjustedPairs, totalCross =
                         wrapLayout childResults availableMain availableCross node.Layout isRow
 
                     let adjustedResults = adjustedPairs |> Array.map snd
+                    store adjustedResults
 
                     let totalMain =
                         adjustedResults |> Array.sumBy (fun r -> mainSize isRow r.DesiredSize)
@@ -563,23 +798,21 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
                     let totalMainGap = gap * max 0f (float32 (adjustedResults.Length - 1))
                     let desiredMain = totalMain + totalMainGap + padMain isRow node.Layout
 
-                    let desired =
+                    finish (
                         if isRow then
                             { Width = desiredMain
                               Height = totalCross + padCross isRow node.Layout }
                         else
                             { Width = totalCross + padCross isRow node.Layout
                               Height = desiredMain }
-
-                    let withMargin = Size.inflate node.Layout.Margin desired
-
-                    { DesiredSize = nodeConstraint.Clamp withMargin
-                      Children = adjustedResults }
+                    )
                 else
                     let adjustedPairs =
                         noWrapLayout childResults availableMain availableCross node.Layout isRow
+                        |> remeasureShrunk
 
                     let adjustedResults = adjustedPairs |> Array.map snd
+                    store adjustedResults
 
                     let totalMain =
                         adjustedResults |> Array.sumBy (fun r -> mainSize isRow r.DesiredSize)
@@ -594,25 +827,11 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
                     let desiredMain = totalMain + totalMainGap + padMain isRow node.Layout
                     let desiredCross = maxCross + padCross isRow node.Layout
 
-                    let desired =
+                    finish (
                         if isRow then
                             { Width = desiredMain
                               Height = desiredCross }
                         else
                             { Width = desiredCross
                               Height = desiredMain }
-
-                    let withMargin = Size.inflate node.Layout.Margin desired
-
-                    { DesiredSize = nodeConstraint.Clamp withMargin
-                      Children = adjustedResults }
-
-            let result =
-                { result with
-                    DesiredSize = applyDeclaredDimensions node nodeConstraint result.DesiredSize }
-
-            node.CachedConstraint <- Some constraint'
-            node.CachedMeasure <- Some result
-            node.IsMeasureValid <- true
-            measureDepth <- measureDepth - 1
-            result
+                    )

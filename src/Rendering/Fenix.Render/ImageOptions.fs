@@ -13,7 +13,7 @@ type ImageOptions =
 
     static member Default =
         { Source = None
-          Fit = Fill
+          Fit = ImageFit.Fill
           CornerRadius = 0f
           Tint = Color.White
           Opacity = 1f }

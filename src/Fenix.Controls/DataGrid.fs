@@ -556,7 +556,7 @@ module DataGrid =
 
         let handleScroll (delta: float32) =
             if isEnabled elem then
-                scrollTo ((session ()).ScrollY - delta)
+                scrollTo ((session ()).ScrollY - ScrollContainer.wheelPixels delta)
 
         let enabled = isEnabled elem
 

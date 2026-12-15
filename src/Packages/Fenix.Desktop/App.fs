@@ -8,6 +8,7 @@ open Fenix.Elmish
 open Fenix.Gpu
 open Fenix.Platform
 open Fenix.Platform.Sdl
+open Fenix.Presentation
 open Fenix.Presentation.WebGPU.Sdl
 open Fenix.Render
 
@@ -46,6 +47,169 @@ type SceneHost<'model> =
     { Create: GpuDevice -> ISceneRenderer
       Sync: 'model -> unit }
 
+/// Drives a running window from a script: send messages, wait for a state, capture what
+/// the window presents. Every member is safe to call from the script's thread. Used for
+/// screenshot runs, recordings and end-to-end checks of real frames, 3D scene included.
+type Automation<'model, 'msg> internal (window: IWindow, presenter: WebGpuSdlPresenter, inject: InputEvent -> unit) =
+    let sync = obj ()
+    let mutable model: 'model option = None
+    let mutable dispatch: ('msg -> unit) option = None
+
+    let newSignal () =
+        Threading.Tasks.TaskCompletionSource<unit>(Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously)
+
+    let mutable changed = newSignal ()
+
+    member internal _.Publish(next: 'model) =
+        let signal =
+            lock sync (fun () ->
+                model <- Some next
+                let previous = changed
+                changed <- newSignal ()
+                previous)
+
+        signal.TrySetResult() |> ignore
+
+    member internal _.Attach(send: 'msg -> unit) =
+        lock sync (fun () -> dispatch <- Some send)
+
+    /// The latest model the program produced.
+    member _.Model: 'model =
+        lock sync (fun () ->
+            match model with
+            | Some current -> current
+            | None -> invalidOp "The program has not produced a model yet.")
+
+    member _.Dispatch(message: 'msg) =
+        match lock sync (fun () -> dispatch) with
+        | Some send -> send message
+        | None -> invalidOp "The program has not started yet."
+
+    /// Completes with true as soon as a model satisfies `predicate`, or false after `timeout`.
+    /// It wakes on every new model, never on a polling interval.
+    member this.WaitUntil(predicate: 'model -> bool, timeout: TimeSpan) : Threading.Tasks.Task<bool> =
+        task {
+            let clock = Diagnostics.Stopwatch.StartNew()
+            let mutable result = None
+
+            while result.IsNone do
+                let signal, current = lock sync (fun () -> changed.Task, model)
+
+                if current |> Option.exists predicate then
+                    result <- Some true
+                else
+                    let remaining = timeout - clock.Elapsed
+
+                    if remaining <= TimeSpan.Zero then
+                        result <- Some false
+                    else
+                        let! _ = Threading.Tasks.Task.WhenAny(signal, Threading.Tasks.Task.Delay remaining)
+                        ()
+
+            return result.Value
+        }
+
+    /// Completes after the window presents its next frame, and asks for that frame.
+    member _.NextFrame() : Threading.Tasks.Task<int64> =
+        let presented =
+            Threading.Tasks.TaskCompletionSource<int64>(
+                Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously
+            )
+
+        window.Dispatcher.Post(fun () ->
+            let mutable subscription: IDisposable = null
+
+            subscription <-
+                presenter.Presented.Subscribe(fun count ->
+                    if presented.TrySetResult count && not (isNull subscription) then
+                        subscription.Dispose())
+
+            window.RequestFrame())
+
+        presented.Task
+
+    /// The pixels of the next presented frame.
+    member _.Capture() : Threading.Tasks.Task<CapturedFrame> = presenter.CaptureNextFrame()
+
+    /// Writes the next presented frame to a PNG file.
+    member this.CaptureTo(path: string) : Threading.Tasks.Task =
+        task {
+            let! frame = this.Capture()
+
+            match Path.GetDirectoryName path with
+            | null
+            | "" -> ()
+            | directory -> Directory.CreateDirectory directory |> ignore
+
+            Fenix.Render.WebGPU.CanvasCapture.writePixels path frame.Width frame.Height frame.Rgba
+        }
+
+    /// Size of the window's drawable area in physical pixels.
+    member _.PixelSize = window.Metrics.PixelSize
+
+    /// Size of the window in the logical units layout uses; PixelSize divided by the scale.
+    member _.LogicalSize = window.Metrics.LogicalSize
+
+    /// Resizes the window, as a user dragging its edge would; the next frames use the new size.
+    member _.Resize(width: float32, height: float32) =
+        window.Dispatcher.Post(fun () -> window.Resize { Width = width; Height = height })
+
+    member _.SetFullscreen(fullscreen: bool) =
+        window.Dispatcher.Post(fun () -> window.SetFullscreen fullscreen)
+
+    /// Delivers an input event as if the platform had sent it: it goes through hit testing,
+    /// focus, drag and scroll like real input. Positions are logical.
+    member _.Input(event: InputEvent) =
+        window.Dispatcher.Post(fun () -> inject event)
+
+    member private this.Mouse
+        (position: Point, changed: PointerButton option, buttons: Set<PointerButton>, wheel: Point)
+        =
+        this.Input(
+            Pointer
+                { Id = 1L
+                  Kind = Mouse
+                  Position = position
+                  ChangedButton = changed
+                  Buttons = buttons
+                  Pressure = None
+                  WheelDelta = wheel
+                  Modifiers =
+                    { Ctrl = false
+                      Shift = false
+                      Alt = false
+                      Meta = false }
+                  Timestamp = Diagnostics.Stopwatch.GetTimestamp() }
+        )
+
+    /// Turns the mouse wheel over a point, as the platform reports it: a positive deltaY turns up
+    /// and shows content above. A magnitude up to 1.5 counts notches, larger values pixels.
+    member this.Scroll(x: float32, y: float32, deltaY: float32) =
+        this.Mouse({ X = x; Y = y }, None, Set.empty, { X = 0f; Y = deltaY })
+
+    /// Presses, releases and so clicks the primary button at a point.
+    member this.Click(x: float32, y: float32) =
+        this.Mouse({ X = x; Y = y }, Some Primary, Set.singleton Primary, { X = 0f; Y = 0f })
+        this.Mouse({ X = x; Y = y }, Some Primary, Set.empty, { X = 0f; Y = 0f })
+
+    /// Drags with the primary button from one point to another in a few moves, enough to pass
+    /// a drag threshold and to let hover follow.
+    member this.Drag(fromX: float32, fromY: float32, toX: float32, toY: float32) =
+        this.Mouse({ X = fromX; Y = fromY }, Some Primary, Set.singleton Primary, { X = 0f; Y = 0f })
+
+        for step in 1..8 do
+            let t = float32 step / 8f
+
+            this.Mouse(
+                { X = fromX + (toX - fromX) * t
+                  Y = fromY + (toY - fromY) * t },
+                None,
+                Set.singleton Primary,
+                { X = 0f; Y = 0f }
+            )
+
+        this.Mouse({ X = toX; Y = toY }, Some Primary, Set.empty, { X = 0f; Y = 0f })
+
 type App<'model, 'msg> =
     { Title: string
       Size: Size
@@ -53,7 +217,8 @@ type App<'model, 'msg> =
       Theme: 'model -> Theme
       MapInput: InputEvent -> 'msg option
       Scenes: Scene<'model, 'msg> list
-      Scene3D: SceneHost<'model> option }
+      Scene3D: SceneHost<'model> option
+      Script: (Automation<'model, 'msg> -> Threading.Tasks.Task<int>) option }
 
 type internal SnapshotOptions =
     { Directory: string
@@ -70,7 +235,8 @@ module App =
           Theme = fun _ -> Themes.dark
           MapInput = fun _ -> None
           Scenes = []
-          Scene3D = None }
+          Scene3D = None
+          Script = None }
 
     let withSize width height (app: App<'model, 'msg>) =
         { app with
@@ -97,6 +263,12 @@ module App =
                             created <- Some scene
                             scene :> ISceneRenderer
                       Sync = fun model -> created |> Option.iter (sync model) } }
+
+    /// Runs `script` against the window once the program has started; the window closes
+    /// when the script ends and the process exits with the code it returns. An exception
+    /// in the script is printed and exits with 1.
+    let withAutomation (script: Automation<'model, 'msg> -> Threading.Tasks.Task<int>) (app: App<'model, 'msg>) =
+        { app with Script = Some script }
 
     let private argumentValue (flag: string) (args: string array) =
         args
@@ -249,6 +421,37 @@ module App =
 
         let initialTheme = app.Program.Init() |> fst |> app.Theme
 
+        // Automation input joins the platform's stream, so scripted clicks, drags and wheel
+        // turns take the same path through the runtime as a user's.
+        let injected = Event<InputEvent>()
+
+        let inputWindow =
+            { new IWindow with
+                member _.Id = window.Id
+
+                member _.Title
+                    with get () = window.Title
+                    and set value = window.Title <- value
+
+                member _.Metrics = window.Metrics
+                member _.ApplicationEvents = window.ApplicationEvents
+                member _.WindowEvents = window.WindowEvents
+                member _.InputEvents = Observable.merge window.InputEvents injected.Publish
+                member _.Clipboard = window.Clipboard
+                member _.Cursor = window.Cursor
+                member _.TextInput = window.TextInput
+                member _.Dispatcher = window.Dispatcher
+                member _.Scheduler = window.Scheduler
+                member _.Show() = window.Show()
+                member _.Hide() = window.Hide()
+                member _.RequestFrame() = window.RequestFrame()
+                member _.Resize size = window.Resize size
+                member _.SetFullscreen value = window.SetFullscreen value
+                member _.Close() = window.Close()
+                member _.Dispose() = () }
+
+        let mutable exitCode = 0
+
         let program =
             match app.Scene3D with
             | None -> app.Program
@@ -258,6 +461,41 @@ module App =
                         fun model dispatch ->
                             scene.Sync model
                             app.Program.View model dispatch }
+
+        let program =
+            match app.Script with
+            | None -> program
+            | Some script ->
+                let automation = Automation<'model, 'msg>(window, presenter, injected.Trigger)
+
+                let start (dispatch: 'msg -> unit) =
+                    automation.Attach dispatch
+
+                    Threading.Tasks.Task.Run(fun () ->
+                        task {
+                            try
+                                let! code = script automation
+                                exitCode <- code
+                            with error ->
+                                eprintfn "Automation failed: %O" error
+                                exitCode <- 1
+
+                            window.Dispatcher.Post(fun () -> window.Close())
+                        }
+                        :> Threading.Tasks.Task)
+                    |> ignore
+
+                { program with
+                    Init =
+                        fun () ->
+                            let model, command = program.Init()
+                            automation.Publish model
+                            model, command @ [ start ]
+                    Update =
+                        fun message model ->
+                            let next, command = program.Update message model
+                            automation.Publish next
+                            next, command }
 
         // Unattended capture for visual checks of animated windows, where a snapshot of
         // the UI alone is not enough: FENIX_CAPTURE_AT=seconds FENIX_CAPTURE_PATH=file.
@@ -301,8 +539,8 @@ module App =
                 None
             | _ -> app.MapInput event
 
-        Render.runWithTheme window presenter initialTheme.Background app.Theme mapInput program.View program
-        0
+        Render.runWithTheme inputWindow presenter initialTheme.Background app.Theme mapInput program.View program
+        exitCode
 
     /// Runs the application. Recognized arguments:
     ///   --fenix-snapshots DIR [--fenix-scale N] [--fenix-scene TEXT] [--fenix-check] [--fenix-tolerance N]

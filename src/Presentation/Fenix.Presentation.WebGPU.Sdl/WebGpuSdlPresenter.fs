@@ -151,6 +151,12 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
     let mutable frame: GpuFrame option = None
     let mutable disposed = false
     let mutable capturePath: string option = None
+    // Touched only on the window thread: requests are posted there, and EndFrame runs there.
+    let captureWaiters =
+        Collections.Generic.List<Threading.Tasks.TaskCompletionSource<CapturedFrame>>()
+
+    let presented = Event<int64>()
+    let mutable presentedFrames = 0L
 
     let ensureResources (metrics: WindowMetrics) =
         let pixelWidth = max 1 metrics.PixelSize.Width
@@ -217,6 +223,28 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
         else
             window.Dispatcher.Post request
 
+    /// Completes with the pixels of the next frame the window presents, UI and scene
+    /// together, and asks for that frame. Safe to call from any thread.
+    member _.CaptureNextFrame() : Threading.Tasks.Task<CapturedFrame> =
+        let waiter =
+            Threading.Tasks.TaskCompletionSource<CapturedFrame>(
+                Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously
+            )
+
+        let request () =
+            captureWaiters.Add waiter
+            window.RequestFrame()
+
+        if window.Dispatcher.CheckAccess() then
+            request ()
+        else
+            window.Dispatcher.Post request
+
+        waiter.Task
+
+    /// Raised on the window thread after each submitted frame, with the count of frames so far.
+    member _.Presented = presented.Publish
+
     interface IRenderStatsSource with
         member this.Stats = this.Stats
 
@@ -266,12 +294,15 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                 frame <- None
                 let capture = capturePath
                 capturePath <- None
+                let waiters = captureWaiters.ToArray()
+                captureWaiters.Clear()
+                let wantsPixels = capture.IsSome || waiters.Length > 0
                 let mutable captureTarget: GpuTexture option = None
 
                 try
                     captureTarget <-
-                        capture
-                        |> Option.map (fun _ ->
+                        (if wantsPixels then Some() else None)
+                        |> Option.map (fun () ->
                             device.CreateTexture(
                                 width,
                                 height,
@@ -291,8 +322,8 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                     if not (current.Submit()) then
                         Logger.error LogArea.Render (obj ()) "WebGPU could not submit the frame command buffer."
                     else
-                        match capture, captureTarget with
-                        | Some path, Some target ->
+                        match captureTarget with
+                        | Some target ->
                             device.Poll true
                             let pixels = device.ReadTexture(target, width * 4)
 
@@ -307,9 +338,26 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                                     pixels.[offset + 2] <- pixels.[offset]
                                     pixels.[offset] <- red
 
-                            CanvasCapture.writePixels path width height pixels
-                        | _ -> ()
+                            capture
+                            |> Option.iter (fun path -> CanvasCapture.writePixels path width height pixels)
+
+                            let captured =
+                                { Width = width
+                                  Height = height
+                                  Rgba = pixels }
+
+                            for waiter in waiters do
+                                waiter.TrySetResult captured |> ignore
+                        | None -> ()
+
+                        presentedFrames <- presentedFrames + 1L
+                        presented.Trigger presentedFrames
                 finally
+                    // A frame that failed before its pixels were read still answers every waiter.
+                    for waiter in waiters do
+                        waiter.TrySetException(InvalidOperationException "The frame was not captured.")
+                        |> ignore
+
                     captureTarget |> Option.iter (fun target -> (target :> IDisposable).Dispose())
                     (current :> IDisposable).Dispose()
 

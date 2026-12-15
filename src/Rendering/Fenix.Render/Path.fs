@@ -9,6 +9,8 @@ type FillRule =
     | EvenOdd
 
 /// One immutable path command. Coordinates and radii are in logical units.
+/// Qualified access keeps `Close` and `MoveTo` from shadowing application union cases.
+[<RequireQualifiedAccess>]
 type PathCommand =
     | MoveTo of Point
     | LineTo of Point
@@ -85,27 +87,27 @@ type Path =
 
         for command in this.Commands do
             match command with
-            | MoveTo point ->
+            | PathCommand.MoveTo point ->
                 current <- point
                 contourStart <- point
                 includePoint point
-            | LineTo point ->
+            | PathCommand.LineTo point ->
                 includePoint current
                 includePoint point
                 current <- point
-            | QuadraticTo(control, finish) ->
+            | PathCommand.QuadraticTo(control, finish) ->
                 includeQuadratic current control finish
                 current <- finish
-            | CubicTo(control1, control2, finish) ->
+            | PathCommand.CubicTo(control1, control2, finish) ->
                 includeCubic current control1 control2 finish
                 current <- finish
-            | ArcTo(center, radiusX, radiusY, startAngle, sweepAngle) ->
+            | PathCommand.ArcTo(center, radiusX, radiusY, startAngle, sweepAngle) ->
                 includeArc center radiusX radiusY startAngle sweepAngle
 
                 current <-
                     { X = center.X + cos (startAngle + sweepAngle) * radiusX
                       Y = center.Y + sin (startAngle + sweepAngle) * radiusY }
-            | Close ->
+            | PathCommand.Close ->
                 includePoint current
                 includePoint contourStart
                 current <- contourStart
@@ -129,18 +131,18 @@ type Path =
 
     static member Rectangle(rect: Rect) =
         { Commands =
-            [ MoveTo { X = rect.X; Y = rect.Y }
-              LineTo { X = rect.Right; Y = rect.Y }
-              LineTo { X = rect.Right; Y = rect.Bottom }
-              LineTo { X = rect.X; Y = rect.Bottom }
-              Close ]
+            [ PathCommand.MoveTo { X = rect.X; Y = rect.Y }
+              PathCommand.LineTo { X = rect.Right; Y = rect.Y }
+              PathCommand.LineTo { X = rect.Right; Y = rect.Bottom }
+              PathCommand.LineTo { X = rect.X; Y = rect.Bottom }
+              PathCommand.Close ]
           FillRule = NonZero }
 
     static member Circle(center: Point, radius: float32) =
         { Commands =
-            [ MoveTo { X = center.X + radius; Y = center.Y }
-              ArcTo(center, radius, radius, 0f, MathF.PI * 2f)
-              Close ]
+            [ PathCommand.MoveTo { X = center.X + radius; Y = center.Y }
+              PathCommand.ArcTo(center, radius, radius, 0f, MathF.PI * 2f)
+              PathCommand.Close ]
           FillRule = NonZero }
 
 /// Mutable, append-only construction helper for Path values.
@@ -149,27 +151,32 @@ type PathBuilder(?fillRule: FillRule) =
 
     member _.FillRule = defaultArg fillRule NonZero
 
-    member _.MoveTo(point: Point) = commands.Add(MoveTo point)
-    member _.MoveTo(x: float32, y: float32) = commands.Add(MoveTo { X = x; Y = y })
-    member _.LineTo(point: Point) = commands.Add(LineTo point)
-    member _.LineTo(x: float32, y: float32) = commands.Add(LineTo { X = x; Y = y })
+    member _.MoveTo(point: Point) = commands.Add(PathCommand.MoveTo point)
+
+    member _.MoveTo(x: float32, y: float32) =
+        commands.Add(PathCommand.MoveTo { X = x; Y = y })
+
+    member _.LineTo(point: Point) = commands.Add(PathCommand.LineTo point)
+
+    member _.LineTo(x: float32, y: float32) =
+        commands.Add(PathCommand.LineTo { X = x; Y = y })
 
     member _.QuadraticTo(control: Point, finish: Point) =
-        commands.Add(QuadraticTo(control, finish))
+        commands.Add(PathCommand.QuadraticTo(control, finish))
 
     member _.QuadraticTo(cx: float32, cy: float32, x: float32, y: float32) =
-        commands.Add(QuadraticTo({ X = cx; Y = cy }, { X = x; Y = y }))
+        commands.Add(PathCommand.QuadraticTo({ X = cx; Y = cy }, { X = x; Y = y }))
 
     member _.CubicTo(control1: Point, control2: Point, finish: Point) =
-        commands.Add(CubicTo(control1, control2, finish))
+        commands.Add(PathCommand.CubicTo(control1, control2, finish))
 
     member _.CubicTo(c1x: float32, c1y: float32, c2x: float32, c2y: float32, x: float32, y: float32) =
-        commands.Add(CubicTo({ X = c1x; Y = c1y }, { X = c2x; Y = c2y }, { X = x; Y = y }))
+        commands.Add(PathCommand.CubicTo({ X = c1x; Y = c1y }, { X = c2x; Y = c2y }, { X = x; Y = y }))
 
     member _.ArcTo(center: Point, radiusX: float32, radiusY: float32, startAngle: float32, sweepAngle: float32) =
-        commands.Add(ArcTo(center, radiusX, radiusY, startAngle, sweepAngle))
+        commands.Add(PathCommand.ArcTo(center, radiusX, radiusY, startAngle, sweepAngle))
 
-    member _.Close() = commands.Add Close
+    member _.Close() = commands.Add PathCommand.Close
 
     member _.Build() =
         { Commands = List.ofSeq commands

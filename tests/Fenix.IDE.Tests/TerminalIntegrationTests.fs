@@ -110,7 +110,10 @@ let tests =
                           for command in closeCommands do
                               command dispatch
 
-                          Expect.isNone (TerminalRuntime.info id) "Closing removes the session"
+                          let closed =
+                              waitFor (TimeSpan.FromSeconds 5.0) (fun () -> (TerminalRuntime.info id).IsNone)
+
+                          Expect.isTrue closed "Closing removes the session"
                   finally
                       Environment.SetEnvironmentVariable("FENIX_SHELL", previousShell)
                       TerminalRuntime.shutdown ()

@@ -1055,4 +1055,65 @@ let tests =
               Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
 
               Expect.isTrue closed "Escape closes the dialog; other keys do not"
+          }
+
+          test "dragging past the threshold drops the payload on the target under the pointer" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable dropped: string list = []
+              let mutable clicks = 0
+
+              let press x y =
+                  window.PublishInput(pointerEvent { X = x; Y = y } (Some Primary) (Set.singleton Primary))
+
+              let move x y =
+                  window.PublishInput(pointerEvent { X = x; Y = y } None (Set.singleton Primary))
+
+              let release x y =
+                  window.PublishInput(pointerEvent { X = x; Y = y } (Some Primary) Set.empty)
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              // A press and release in place is a click, never a drop.
+                              press 5f 5f
+                              release 5f 5f
+                              // A move under the threshold must not start a drag.
+                              press 5f 5f
+                              move 6f 6f
+                              release 6f 6f
+                              press 5f 5f
+                              move 5f 150f
+                              release 5f 150f
+                              // A payload of the wrong type passes the target by.
+                              press 5f 305f
+                              move 5f 150f
+                              release 5f 150f)
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      []
+                      [ vstack
+                            [ height 100f
+                              key "source"
+                              draggable (box "shirt-9")
+                              dragPreview (vstack [ width 20f; height 20f ] [])
+                              onClick (fun () -> clicks <- clicks + 1) ]
+                            []
+                        vstack
+                            [ height 100f
+                              key "target"
+                              onDrop<string> (fun p -> dropped <- dropped @ [ p ]) ]
+                            []
+                        vstack [ height 100f; key "other"; draggable (box 42) ] [] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal dropped [ "shirt-9" ] "Only the drag past the threshold drops, and only a matching payload"
+              Expect.equal clicks 3 "Every press on the source still clicks"
           } ]

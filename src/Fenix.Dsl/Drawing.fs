@@ -54,6 +54,10 @@ module Drawing =
     let create (props: Prop list) (draw: DrawContext -> unit) : Element =
         let element =
             { Element.Default with
-                Kind = Custom "drawing" }
+                Kind = Custom "drawing"
+                // A drawing has fixed geometry; squeezing it distorts it, so it opts out of shrink.
+                Style =
+                    { Element.Default.Style with
+                        Shrink = 0f } }
 
         List.fold (fun e p -> p e) element props |> withPainter draw

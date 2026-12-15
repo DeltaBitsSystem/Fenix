@@ -5,8 +5,8 @@ open System.IO
 open System.IO.Compression
 open Fenix.Core
 
-/// Minimal managed PNG decoder for the renderer asset path. It accepts 8-bit
-/// non-interlaced grayscale, gray+alpha, RGB, RGBA and indexed images. The
+/// Minimal managed PNG decoder for the renderer asset path. It accepts non-interlaced grayscale
+/// (1, 2, 4 and 8 bits), indexed (1, 2, 4 and 8 bits), RGB, gray+alpha and RGBA images. The
 /// result is always tightly packed RGBA8, the same representation as ImageData.
 module Png =
     let private signature = [| 137uy; 80uy; 78uy; 71uy; 13uy; 10uy; 26uy; 10uy |]
@@ -30,8 +30,7 @@ module Png =
         elif pb <= pc then b
         else c
 
-    let private unfilter (compressed: byte[]) (width: int) (height: int) (channels: int) : Result<byte[], string> =
-        let stride = width * channels
+    let private unfilter (compressed: byte[]) (stride: int) (height: int) (bpp: int) : Result<byte[], string> =
         let expected = (stride + 1) * height
 
         if stride <= 0 || height <= 0 then
@@ -54,16 +53,16 @@ module Png =
                     let raw = int compressed[source + column]
 
                     let left =
-                        if column >= channels then
-                            int result[rowOffset + column - channels]
+                        if column >= bpp then
+                            int result[rowOffset + column - bpp]
                         else
                             0
 
                     let above = if row > 0 then int result[previousOffset + column] else 0
 
                     let aboveLeft =
-                        if row > 0 && column >= channels then
-                            int result[previousOffset + column - channels]
+                        if row > 0 && column >= bpp then
+                            int result[previousOffset + column - bpp]
                         else
                             0
 
@@ -144,8 +143,14 @@ module Png =
                 | None, Some header ->
                     if header.Width <= 0 || header.Height <= 0 then
                         Error "PNG dimensions are invalid."
-                    elif header.BitDepth <> 8 then
-                        Error $"PNG bit depth {header.BitDepth} is not supported; only 8-bit images are accepted."
+                    elif
+                        header.BitDepth <> 8
+                        && not (
+                            (header.ColorType = 0 || header.ColorType = 3)
+                            && (header.BitDepth = 1 || header.BitDepth = 2 || header.BitDepth = 4)
+                        )
+                    then
+                        Error $"PNG bit depth {header.BitDepth} is not supported for color type {header.ColorType}."
                     elif header.Interlace <> 0 then
                         Error "Interlaced PNG images are not supported."
                     elif chunks.Count = 0 then
@@ -176,22 +181,40 @@ module Png =
                             use raw = new MemoryStream()
                             zlib.CopyTo raw
                             let pixels = raw.ToArray()
+                            let bitsPerPixel = channels * header.BitDepth
+                            let scanlineStride = (header.Width * bitsPerPixel + 7) / 8
+                            let filterBytes = max 1 ((bitsPerPixel + 7) / 8)
 
-                            match unfilter pixels header.Width header.Height channels with
+                            match unfilter pixels scanlineStride header.Height filterBytes with
                             | Error message -> Error message
                             | Ok scanlines ->
                                 let pixelCount = header.Width * header.Height
                                 let output = Array.zeroCreate<byte> (pixelCount * 4)
-                                let paletteData = palette |> Option.defaultValue Array.empty<byte>
-                                let alphaData = transparency |> Option.defaultValue Array.empty<byte>
+                                let paletteData = palette |> Option.defaultValue (Array.empty<byte>)
+                                let alphaData = transparency |> Option.defaultValue (Array.empty<byte>)
+
+                                let mask = (1 <<< header.BitDepth) - 1
+
+                                let sample (index: int) =
+                                    if header.BitDepth = 8 then
+                                        int scanlines[index]
+                                    else
+                                        let x = index % header.Width
+                                        let y = index / header.Width
+                                        let bit = x * header.BitDepth
+                                        let value = int scanlines[y * scanlineStride + (bit / 8)]
+                                        (value >>> (8 - header.BitDepth - (bit % 8))) &&& mask
+
+                                let grayScale = if header.BitDepth = 8 then 1 else 255 / mask
 
                                 for index in 0 .. pixelCount - 1 do
-                                    let source = index * channels
+                                    let source = if header.BitDepth = 8 then index * channels else index
+
                                     let target = index * 4
 
                                     match header.ColorType with
                                     | 0 ->
-                                        let gray = scanlines[source]
+                                        let gray = byte (sample source * grayScale)
                                         output[target] <- gray
                                         output[target + 1] <- gray
                                         output[target + 2] <- gray
@@ -202,7 +225,8 @@ module Png =
                                         output[target + 2] <- scanlines[source + 2]
                                         output[target + 3] <- 255uy
                                     | 3 ->
-                                        let paletteIndex = int scanlines[source] * 3
+                                        let rawIndex = sample source
+                                        let paletteIndex = rawIndex * 3
 
                                         if paletteIndex + 2 >= paletteData.Length then
                                             failure <-
@@ -213,8 +237,8 @@ module Png =
                                             output[target + 2] <- paletteData[paletteIndex + 2]
 
                                             output[target + 3] <-
-                                                if int scanlines[source] < alphaData.Length then
-                                                    alphaData[int scanlines[source]]
+                                                if rawIndex < alphaData.Length then
+                                                    alphaData[rawIndex]
                                                 else
                                                     255uy
                                     | 4 ->
