@@ -10,7 +10,14 @@ Fenix is consumed as a set of NuGet packages (`Fenix.*`), either from NuGet.org 
 - **Push a `v*` tag** (for example `v0.1.0-alpha.1` or `v0.1.0`): publishes that exact version.
 - **Manual `workflow_dispatch`**: accepts an optional `version` override.
 
-Requires the `NUGET_API_KEY` repository secret in GitHub (`Settings -> Secrets and variables -> Actions`).
+Requires **Trusted Publishing (OIDC)** — no long-lived API keys needed:
+
+1. On **nuget.org** → Profile → **Trusted Publishing**, add a policy:
+   - **Repository Owner**: `DeltaBitsSystem`
+   - **Repository**: `Fenix`
+   - **Workflow File**: `publish-nuget.yml`
+   - **Environment**: *(leave blank)*
+2. In GitHub (`Settings -> Secrets and variables -> Actions -> Variables`), add **`NUGET_USER`** with your exact NuGet.org username.
 
 ## Pack into the local feed
 

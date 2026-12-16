@@ -4,11 +4,6 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
-      - 'docs/**'
-      - '*.md'
-      - 'roadmap/**'
-  push:
     tags:
       - 'v*'
   workflow_dispatch:
@@ -20,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: publish-nuget-${{ github.ref }}
@@ -122,16 +118,26 @@ jobs:
           FS
           (cd "$consumer" && dotnet build -nologo -v:q)
 
-      - name: Push packages to NuGet.org
+      - name: Check NuGet Trusted Publishing config
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_USER: ${{ vars.NUGET_USER }}
         run: |
           set -euo pipefail
-          if [ -z "$NUGET_API_KEY" ]; then
-            echo "NUGET_API_KEY secret is not configured. Add it under GitHub repo Settings -> Secrets and variables -> Actions." >&2
+          if [ -z "$NUGET_USER" ]; then
+            echo "NUGET_USER repository variable is not configured. Add it under GitHub repo Settings -> Secrets and variables -> Actions -> Variables." >&2
             exit 1
           fi
+
+      - name: NuGet Login (OIDC Trusted Publishing)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Push packages to NuGet.org
+        run: |
+          set -euo pipefail
           dotnet nuget push "./nupkgs/*.nupkg" \
             --source https://api.nuget.org/v3/index.json \
-            --api-key "$NUGET_API_KEY" \
+            --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
             --skip-duplicate
