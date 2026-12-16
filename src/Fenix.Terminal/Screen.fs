@@ -260,6 +260,23 @@ module Screen =
         screen.WrapPending <- false
         touch screen
 
+    let private normalizeLineIds (screen: Screen) =
+        let mutable previous =
+            if not screen.Modes.AlternateScreen && screen.Scrollback.Length > 0 then
+                screen.Scrollback[screen.Scrollback.Length - 1].Id
+            else
+                0L
+
+        let lines = activeLines screen
+
+        for index in 0 .. lines.Length - 1 do
+            if lines[index].Id <= previous then
+                let id = screen.NextLineId
+                screen.NextLineId <- id + 1L
+                lines[index] <- { lines[index] with Id = id }
+
+            previous <- lines[index].Id
+
     let private scrollUpRegion (count: int) (screen: Screen) =
         let count = max 0 count
 
@@ -276,6 +293,7 @@ module Screen =
                 Array.blit lines (top + 1) lines top (bottom - top)
                 lines[bottom] <- newLine screen
 
+            normalizeLineIds screen
             touch screen
 
     let private scrollDownRegion (count: int) (screen: Screen) =
@@ -291,6 +309,7 @@ module Screen =
                 Array.blit lines top lines (top + 1) (bottom - top)
                 lines[top] <- newLine screen
 
+            normalizeLineIds screen
             touch screen
 
     let scrollUp (count: int) (screen: Screen) = scrollUpRegion count screen
@@ -656,6 +675,7 @@ module Screen =
                     lines[index] <- newLine screen
 
                 setActiveLines screen lines
+                normalizeLineIds screen
                 touch screen
 
     let deleteLines (count: int) (screen: Screen) =
@@ -676,6 +696,7 @@ module Screen =
                     lines[index] <- newLine screen
 
                 setActiveLines screen lines
+                normalizeLineIds screen
                 touch screen
 
     let resetAttributes (screen: Screen) =

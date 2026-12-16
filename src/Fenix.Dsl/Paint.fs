@@ -390,6 +390,11 @@ module Paint =
 
             paintSideBorders canvas element result.Rect
 
+            match element.Extra.TryFind ElementKeys.SceneViewport, canvas with
+            | Some(:? string as sceneKey), (:? ISceneViewportCanvas as viewportCanvas) ->
+                viewportCanvas.DrawSceneViewport(sceneKey, result.Rect, defaultArg cornerRadius 0f)
+            | _ -> ()
+
             match element.Kind, element.Image with
             | Image, Some handle -> canvas.DrawImage(handle, result.Rect)
             | _ -> ()

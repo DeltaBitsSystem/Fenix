@@ -175,6 +175,16 @@ let tests =
                   ordered)
           }
 
+          test "ESC M reverse index preserves strictly increasing line ids" {
+              let screen, _ = populate [| 27uy; 77uy |]
+              let all = Array.append (Screen.scrollback screen) (Screen.lines screen)
+              let mutable previous = 0L
+
+              for line in all do
+                  Expect.isGreaterThan line.Id previous "Line ids remain strictly increasing after ESC M"
+                  previous <- line.Id
+          }
+
           test "revision never moves backwards" {
               check (fun (bytes: byte[]) ->
                   let screen, _ = populate bytes

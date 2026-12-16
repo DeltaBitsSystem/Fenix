@@ -946,6 +946,7 @@ type WebGpuUiRenderer
 
     let mutable sceneGroup: GpuBindGroup option = None
     let mutable boundSceneAddress = 0n
+    let viewportTextures = Dictionary<string, nativeint * GpuBindGroup>()
 
     let makeCompositeGroup (label: string) (buffer: GpuBuffer) (texture: nativeptr<TextureView>) =
         let mutable uniformEntry = BindGroupEntry()
@@ -2318,6 +2319,27 @@ type WebGpuUiRenderer
         with get () = sceneIsSrgb
         and set value = sceneIsSrgb <- value
 
+    member _.SetSceneViewportTexture(key: string, texture: GpuTexture option) =
+        match texture with
+        | Some tex ->
+            let viewAddr = NativePtr.toNativeInt tex.View
+
+            match viewportTextures.TryGetValue key with
+            | true, (cachedAddr, _) when cachedAddr = viewAddr -> ()
+            | true, (_, existingGroup) ->
+                (existingGroup :> IDisposable).Dispose()
+                let group = makeQuadBindGroup ("scene:" + key) tex.View dummyScene.View
+                viewportTextures[key] <- (viewAddr, group)
+            | false, _ ->
+                let group = makeQuadBindGroup ("scene:" + key) tex.View dummyScene.View
+                viewportTextures[key] <- (viewAddr, group)
+        | None ->
+            match viewportTextures.TryGetValue key with
+            | true, (_, existingGroup) ->
+                (existingGroup :> IDisposable).Dispose()
+                viewportTextures.Remove key |> ignore
+            | false, _ -> ()
+
     member _.BeginFrame(scaleFactor: float32, pixelWidth: int, pixelHeight: int, scene: nativeptr<TextureView>) =
         let factor = max 1f supersample
         surfaceWidth <- max 1 pixelWidth
@@ -2950,6 +2972,26 @@ type WebGpuUiRenderer
                 flushQuads ()
                 currentLayer <- layers[currentLayer].Parent |> Option.defaultValue 0
 
+    interface ISceneViewportCanvas with
+        member _.DrawSceneViewport(key, destRect, cornerRadius) =
+            if destRect.Width > 0f && destRect.Height > 0f then
+                match viewportTextures.TryGetValue key with
+                | true, (_, group) ->
+                    addInstance
+                        state.Transform
+                        destRect
+                        0f
+                        0f
+                        1f
+                        1f
+                        (Vector4(1f, 1f, 1f, 1f))
+                        6f
+                        (max 0f cornerRadius)
+                        0f
+                        0f
+                        group
+                | false, _ -> ()
+
     interface IDisposable with
         member _.Dispose() =
             if not disposed then
@@ -2979,6 +3021,11 @@ type WebGpuUiRenderer
                 stencilTarget <- None
                 uiTarget |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
                 sceneGroup |> Option.iter (fun group -> (group :> IDisposable).Dispose())
+
+                for _, group in viewportTextures.Values do
+                    (group :> IDisposable).Dispose()
+
+                viewportTextures.Clear()
                 (defaultQuadGroup :> IDisposable).Dispose()
                 (dummyAtlas :> IDisposable).Dispose()
                 (dummyScene :> IDisposable).Dispose()

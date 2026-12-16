@@ -59,3 +59,13 @@ module Leaves =
                         Shrink = 0f } }
 
         List.fold (fun e p -> p e) elem props
+
+    /// Reserves a rectangle for a named 3D scene registered on the window (`App.withViewportScene`).
+    let sceneView (sceneKey: string) (props: Prop list) : Element =
+        let baseElement =
+            { Element.Default with
+                Kind = Box
+                Key = Some sceneKey
+                Extra = Element.Default.Extra.Add(ElementKeys.SceneViewport, box sceneKey) }
+
+        List.fold (fun e p -> p e) baseElement props

@@ -11,7 +11,9 @@ open Fenix.Layout
 open Fenix.Dsl
 open Fenix.Elmish.Diagnostics
 
-type ElementRectLookup = { TryFind: string -> Rect option }
+type ElementRectLookup =
+    { TryFind: string -> Rect option
+      FindSceneViewports: unit -> (string * Rect) list }
 
 module Render =
     let injectTheme = ElementTree.injectTheme
@@ -50,6 +52,35 @@ module Render =
 
     let findRectInLayout (element: Element) (result: LayoutResult) (key: string) : Rect option =
         findRectWithScroll element result { X = 0f; Y = 0f } key
+
+    let findSceneViewports (element: Element) (result: LayoutResult) : (string * Rect) list =
+        let acc = ResizeArray<string * Rect>()
+
+        let rec walk (node: Element) (nodeResult: LayoutResult) (scrollAcc: Point) =
+            match node.Extra.TryFind ElementKeys.SceneViewport with
+            | Some(:? string as sceneKey) ->
+                acc.Add(
+                    sceneKey,
+                    { nodeResult.Rect with
+                        X = nodeResult.Rect.X - scrollAcc.X
+                        Y = nodeResult.Rect.Y - scrollAcc.Y }
+                )
+            | _ -> ()
+
+            let offset = HitTest.scrollOffsetOf node
+
+            let nextScroll =
+                { X = scrollAcc.X + offset.X
+                  Y = scrollAcc.Y + offset.Y }
+
+            let children = List.toArray node.Children
+            let count = min children.Length nodeResult.Children.Length
+
+            for index in 0 .. count - 1 do
+                walk children.[index] nodeResult.Children.[index] nextScroll
+
+        walk element result { X = 0f; Y = 0f }
+        acc |> Seq.toList
 
     type private DragInfo =
         { Payload: obj
@@ -167,12 +198,19 @@ module Render =
                 |> List.mapi (fun index child -> findPathByKey child key (path @ [ index ]))
                 |> List.tryPick id
 
+        let mutable lastSceneViewports: (string * Rect) list = []
+
         onLookupReady
             { TryFind =
                 fun key ->
                     match lock layoutLock (fun () -> layoutSnapshot) with
                     | Some(element, result) -> findRectInLayout element result key
-                    | None -> None }
+                    | None -> None
+              FindSceneViewports =
+                fun () ->
+                    match lock layoutLock (fun () -> layoutSnapshot) with
+                    | Some(element, result) -> findSceneViewports element result
+                    | None -> [] }
 
         let initialize () =
             let initModel, initCmd = program.Init()
@@ -1217,6 +1255,11 @@ module Render =
                                 currentElement <- effectiveView
                                 currentResult <- Some result
                                 lock layoutLock (fun () -> layoutSnapshot <- Some(effectiveView, result))
+                                let viewports = findSceneViewports effectiveView result
+
+                                if viewports <> lastSceneViewports then
+                                    lastSceneViewports <- viewports
+                                    window.RequestFrame()
 
                                 let modalRoot = findModalRoot currentElement
                                 let modalKey = modalRoot |> Option.bind (fun element -> element.Key)

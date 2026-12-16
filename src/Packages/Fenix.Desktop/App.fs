@@ -332,6 +332,7 @@ type App<'model, 'msg> =
       MapInput: InputEvent -> 'msg option
       Scenes: Scene<'model, 'msg> list
       Scene3D: SceneHost<'model> option
+      ViewportScenes: Map<string, SceneHost<'model>>
       Script: (Automation<'model, 'msg> -> Threading.Tasks.Task<int>) option }
 
 type internal SnapshotOptions =
@@ -350,6 +351,7 @@ module App =
           MapInput = fun _ -> None
           Scenes = []
           Scene3D = None
+          ViewportScenes = Map.empty
           Script = None }
 
     let withSize width height (app: App<'model, 'msg>) =
@@ -377,6 +379,27 @@ module App =
                             created <- Some scene
                             scene :> ISceneRenderer
                       Sync = fun model -> created |> Option.iter (sync model) } }
+
+    /// Registers a named 3D scene drawn inside any `sceneView key` element in the UI.
+    /// Created lazily when that `sceneView` is laid out, and synced on every model update.
+    let withViewportScene
+        (key: string)
+        (create: GpuDevice -> 'scene)
+        (sync: 'model -> 'scene -> unit)
+        (app: App<'model, 'msg>)
+        =
+        let mutable created: 'scene option = None
+
+        let host =
+            { Create =
+                fun gpu ->
+                    let scene = create gpu
+                    created <- Some scene
+                    scene :> ISceneRenderer
+              Sync = fun model -> created |> Option.iter (sync model) }
+
+        { app with
+            ViewportScenes = app.ViewportScenes.Add(key, host) }
 
     /// Runs `script` against the window once the program has started; the window closes
     /// when the script ends and the process exits with the code it returns. An exception
@@ -565,15 +588,30 @@ module App =
                 member _.Dispose() = () }
 
         let mutable exitCode = 0
+        let mutable latestModel: 'model option = None
+
+        for KeyValue(key, host) in app.ViewportScenes do
+            presenter.RegisterViewportScene(
+                key,
+                fun gpu ->
+                    let renderer = host.Create gpu
+                    latestModel |> Option.iter host.Sync
+                    renderer
+            )
 
         let program =
-            match app.Scene3D with
-            | None -> app.Program
-            | Some scene ->
+            if app.Scene3D.IsNone && Map.isEmpty app.ViewportScenes then
+                app.Program
+            else
                 { app.Program with
                     View =
                         fun model dispatch ->
-                            scene.Sync model
+                            latestModel <- Some model
+                            app.Scene3D |> Option.iter (fun scene -> scene.Sync model)
+
+                            for KeyValue(_, host) in app.ViewportScenes do
+                                host.Sync model
+
                             app.Program.View model dispatch }
 
         let mutable automationRef: Automation<'model, 'msg> option = None
@@ -654,9 +692,34 @@ module App =
                 presenter.RequestCapture path
                 eprintfn "Capture: %s" path
                 None
-            | _ -> app.MapInput event
+            | _ ->
+                let routedToViewport =
+                    match event with
+                    | Pointer pointer ->
+                        presenter.ActiveViewports
+                        |> List.rev
+                        |> List.tryPick (fun (key, rect) ->
+                            if rect.Contains pointer.Position then
+                                match presenter.TryViewportScene key with
+                                | Some(:? ISceneInput as sceneInput) when sceneInput.HandleInput event -> Some()
+                                | _ -> None
+                            else
+                                None)
+                        |> Option.isSome
+                    | _ -> false
+
+                if routedToViewport then
+                    window.RequestFrame()
+                    None
+                else
+                    match presenter.SceneRenderer with
+                    | Some(:? ISceneInput as sceneInput) when sceneInput.HandleInput event ->
+                        window.RequestFrame()
+                        None
+                    | _ -> app.MapInput event
 
         let onLookupReady (lookup: ElementRectLookup) =
+            presenter.SetViewportSource lookup.FindSceneViewports
             automationRef |> Option.iter (fun automation -> automation.AttachLookup lookup)
 
         Render.runWithLookup

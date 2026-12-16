@@ -157,6 +157,15 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
 
     let presented = Event<int64>()
     let mutable presentedFrames = 0L
+    let viewportSync = obj ()
+
+    let viewportFactories =
+        Collections.Generic.Dictionary<string, GpuDevice -> ISceneRenderer>()
+
+    let viewportScenes = Collections.Generic.Dictionary<string, ISceneRenderer>()
+    let viewportTextures = Collections.Generic.Dictionary<string, GpuTexture>()
+    let mutable viewportSource: (unit -> (string * Rect) list) = fun () -> []
+    let mutable lastActiveViewports: (string * Rect) list = []
     let pacingGate = obj ()
     let pacingBuffer = Array.zeroCreate<float> 240
     let mutable pacingCount = 0
@@ -235,6 +244,22 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
     member _.Gpu = device
     member _.Surface = surface
     member _.Window = window
+    member _.SceneRenderer: ISceneRenderer option = sceneRenderer
+
+    member _.RegisterViewportScene(key: string, create: GpuDevice -> ISceneRenderer) =
+        lock viewportSync (fun () -> viewportFactories[key] <- create)
+
+    member _.SetViewportSource(source: unit -> (string * Rect) list) =
+        lock viewportSync (fun () -> viewportSource <- source)
+
+    member _.TryViewportScene(key: string) : ISceneRenderer option =
+        lock viewportSync (fun () ->
+            match viewportScenes.TryGetValue key with
+            | true, renderer -> Some renderer
+            | false, _ -> None)
+
+    member _.ActiveViewports: (string * Rect) list =
+        lock viewportSync (fun () -> lastActiveViewports)
 
     member _.Stats =
         match uiRenderer with
@@ -326,6 +351,73 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
 
                     let renderer = uiRenderer.Value
 
+                    let sourceFn = lock viewportSync (fun () -> viewportSource)
+                    let viewports = sourceFn ()
+                    lock viewportSync (fun () -> lastActiveViewports <- viewports)
+
+                    for (key, rect) in viewports do
+                        if rect.Width > 0f && rect.Height > 0f then
+                            let sceneOpt =
+                                lock viewportSync (fun () ->
+                                    match viewportScenes.TryGetValue key with
+                                    | true, existing -> Some existing
+                                    | false, _ ->
+                                        match viewportFactories.TryGetValue key with
+                                        | true, create ->
+                                            let created = create device
+                                            viewportScenes[key] <- created
+                                            Some created
+                                        | false, _ -> None)
+
+                            sceneOpt
+                            |> Option.iter (fun vpScene ->
+                                let vw = max 1 (int (MathF.Round(rect.Width * scale)))
+                                let vh = max 1 (int (MathF.Round(rect.Height * scale)))
+                                let targetFormat = vpScene.TargetFormat
+
+                                let tex =
+                                    match viewportTextures.TryGetValue key with
+                                    | true, existing when
+                                        existing.Width = vw && existing.Height = vh && existing.Format = targetFormat
+                                        ->
+                                        existing
+                                    | true, existing ->
+                                        (existing :> IDisposable).Dispose()
+
+                                        let created =
+                                            device.CreateTexture(
+                                                vw,
+                                                vh,
+                                                targetFormat,
+                                                TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding,
+                                                "viewport:" + key
+                                            )
+
+                                        viewportTextures[key] <- created
+                                        created
+                                    | false, _ ->
+                                        let created =
+                                            device.CreateTexture(
+                                                vw,
+                                                vh,
+                                                targetFormat,
+                                                TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding,
+                                                "viewport:" + key
+                                            )
+
+                                        viewportTextures[key] <- created
+                                        created
+
+                                vpScene.Render
+                                    { Encoder = current.Encoder
+                                      Target = tex
+                                      Width = vw
+                                      Height = vh
+                                      Timestamp = info.Timestamp
+                                      Elapsed = info.Elapsed }
+
+                                renderer.SetSceneViewportTexture(key, Some tex))
+
                     renderer.SceneIsSrgb <-
                         sceneFormat = TextureFormat.Rgba8UnormSrgb
                         || sceneFormat = TextureFormat.Bgra8UnormSrgb
@@ -409,7 +501,18 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                     (current :> IDisposable).Dispose()
 
                 // A scene that animates drives its own loop, paced by the surface's present mode.
-                if sceneRenderer |> Option.exists (fun renderer -> renderer.WantsNextFrame) then
+                let anyViewportWantsFrame =
+                    lock viewportSync (fun () ->
+                        lastActiveViewports
+                        |> List.exists (fun (key, _) ->
+                            match viewportScenes.TryGetValue key with
+                            | true, vpScene -> vpScene.WantsNextFrame
+                            | false, _ -> false))
+
+                if
+                    sceneRenderer |> Option.exists (fun renderer -> renderer.WantsNextFrame)
+                    || anyViewportWantsFrame
+                then
                     window.RequestFrame()
 
     interface IDisposable with
@@ -425,6 +528,19 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                     match renderer with
                     | :? IDisposable as disposable -> disposable.Dispose()
                     | _ -> ())
+
+                lock viewportSync (fun () ->
+                    for vpScene in viewportScenes.Values do
+                        match vpScene with
+                        | :? IDisposable as disposable -> disposable.Dispose()
+                        | _ -> ()
+
+                    viewportScenes.Clear()
+
+                    for tex in viewportTextures.Values do
+                        (tex :> IDisposable).Dispose()
+
+                    viewportTextures.Clear())
 
                 sceneTexture |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
                 surface |> Option.iter (fun surface -> (surface :> IDisposable).Dispose())

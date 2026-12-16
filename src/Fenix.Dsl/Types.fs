@@ -647,6 +647,9 @@ module ElementKeys =
     let DragOverBorder = "element.dragOverBorder"
 
     [<Literal>]
+    let SceneViewport = "element.sceneViewport"
+
+    [<Literal>]
     let TextWrap = "text.wrap"
 
     [<Literal>]

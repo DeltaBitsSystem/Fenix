@@ -1272,4 +1272,55 @@ let tests =
               Expect.floatClose Accuracy.medium unsorted.MaxMs 33.0 "Max is 33.0"
               Expect.floatClose Accuracy.medium unsorted.LastMs 20.0 "Last is final chronological entry"
               Expect.isGreaterThanOrEqual unsorted.P95Ms 20.0 "P95 picks top bucket"
+          }
+
+          test "sceneView is discovered with scroll-adjusted bounds and paints through ISceneViewportCanvas" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable lookupOpt: ElementRectLookup option = None
+              let mutable discovered = []
+              let mutable painted = []
+              let canvas = FakeCanvas(onSceneViewport = fun item -> painted <- item :: painted)
+
+              use presenter =
+                  new FakePresenter(
+                      canvas = canvas,
+                      onEndFrame =
+                          once (fun () ->
+                              lookupOpt
+                              |> Option.iter (fun lookup -> discovered <- lookup.FindSceneViewports()))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      [ yield
+                            fun e ->
+                                { e with
+                                    Extra = e.Extra.Add(ElementKeys.ScrollOffset, box { X = 0f; Y = 10f }) } ]
+                      [ sceneView "preview" [ width 200f; height 120f; cornerRadius 8f ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.runWithLookup
+                  window
+                  presenter
+                  Color.Black
+                  (fun _ -> ExtendedTheme.Default)
+                  (fun _ -> None)
+                  view
+                  (fun lookup -> lookupOpt <- Some lookup)
+                  program
+
+              Expect.equal discovered.Length 1 "Exactly one scene viewport is discovered"
+              let vpKey, vpRect = List.head discovered
+              Expect.equal vpKey "preview" "Viewport key matches"
+              Expect.equal vpRect.Y -10f "Discovered viewport Y is scroll-adjusted"
+              Expect.equal vpRect.Width 200f "Viewport width matches"
+              Expect.equal vpRect.Height 120f "Viewport height matches"
+              Expect.isFalse painted.IsEmpty "Paint invokes DrawSceneViewport on ISceneViewportCanvas"
+              let paintKey, paintRect, paintRadius = List.head painted
+              Expect.equal paintKey "preview" "Painted key matches"
+              Expect.equal paintRect.Width 200f "Painted rect width matches"
+              Expect.equal paintRadius 8f "Painted corner radius matches"
           } ]

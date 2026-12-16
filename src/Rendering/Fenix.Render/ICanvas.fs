@@ -42,6 +42,10 @@ type IGradientPathCanvas =
 type IPathClipCanvas =
     abstract member PushClipPath: Path -> unit
 
+/// Optional canvas capability for drawing a named 3D scene viewport rendered by the presenter.
+type ISceneViewportCanvas =
+    abstract member DrawSceneViewport: key: string * destRect: Rect * cornerRadius: float32 -> unit
+
 module CanvasPaths =
     let drawPathStroked (canvas: ICanvas) path fill (stroke: StrokeStyle) options =
         match canvas with

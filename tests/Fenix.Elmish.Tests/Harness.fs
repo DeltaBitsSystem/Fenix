@@ -8,7 +8,7 @@ open Fenix.Platform.Headless
 open Fenix.Presentation
 open Fenix.Render
 
-type FakeCanvas(?onClear: unit -> unit) =
+type FakeCanvas(?onClear: unit -> unit, ?onSceneViewport: string * Rect * float32 -> unit) =
     let rects = ResizeArray<Rect>()
     let mutable measureCalls = 0
     let mutable clearCalls = 0
@@ -50,6 +50,10 @@ type FakeCanvas(?onClear: unit -> unit) =
         member _.PushLayer _ = ()
         member _.PopLayer() = ()
         member _.DrawImage(_, _, _) = ()
+
+    interface ISceneViewportCanvas with
+        member _.DrawSceneViewport(key, rect, radius) =
+            onSceneViewport |> Option.iter (fun callback -> callback (key, rect, radius))
 
 type FakePresenter
     (?canvas: FakeCanvas, ?beginPolicy: FrameInfo -> bool, ?onBeginFrame: FrameInfo -> unit, ?onEndFrame: unit -> unit)

@@ -79,6 +79,10 @@ type InputEvent =
     | CompositionChanged of TextComposition
     | CompositionEnded
 
+/// Implemented by a 3D scene that wants unhandled UI pointer, wheel or key events.
+type ISceneInput =
+    abstract member HandleInput: InputEvent -> bool
+
 type ITextInputService =
     abstract member Start: string -> unit
     abstract member Update: TextComposition -> unit
