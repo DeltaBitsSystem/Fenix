@@ -170,4 +170,23 @@ let tests =
 
               Expect.equal size.Width (5f * 16f * 0.6f) "Widest wrapped line is hello"
               Expect.equal size.Height (2f * 16f * 1.2f) "Two wrapped lines"
+          }
+          test "button without explicit textStyle measures intrinsic width and min height from theme" {
+              let measureText (txt: string) (ts: TextStyle) =
+                  { Width = float32 txt.Length * ts.Size * 0.6f
+                    Height = ts.Size * 1.2f
+                    Baseline = ts.Size * 0.8f }
+
+              let btn = button "OK" []
+              let node = toLayoutNode measureText btn
+
+              match node.Layout.Width, node.Layout.Height with
+              | Some(Dim.Px width), Some(Dim.Px height) ->
+                  Expect.isGreaterThan width 0f "Button measures intrinsic width from theme text style"
+
+                  Expect.isGreaterThanOrEqual
+                      height
+                      ExtendedTheme.Default.Button.MinHeight
+                      "Button honors theme minimum height"
+              | other -> failtestf "Expected Px dimensions for button, got %A" other
           } ]

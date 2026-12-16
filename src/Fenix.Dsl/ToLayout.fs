@@ -106,8 +106,9 @@ module ToLayout =
 
                 let padStyle = { element.Style with Padding = pad }
 
-                match element.Text, element.TextStyle with
-                | Some txt, Some ts ->
+                match element.Text with
+                | Some txt when txt <> "" ->
+                    let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
                     let size = measureText txt ts
 
                     { padStyle with

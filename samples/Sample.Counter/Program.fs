@@ -30,35 +30,93 @@ let update msg model =
         { model with Theme = theme }, Cmd.none
 
 let view (model: Model) (dispatch: Msg -> unit) : Element =
+    let theme = model.Theme
+
     vstack
-        [ gap 16f
-          padding 24f
-          widthFill
+        [ widthFill
           heightFill
+          gap 18f
+          padding 28f
           justify Justify.Center
           align Align.Center
-          background { Color = model.Theme.Background } ]
+          background { Color = theme.Background } ]
         [ text
               "Fenix Counter"
               [ textStyle (
                     toTextStyle
-                        { model.Theme.Text.Primary with
-                            Size = 22f
+                        { theme.Text.Primary with
+                            Size = 30f
                             Bold = true }
                 ) ]
-          text
-              (sprintf "Count: %d" model.Count)
-              [ textStyle (
-                    toTextStyle
-                        { model.Theme.Text.Primary with
-                            Size = 32f
-                            Bold = true }
-                ) ]
+          text "Toolkit UI nativo en F# + WebGPU" [ textStyle (toTextStyle { theme.Text.Muted with Size = 13f }) ]
+          vstack
+              [ width 220f
+                height 150f
+                justify Justify.Center
+                align Align.Center
+                background { Color = theme.SurfaceRaised }
+                cornerRadius 16f
+                border
+                    { Width = 1f
+                      Color = theme.Border.Default }
+                shadow
+                    { OffsetX = 0f
+                      OffsetY = 8f
+                      Blur = 18f
+                      Spread = 0f
+                      Color = Color.rgba 0uy 0uy 0uy 90uy } ]
+              [ text
+                    (string model.Count)
+                    [ textStyle (
+                          toTextStyle
+                              { theme.Text.Primary with
+                                  Size = 64f
+                                  Bold = true }
+                      ) ] ]
           hstack
-              [ gap 10f; align Align.Center ]
-              [ button "-1" [ key "counter.dec"; onClick (fun () -> dispatch Decrement) ]
-                button "+1" [ key "counter.inc"; onClick (fun () -> dispatch Increment) ]
-                button "Theme" [ key "counter.theme"; onClick (fun () -> dispatch ToggleTheme) ] ] ]
+              [ gap 12f; justify Justify.Center; align Align.Center ]
+              [ button
+                    "-"
+                    [ key "counter.dec"
+                      width 72f
+                      height 48f
+                      background { Color = theme.Danger }
+                      cornerRadius 10f
+                      textStyle (
+                          toTextStyle
+                              { theme.Text.Primary with
+                                  Size = 22f
+                                  Bold = true
+                                  Color = Color.White }
+                      )
+                      onClick (fun () -> dispatch Decrement) ]
+                button
+                    "+"
+                    [ key "counter.inc"
+                      width 72f
+                      height 48f
+                      background { Color = theme.Accent.Primary }
+                      cornerRadius 10f
+                      textStyle (
+                          toTextStyle
+                              { theme.Text.Primary with
+                                  Size = 22f
+                                  Bold = true
+                                  Color = Color.White }
+                      )
+                      onClick (fun () -> dispatch Increment) ] ]
+          button
+              "Cambiar tema"
+              [ key "counter.theme"
+                width 160f
+                height 38f
+                background { Color = theme.Surface }
+                border
+                    { Width = 1f
+                      Color = theme.Border.Default }
+                cornerRadius 8f
+                textStyle (toTextStyle { theme.Text.Secondary with Size = 13f })
+                onClick (fun () -> dispatch ToggleTheme) ] ]
 
 let mapInputToMsg (_evt: InputEvent) : Msg option = None
 
