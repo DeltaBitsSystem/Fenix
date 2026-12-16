@@ -1,0 +1,137 @@
+name: Publish NuGet
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - 'roadmap/**'
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional package version override (e.g. 0.1.0-alpha.5 or 0.1.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-nuget-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  publish:
+    name: Pack and push to NuGet.org
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.100'
+
+      - name: Restore tools and packages
+        run: |
+          dotnet tool restore
+          dotnet restore Fenix.Packages.slnf
+
+      - name: Resolve package version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            ver="${{ github.event.inputs.version }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            ver="${GITHUB_REF_NAME#v}"
+          else
+            ver="0.1.0-alpha.${{ github.run_number }}"
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "Resolved package version: $ver"
+
+      - name: Format check
+        run: dotnet fantomas --check src/ tests/ samples/
+
+      - name: Build and unit tests
+        run: |
+          set -euo pipefail
+          dotnet build Fenix.slnx -c Release
+          for project in Core Layout Dsl Elmish Controls Platform; do
+            dotnet run --project "tests/Fenix.${project}.Tests" -c Release
+          done
+
+      - name: Pack NuGet packages
+        run: |
+          dotnet pack Fenix.Packages.slnf -c Release -o ./nupkgs -p:Version="${{ steps.version.outputs.version }}"
+
+      - name: Verify clean consumer build
+        shell: bash
+        run: |
+          set -euo pipefail
+          consumer="$(mktemp -d)"
+          trap 'rm -rf "$consumer"' EXIT
+          cat >"$consumer/nuget.config" <<XML
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <add key="fenix-local" value="$PWD/nupkgs" />
+              <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+            </packageSources>
+          </configuration>
+          XML
+          cat >"$consumer/Consumer.fsproj" <<XML
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net11.0</TargetFramework>
+              <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+            </PropertyGroup>
+            <ItemGroup>
+              <Compile Include="Program.fs" />
+            </ItemGroup>
+            <ItemGroup>
+              <PackageReference Include="Fenix.Desktop" Version="${{ steps.version.outputs.version }}" />
+            </ItemGroup>
+          </Project>
+          XML
+          cat >"$consumer/Program.fs" <<'FS'
+          open Fenix.Dsl
+          open Fenix.Dsl.Leaves
+          open Fenix.Elmish
+          open Fenix.Platform.Sdl
+          open Fenix.Presentation.WebGPU.Sdl
+
+          let view (model: int) (_: int -> unit) = vstack [] [ text (string model) [] ]
+          let program = Program.mkProgram (fun () -> 0, Cmd.none) (fun _ model -> model, Cmd.none) view
+          printfn "%s %s" typeof<SdlApplicationHost>.Name typeof<WebGpuSdlPresenter>.Name
+          FS
+          (cd "$consumer" && dotnet build -nologo -v:q)
+
+      - name: Push packages to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "NUGET_API_KEY secret is not configured. Add it under GitHub repo Settings -> Secrets and variables -> Actions." >&2
+            exit 1
+          fi
+          dotnet nuget push "./nupkgs/*.nupkg" \
+            --source https://api.nuget.org/v3/index.json \
+            --api-key "$NUGET_API_KEY" \
+            --skip-duplicate

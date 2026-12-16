@@ -1,7 +1,16 @@
 # Packages
 
-Fenix is consumed as a set of NuGet packages, not as a source checkout. Until
-packages are published, they live in a local folder feed.
+Fenix is consumed as a set of NuGet packages (`Fenix.*`), either from NuGet.org or from the local folder feed during offline development.
+
+## Publish to NuGet.org
+
+`.github/workflows/publish-nuget.yml` packs and pushes `Fenix.Packages.slnf` automatically:
+
+- **Push to `main`**: publishes prerelease `0.1.0-alpha.<run_number>`.
+- **Push a `v*` tag** (for example `v0.1.0-alpha.1` or `v0.1.0`): publishes that exact version.
+- **Manual `workflow_dispatch`**: accepts an optional `version` override.
+
+Requires the `NUGET_API_KEY` repository secret in GitHub (`Settings -> Secrets and variables -> Actions`).
 
 ## Pack into the local feed
 
@@ -21,10 +30,12 @@ scripts/pack-local.sh --verify   # also build a clean consumer against the feed
 Add `Fenix.Desktop` for the batteries-included desktop stack, or reference individual layer packages (`Fenix.Core`, `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Icons`, `Fenix.Elmish`):
 
 ```xml
-<PackageReference Include="Fenix.Desktop" Version="0.1.0-dev.*" />
+<PackageReference Include="Fenix.Desktop" Version="0.1.0-alpha.*" />
 ```
 
-with a `nuget.config` next to the project:
+Apps that also keep a `external/Fenix` submodule can toggle between the submodule and the NuGet package with an MSBuild property (`-p:UseFenixPackages=true` or `<UseFenixPackages>true</UseFenixPackages>`).
+
+For the local folder feed (`0.1.0-dev.*`), add a `nuget.config` next to the project:
 
 ```xml
 <configuration>
@@ -61,8 +72,4 @@ Native assets: wgpu comes from `Silk.NET.WebGPU.Native.Wgpu`, FreeType from
 `AlvorKit.FreeType.Native`. SDL3 is loaded from the system on Linux; a
 packaged SDL3 for Windows/macOS is still open (P8.T1/P8.T2).
 
-Packages declare `FSharp.Core >= 11.0.102`, the same version the repo pins in
-`Directory.Packages.props` and the one `FSharp.Compiler.Service` 43.14.102
-requires, so the toolkit, the IDE and the apps built on it share one F#
-runtime. An app on an older .NET 11 SDK band must reference FSharp.Core
-11.0.102 explicitly to avoid a downgrade error.
+Packages declare `FSharp.Core >= 11.0.101`, matching the implicit `.NET 11.0.100` SDK version, so consumer apps need no manual `FSharp.Core` pin or override.

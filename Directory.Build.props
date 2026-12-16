@@ -9,12 +9,16 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <Version>0.1.0-dev</Version>
-    <FenixPackageFSharpCoreVersion>11.0.102</FenixPackageFSharpCoreVersion>
+    <FenixPackageFSharpCoreVersion>11.0.101</FenixPackageFSharpCoreVersion>
     <Authors>DeltaBits System</Authors>
     <Company>DeltaBits System</Company>
     <Product>Fenix</Product>
     <Description>Fenix: native F# GUI toolkit with an Elmish runtime, flexbox layout and WebGPU rendering.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/DeltaBitsSystem/Fenix</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/DeltaBitsSystem/Fenix</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>fsharp;gui;elmish;webgpu;sdl;desktop</PackageTags>
     <Deterministic>true</Deterministic>
     <IncludeSymbols>true</IncludeSymbols>

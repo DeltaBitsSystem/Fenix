@@ -38,7 +38,6 @@ XML
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Update="FSharp.Core" Version="11.0.102" />
     <PackageReference Include="Fenix.Desktop" Version="$version" />
   </ItemGroup>
 </Project>

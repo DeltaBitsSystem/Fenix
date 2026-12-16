@@ -7,5 +7,6 @@
 
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
     <PackageReference Update="FSharp.Core" VersionOverride="$(FenixPackageFSharpCoreVersion)" />
+    <None Include="$(MSBuildThisFileDirectory)..\README.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 </Project>
