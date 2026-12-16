@@ -157,6 +157,34 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
 
     let presented = Event<int64>()
     let mutable presentedFrames = 0L
+    let pacingGate = obj ()
+    let pacingBuffer = Array.zeroCreate<float> 240
+    let mutable pacingCount = 0
+    let mutable pacingHead = 0
+    let mutable lastPresentTimestamp = 0L
+
+    let recordPresentInterval () =
+        let now = Diagnostics.Stopwatch.GetTimestamp()
+
+        lock pacingGate (fun () ->
+            if lastPresentTimestamp <> 0L then
+                let intervalMs =
+                    Diagnostics.Stopwatch.GetElapsedTime(lastPresentTimestamp, now).TotalMilliseconds
+
+                pacingBuffer[pacingHead] <- intervalMs
+                pacingHead <- (pacingHead + 1) % pacingBuffer.Length
+                pacingCount <- min pacingBuffer.Length (pacingCount + 1)
+
+            lastPresentTimestamp <- now)
+
+    let pacingSnapshot () =
+        lock pacingGate (fun () ->
+            if pacingCount = 0 then
+                [||]
+            else
+                let start = (pacingHead - pacingCount + pacingBuffer.Length) % pacingBuffer.Length
+
+                Array.init pacingCount (fun index -> pacingBuffer[(start + index) % pacingBuffer.Length]))
 
     let ensureResources (metrics: WindowMetrics) =
         let pixelWidth = max 1 metrics.PixelSize.Width
@@ -244,6 +272,24 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
 
     /// Raised on the window thread after each submitted frame, with the count of frames so far.
     member _.Presented = presented.Publish
+
+    member _.AdapterDescription =
+        let cap = device.Capabilities
+
+        if String.IsNullOrWhiteSpace cap.DriverDescription then
+            sprintf "%s (%s)" cap.AdapterName cap.Backend
+        else
+            sprintf "%s (%s, %s)" cap.AdapterName cap.Backend cap.DriverDescription
+
+    member _.PacingReport = FramePacing.summarize (pacingSnapshot ())
+
+    member this.Diagnostics: PresenterDiagnostics =
+        let cap = device.Capabilities
+
+        { AdapterName = cap.AdapterName
+          Backend = cap.Backend
+          DriverDescription = cap.DriverDescription
+          Pacing = this.PacingReport }
 
     interface IRenderStatsSource with
         member this.Stats = this.Stats
@@ -351,6 +397,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                         | None -> ()
 
                         presentedFrames <- presentedFrames + 1L
+                        recordPresentInterval ()
                         presented.Trigger presentedFrames
                 finally
                     // A frame that failed before its pixels were read still answers every waiter.

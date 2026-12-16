@@ -11,10 +11,54 @@ open Fenix.Layout
 open Fenix.Dsl
 open Fenix.Elmish.Diagnostics
 
+type ElementRectLookup = { TryFind: string -> Rect option }
+
 module Render =
     let injectTheme = ElementTree.injectTheme
     let markFocus = ElementTree.markFocus
     let markInteraction = ElementTree.markInteraction
+    let markDrag = ElementTree.markDrag
+
+    let rec private findRectWithScroll
+        (element: Element)
+        (result: LayoutResult)
+        (scrollAcc: Point)
+        (key: string)
+        : Rect option =
+        if element.Key = Some key then
+            Some
+                { result.Rect with
+                    X = result.Rect.X - scrollAcc.X
+                    Y = result.Rect.Y - scrollAcc.Y }
+        else
+            let offset = HitTest.scrollOffsetOf element
+
+            let nextScroll =
+                { X = scrollAcc.X + offset.X
+                  Y = scrollAcc.Y + offset.Y }
+
+            let children = List.toArray element.Children
+            let count = min children.Length result.Children.Length
+            let mutable found = None
+            let mutable index = 0
+
+            while found.IsNone && index < count do
+                found <- findRectWithScroll children.[index] result.Children.[index] nextScroll key
+                index <- index + 1
+
+            found
+
+    let findRectInLayout (element: Element) (result: LayoutResult) (key: string) : Rect option =
+        findRectWithScroll element result { X = 0f; Y = 0f } key
+
+    type private DragInfo =
+        { Payload: obj
+          Preview: Element option
+          Origin: Point
+          SourceKey: string option
+          SourcePath: int list option
+          OnStart: (unit -> unit) option
+          OnEnd: (bool -> unit) option }
 
     let private applySafeArea (safeArea: Edges) (element: Element) : Element =
         if safeArea = Edges.Zero then
@@ -41,12 +85,15 @@ module Render =
         (theme: 'model -> Theme)
         (mapInputToMsg: InputEvent -> 'msg option)
         (view: 'model -> ('msg -> unit) -> Element)
+        (onLookupReady: ElementRectLookup -> unit)
         (program: Program<'model, 'msg, Element>)
         =
 
         Logger.info LogArea.Render (obj ()) "Render loop starting"
         Clipboard.attach window.Clipboard
 
+        let layoutLock = obj ()
+        let mutable layoutSnapshot: (Element * LayoutResult) option = None
         let mutable currentElement = Element.Default
         let mutable currentResult: LayoutResult option = None
         let mutable cachedElement: Element option = None
@@ -111,6 +158,21 @@ module Render =
                 Some element
             else
                 element.Children |> List.tryPick (fun child -> findElementByKey child key)
+
+        let rec findPathByKey (element: Element) (key: string) (path: int list) : int list option =
+            if element.Key = Some key then
+                Some path
+            else
+                element.Children
+                |> List.mapi (fun index child -> findPathByKey child key (path @ [ index ]))
+                |> List.tryPick id
+
+        onLookupReady
+            { TryFind =
+                fun key ->
+                    match lock layoutLock (fun () -> layoutSnapshot) with
+                    | Some(element, result) -> findRectInLayout element result key
+                    | None -> None }
 
         let initialize () =
             let initModel, initCmd = program.Init()
@@ -213,8 +275,9 @@ module Render =
         let mutable pressedPath: int list option = None
         // A press on a draggable element arms a drag; it starts only once the pointer
         // travels past dragThreshold, so a plain click never turns into a drag.
-        let mutable pendingDrag: (obj * Element option * Point) option = None
-        let mutable activeDrag: (obj * Element option) option = None
+        let mutable pendingDrag: DragInfo option = None
+        let mutable activeDrag: DragInfo option = None
+        let mutable dragOverPath: int list option = None
         let mutable dragPosition = ({ X = 0f; Y = 0f }: Point)
         let dragThreshold = 4f
         let mutable activeModalKey: string option = None
@@ -238,35 +301,133 @@ module Render =
             | None -> []
             | Some result -> HitTest.findPathChain currentElement result point
 
-        let armDrag (pointer: PointerEvent) (chain: Element list) =
+        let buildDragInfo (element: Element) (payload: obj) (origin: Point) (sourcePath: int list option) : DragInfo =
+            let preview =
+                match element.Extra.TryFind ElementKeys.DragPreview with
+                | Some(:? Element as preview) -> Some preview
+                | _ -> None
+
+            let onStart =
+                match element.Extra.TryFind ElementKeys.OnDragStart with
+                | Some(:? (unit -> unit) as handler) -> Some handler
+                | _ -> None
+
+            let onEnd =
+                match element.Extra.TryFind ElementKeys.OnDragEnd with
+                | Some(:? (bool -> unit) as handler) -> Some handler
+                | _ -> None
+
+            { Payload = payload
+              Preview = preview
+              Origin = origin
+              SourceKey = element.Key
+              SourcePath = sourcePath
+              OnStart = onStart
+              OnEnd = onEnd }
+
+        let acceptsDragPayload (payload: obj) (element: Element) =
+            match element.Extra.TryFind ElementKeys.DropAccepts with
+            | Some(:? (obj -> bool) as check) -> check payload
+            | _ -> element.Extra.ContainsKey ElementKeys.DropTarget
+
+        let computeDragOverPath (payload: obj) (position: Point) : int list option =
+            match currentResult with
+            | None -> None
+            | Some result ->
+                let chain = HitTest.findChain currentElement result position
+                let paths = HitTest.findPathChain currentElement result position
+
+                chain
+                |> List.mapi (fun index element -> index, element)
+                |> List.tryPick (fun (index, element) ->
+                    if acceptsDragPayload payload element then
+                        List.tryItem index paths
+                    else
+                        None)
+
+        let autoScrollAt (position: Point) =
+            match currentResult with
+            | None -> false
+            | Some result ->
+                let rec walk (element: Element) (res: LayoutResult) (point: Point) (scrollAcc: Point) =
+                    if not (res.Rect.Contains point) then
+                        []
+                    else
+                        let offset = HitTest.scrollOffsetOf element
+
+                        let childPoint =
+                            { X = point.X + offset.X
+                              Y = point.Y + offset.Y }
+
+                        let nextScroll =
+                            { X = scrollAcc.X + offset.X
+                              Y = scrollAcc.Y + offset.Y }
+
+                        let screenRect =
+                            { res.Rect with
+                                X = res.Rect.X - scrollAcc.X
+                                Y = res.Rect.Y - scrollAcc.Y }
+
+                        let children = List.toArray element.Children
+                        let count = min children.Length res.Children.Length
+
+                        let childChain =
+                            [| for index in count - 1 .. -1 .. 0 -> index |]
+                            |> Array.tryPick (fun index ->
+                                let found = walk children.[index] res.Children.[index] childPoint nextScroll
+                                if List.isEmpty found then None else Some found)
+                            |> Option.defaultValue []
+
+                        childChain @ [ element, screenRect ]
+
+                walk currentElement result position { X = 0f; Y = 0f }
+                |> List.tryPick (fun (element, rect) -> element.OnScroll |> Option.map (fun onScroll -> onScroll, rect))
+                |> Option.map (fun (onScroll, rect) ->
+                    let edgeMargin = 32f
+                    let scrollStep = 12f
+
+                    if rect.Height > edgeMargin * 2f then
+                        if position.Y - rect.Y < edgeMargin then
+                            onScroll scrollStep
+                            true
+                        elif rect.Y + rect.Height - position.Y < edgeMargin then
+                            onScroll -scrollStep
+                            true
+                        else
+                            false
+                    else
+                        false)
+                |> Option.defaultValue false
+
+        let armDrag (pointer: PointerEvent) (chain: Element list) (paths: int list list) =
             pendingDrag <-
                 if pointer.ChangedButton = Some Primary then
                     chain
-                    |> List.tryPick (fun element ->
+                    |> List.mapi (fun index element -> index, element)
+                    |> List.tryPick (fun (index, element) ->
                         element.Extra.TryFind ElementKeys.DragPayload
                         |> Option.map (fun payload ->
-                            let preview =
-                                match element.Extra.TryFind ElementKeys.DragPreview with
-                                | Some(:? Element as preview) -> Some preview
-                                | _ -> None
-
-                            payload, preview, pointer.Position))
+                            buildDragInfo element payload pointer.Position (List.tryItem index paths)))
                 else
                     None
 
         let moveDrag (position: Point) =
             match activeDrag, pendingDrag with
-            | Some _, _ ->
+            | Some info, _ ->
                 dragPosition <- position
+                dragOverPath <- computeDragOverPath info.Payload position
+                autoScrollAt position |> ignore
                 true
-            | None, Some(payload, preview, origin) when
-                abs (position.X - origin.X) > dragThreshold
-                || abs (position.Y - origin.Y) > dragThreshold
+            | None, Some info when
+                abs (position.X - info.Origin.X) > dragThreshold
+                || abs (position.Y - info.Origin.Y) > dragThreshold
                 ->
-                activeDrag <- Some(payload, preview)
+                activeDrag <- Some info
                 pendingDrag <- None
                 pressedPath <- None
                 dragPosition <- position
+                info.OnStart |> Option.iter (fun handler -> handler ())
+                dragOverPath <- computeDragOverPath info.Payload position
                 true
             | _ -> false
 
@@ -275,21 +436,35 @@ module Render =
 
             match activeDrag with
             | None -> false
-            | Some(payload, _) ->
+            | Some info ->
                 activeDrag <- None
+                dragOverPath <- None
 
-                pointerChain position
-                |> List.exists (fun element ->
-                    match element.Extra.TryFind ElementKeys.DropTarget with
-                    | Some(:? (obj -> bool) as accept) -> accept payload
-                    | _ -> false)
-                |> ignore
+                let accepted =
+                    pointerChain position
+                    |> List.exists (fun element ->
+                        match element.Extra.TryFind ElementKeys.DropTarget with
+                        | Some(:? (obj -> bool) as accept) -> accept info.Payload
+                        | _ -> false)
 
+                info.OnEnd |> Option.iter (fun handler -> handler accepted)
+                true
+
+        let cancelDrag () =
+            pendingDrag <- None
+
+            match activeDrag with
+            | None -> false
+            | Some info ->
+                activeDrag <- None
+                dragOverPath <- None
+                info.OnEnd |> Option.iter (fun handler -> handler false)
                 true
 
         let routePointerPress (pointer: PointerEvent) =
             let chain = pointerChain pointer.Position
-            armDrag pointer chain
+            let paths = pointerPathChain pointer.Position
+            armDrag pointer chain paths
 
             let chain =
                 if List.forall KeyboardNavigation.isEnabled chain then
@@ -314,8 +489,6 @@ module Render =
                 target.OnPointerDown |> Option.iter (fun handler -> handler pointer.Position)
                 true
             | None ->
-                let paths = pointerPathChain pointer.Position
-
                 let pathOf (target: Element) =
                     chain
                     |> List.tryFindIndex (fun element -> obj.ReferenceEquals(element, target))
@@ -719,7 +892,11 @@ module Render =
                         else
                             currentElement
 
-                    if not raw then
+                    if not raw && key = Escape && cancelDrag () then
+                        consumed <- true
+                        repaint <- true
+
+                    if not raw && not consumed then
                         match key with
                         | F3 ->
                             overlayConfig <-
@@ -742,25 +919,65 @@ module Render =
                                     (not modifiers.Shift)
 
                             next |> Option.iter focusTarget
-                        | Enter
-                        | Space ->
+
+                            match activeDrag, next with
+                            | Some info, Some target ->
+                                dragOverPath <-
+                                    if acceptsDragPayload info.Payload target then
+                                        target.Key |> Option.bind (fun k -> findPathByKey keyboardTree k [])
+                                    else
+                                        None
+
+                                repaint <- true
+                            | _ -> ()
+                        | Enter ->
                             focusedElement ()
                             |> Option.iter (fun element ->
                                 element.OnClick |> Option.iter (fun f -> f ())
                                 repaint <- element.OnClick.IsSome)
+                        | Space ->
+                            match focusedElement () with
+                            | Some element when element.OnTextChanged.IsNone && element.OnTextCommitted.IsNone ->
+                                match activeDrag with
+                                | None ->
+                                    match element.Extra.TryFind ElementKeys.DragPayload with
+                                    | Some payload ->
+                                        let sourcePath =
+                                            element.Key |> Option.bind (fun k -> findPathByKey keyboardTree k [])
+
+                                        let info = buildDragInfo element payload { X = 0f; Y = 0f } sourcePath
+                                        activeDrag <- Some info
+                                        info.OnStart |> Option.iter (fun handler -> handler ())
+                                        repaint <- true
+                                    | None ->
+                                        element.OnClick |> Option.iter (fun f -> f ())
+                                        repaint <- element.OnClick.IsSome
+                                | Some info ->
+                                    match element.Extra.TryFind ElementKeys.DropTarget with
+                                    | Some(:? (obj -> bool) as accept) ->
+                                        let accepted = accept info.Payload
+                                        activeDrag <- None
+                                        dragOverPath <- None
+                                        info.OnEnd |> Option.iter (fun handler -> handler accepted)
+                                        repaint <- true
+                                    | _ ->
+                                        element.OnClick |> Option.iter (fun f -> f ())
+                                        repaint <- element.OnClick.IsSome
+                            | _ -> ()
                         | _ -> ()
 
-                    match findModalRoot keyboardTree, key with
-                    | Some modal, Escape ->
-                        modal.OnKeyDown |> Option.iter (fun handler -> handler key modifiers)
-                        consumed <- modal.OnKeyDown.IsSome
-                        repaint <- repaint || modal.OnKeyDown.IsSome
-                    | _ ->
-                        match focusedElement () with
-                        | Some element ->
-                            element.OnKeyDown |> Option.iter (fun f -> f key modifiers)
-                            repaint <- repaint || element.OnKeyDown.IsSome
-                        | None -> ()
+                    if not consumed then
+                        match findModalRoot keyboardTree, key with
+                        | Some modal, Escape ->
+                            modal.OnKeyDown |> Option.iter (fun handler -> handler key modifiers)
+                            consumed <- modal.OnKeyDown.IsSome
+                            repaint <- repaint || modal.OnKeyDown.IsSome
+                        | _ ->
+                            match focusedElement () with
+                            | Some element ->
+                                element.OnKeyDown |> Option.iter (fun f -> f key modifiers)
+                                repaint <- repaint || element.OnKeyDown.IsSome
+                            | None -> ()
             | Pointer pointer when pointer.Kind = Touch ->
                 let touchConsumed, touchRepaint = routeTouch pointer
                 consumed <- touchConsumed
@@ -999,6 +1216,7 @@ module Render =
                                 let result = cachedResult.Value
                                 currentElement <- effectiveView
                                 currentResult <- Some result
+                                lock layoutLock (fun () -> layoutSnapshot <- Some(effectiveView, result))
 
                                 let modalRoot = findModalRoot currentElement
                                 let modalKey = modalRoot |> Option.bind (fun element -> element.Key)
@@ -1029,15 +1247,19 @@ module Render =
                                 let pressedPaths =
                                     pressedPath |> Option.map Set.singleton |> Option.defaultValue Set.empty
 
+                                let dragSourceKey = activeDrag |> Option.bind (fun info -> info.SourceKey)
+                                let dragSourcePath = activeDrag |> Option.bind (fun info -> info.SourcePath)
+
                                 let painted =
                                     themedView
                                     |> markInteraction hoveredPaths pressedPaths []
+                                    |> markDrag dragOverPath dragSourceKey dragSourcePath []
                                     |> markFocus focusState.FocusedKey
 
                                 profiler.Measure("paint", "frame", (fun () -> Paint.paint mt canvas painted result))
 
-                                match activeDrag with
-                                | Some(_, Some preview) ->
+                                match activeDrag |> Option.bind (fun info -> info.Preview) with
+                                | Some preview ->
                                     // Laid out on its own and centred on the pointer, so the
                                     // preview never shifts the page under it.
                                     let node = ToLayout.toLayoutNode mt preview
@@ -1139,7 +1361,7 @@ module Render =
         (view: 'model -> ('msg -> unit) -> Element)
         (program: Program<'model, 'msg, Element>)
         : IDisposable =
-        attachInteractive window presenter clearColor theme mapInputToMsg view program
+        attachInteractive window presenter clearColor theme mapInputToMsg view ignore program
 
     let attach
         (window: IWindow)
@@ -1152,13 +1374,14 @@ module Render =
         : IDisposable =
         attachWithTheme window presenter clearColor (fun _ -> theme) mapInputToMsg view program
 
-    let runWithTheme
+    let runWithLookup
         (window: IWindow)
         (presenter: IPresenter)
         (clearColor: Color)
         (theme: 'model -> Theme)
         (mapInputToMsg: InputEvent -> 'msg option)
         (view: 'model -> ('msg -> unit) -> Element)
+        (onLookupReady: ElementRectLookup -> unit)
         (program: Program<'model, 'msg, Element>)
         =
         match Inspection.tryRequest () with
@@ -1172,9 +1395,20 @@ module Render =
             | Error message -> Logger.error LogArea.Render (obj ()) ("Inspection failed: " + message)
         | None ->
             use _session =
-                attachInteractive window presenter clearColor theme mapInputToMsg view program
+                attachInteractive window presenter clearColor theme mapInputToMsg view onLookupReady program
 
             window.Scheduler.Run()
+
+    let runWithTheme
+        (window: IWindow)
+        (presenter: IPresenter)
+        (clearColor: Color)
+        (theme: 'model -> Theme)
+        (mapInputToMsg: InputEvent -> 'msg option)
+        (view: 'model -> ('msg -> unit) -> Element)
+        (program: Program<'model, 'msg, Element>)
+        =
+        runWithLookup window presenter clearColor theme mapInputToMsg view ignore program
 
     let run
         (window: IWindow)

@@ -259,6 +259,23 @@ module Paint =
             let enabled = isEnabled element
             let hovered = enabled && flag ElementKeys.IsHovered element
             let pressed = enabled && flag ElementKeys.IsPressed element
+            let dragOver = enabled && flag ElementKeys.IsDragOver element
+
+            let dragOverFill =
+                if dragOver then
+                    match element.Extra.TryFind ElementKeys.DragOverBackground with
+                    | Some(:? FillStyle as fill) -> Some fill
+                    | _ -> None
+                else
+                    None
+
+            let dragOverStroke =
+                if dragOver then
+                    match element.Extra.TryFind ElementKeys.DragOverBorder with
+                    | Some(:? StrokeStyle as stroke) -> Some stroke
+                    | _ -> None
+                else
+                    None
 
             let visualState =
                 if not enabled then ThemeControlState.Disabled
@@ -283,7 +300,9 @@ module Paint =
                     color
 
             let gradient =
-                if isButton && not enabled then
+                if dragOverFill.IsSome then
+                    None
+                elif isButton && not enabled then
                     None
                 elif isButton then
                     element.Gradient
@@ -294,38 +313,44 @@ module Paint =
                     element.Gradient
 
             let background =
-                if isButton then
-                    if not enabled then
-                        Some { Color = buttonStyle.Background }
-                    elif element.Gradient.IsNone && element.Background.IsNone then
-                        if buttonStyle.Background.A = 0uy then
-                            None
-                        else
+                match dragOverFill with
+                | Some fill -> Some fill
+                | None ->
+                    if isButton then
+                        if not enabled then
                             Some { Color = buttonStyle.Background }
+                        elif element.Gradient.IsNone && element.Background.IsNone then
+                            if buttonStyle.Background.A = 0uy then
+                                None
+                            else
+                                Some { Color = buttonStyle.Background }
+                        else
+                            element.Background
+                            |> Option.map (fun value -> { value with Color = tint value.Color })
                     else
                         element.Background
-                        |> Option.map (fun value -> { value with Color = tint value.Color })
-                else
-                    element.Background
 
             let border =
-                if isButton then
-                    if not enabled then
-                        element.Border
-                        |> Option.map (fun value ->
-                            { value with
-                                Color = buttonStyle.Border })
-                    elif pressed || hovered then
-                        Some
-                            { Width =
-                                element.Border
-                                |> Option.map (fun value -> value.Width)
-                                |> Option.defaultValue theme.BorderWidth
-                              Color = buttonStyle.Border }
+                match dragOverStroke with
+                | Some stroke -> Some stroke
+                | None ->
+                    if isButton then
+                        if not enabled then
+                            element.Border
+                            |> Option.map (fun value ->
+                                { value with
+                                    Color = buttonStyle.Border })
+                        elif pressed || hovered then
+                            Some
+                                { Width =
+                                    element.Border
+                                    |> Option.map (fun value -> value.Width)
+                                    |> Option.defaultValue theme.BorderWidth
+                                  Color = buttonStyle.Border }
+                        else
+                            element.Border
                     else
                         element.Border
-                else
-                    element.Border
 
             let cornerRadius =
                 match element.CornerRadius with

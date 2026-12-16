@@ -472,6 +472,11 @@ module Props =
     /// Accepts drops whose payload is a `'payload`; other payloads pass to the next
     /// target up the tree. The innermost accepting element under the pointer wins.
     let onDrop<'payload> (handler: 'payload -> unit) : Prop =
+        let accepts (payload: obj) =
+            match payload with
+            | :? 'payload -> true
+            | _ -> false
+
         let accept (payload: obj) =
             match payload with
             | :? 'payload as value ->
@@ -481,7 +486,31 @@ module Props =
 
         fun e ->
             { e with
-                Extra = e.Extra.Add(ElementKeys.DropTarget, box accept) }
+                Extra = e.Extra.Add(ElementKeys.DropTarget, box accept).Add(ElementKeys.DropAccepts, box accepts) }
+
+    /// Called once when a drag starting on this element crosses the drag threshold.
+    let onDragStart (handler: unit -> unit) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.OnDragStart, box handler) }
+
+    /// Called when a drag starting on this element finishes (`true` if dropped on an accepting target).
+    let onDragEnd (handler: bool -> unit) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.OnDragEnd, box handler) }
+
+    /// Background used while an accepted payload is dragged over this element.
+    let dragOverBackground (value: FillStyle) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.DragOverBackground, box value) }
+
+    /// Border used while an accepted payload is dragged over this element.
+    let dragOverBorder (value: StrokeStyle) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.DragOverBorder, box value) }
 
     // Events
     let onClick (v: unit -> unit) : Prop = fun e -> { e with OnClick = Some v }

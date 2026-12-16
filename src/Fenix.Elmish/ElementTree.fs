@@ -53,3 +53,41 @@ module ElementTree =
             Children =
                 element.Children
                 |> List.mapi (fun index child -> markInteraction hoveredPaths pressedPaths (path @ [ index ]) child) }
+
+    let rec markDrag
+        (dragOverPath: int list option)
+        (dragSourceKey: string option)
+        (dragSourcePath: int list option)
+        (path: int list)
+        (element: Element)
+        =
+        let dragOver =
+            match dragOverPath with
+            | Some target -> target = path
+            | None -> false
+
+        let dragging =
+            match dragSourceKey, element.Key with
+            | Some key, Some elementKey -> key = elementKey
+            | _ ->
+                match dragSourcePath with
+                | Some target -> target = path
+                | None -> false
+
+        { element with
+            Extra =
+                element.Extra
+                |> fun value ->
+                    if dragOver then
+                        value.Add(ElementKeys.IsDragOver, box true)
+                    else
+                        value.Remove ElementKeys.IsDragOver
+                |> fun value ->
+                    if dragging then
+                        value.Add(ElementKeys.IsDragging, box true)
+                    else
+                        value.Remove ElementKeys.IsDragging
+            Children =
+                element.Children
+                |> List.mapi (fun index child ->
+                    markDrag dragOverPath dragSourceKey dragSourcePath (path @ [ index ]) child) }

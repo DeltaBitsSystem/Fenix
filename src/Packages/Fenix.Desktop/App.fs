@@ -54,6 +54,7 @@ type Automation<'model, 'msg> internal (window: IWindow, presenter: WebGpuSdlPre
     let sync = obj ()
     let mutable model: 'model option = None
     let mutable dispatch: ('msg -> unit) option = None
+    let mutable rectLookup: ElementRectLookup option = None
 
     let newSignal () =
         Threading.Tasks.TaskCompletionSource<unit>(Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously)
@@ -72,6 +73,12 @@ type Automation<'model, 'msg> internal (window: IWindow, presenter: WebGpuSdlPre
 
     member internal _.Attach(send: 'msg -> unit) =
         lock sync (fun () -> dispatch <- Some send)
+
+    member internal _.AttachLookup(lookup: ElementRectLookup) =
+        lock sync (fun () -> rectLookup <- Some lookup)
+
+    /// Live backend, adapter and frame pacing diagnostics from the presenter.
+    member _.Diagnostics: PresenterDiagnostics = presenter.Diagnostics
 
     /// The latest model the program produced.
     member _.Model: 'model =
@@ -154,8 +161,84 @@ type Automation<'model, 'msg> internal (window: IWindow, presenter: WebGpuSdlPre
     member _.Resize(width: float32, height: float32) =
         window.Dispatcher.Post(fun () -> window.Resize { Width = width; Height = height })
 
+    /// Resizes the window and completes once the platform reports matching logical dimensions (or times out).
+    member _.ResizeAsync(width: float32, height: float32, ?timeout: TimeSpan) : Threading.Tasks.Task<bool> =
+        let limit = defaultArg timeout (TimeSpan.FromSeconds 5.0)
+
+        let matches (size: Size) =
+            abs (size.Width - width) < 1f && abs (size.Height - height) < 1f
+
+        let resized =
+            Threading.Tasks.TaskCompletionSource<bool>(
+                Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously
+            )
+
+        let mutable subscription: IDisposable = null
+
+        window.Dispatcher.Post(fun () ->
+            if matches window.Metrics.LogicalSize then
+                resized.TrySetResult true |> ignore
+            else
+                subscription <-
+                    window.WindowEvents.Subscribe(fun ev ->
+                        match ev with
+                        | MetricsChanged metrics when matches metrics.LogicalSize ->
+                            if resized.TrySetResult true && not (isNull subscription) then
+                                subscription.Dispose()
+                        | _ -> ())
+
+                window.Resize { Width = width; Height = height })
+
+        task {
+            let! completed = Threading.Tasks.Task.WhenAny(resized.Task, Threading.Tasks.Task.Delay limit)
+
+            if completed <> (resized.Task :> Threading.Tasks.Task) then
+                resized.TrySetResult false |> ignore
+
+                window.Dispatcher.Post(fun () ->
+                    if not (isNull subscription) then
+                        subscription.Dispose())
+
+            return! resized.Task
+        }
+
     member _.SetFullscreen(fullscreen: bool) =
         window.Dispatcher.Post(fun () -> window.SetFullscreen fullscreen)
+
+    /// Toggles fullscreen and completes once the platform reports a metrics change (or times out).
+    member _.SetFullscreenAsync(fullscreen: bool, ?timeout: TimeSpan) : Threading.Tasks.Task<bool> =
+        let limit = defaultArg timeout (TimeSpan.FromSeconds 2.0)
+
+        let changed =
+            Threading.Tasks.TaskCompletionSource<bool>(
+                Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously
+            )
+
+        let mutable subscription: IDisposable = null
+
+        window.Dispatcher.Post(fun () ->
+            subscription <-
+                window.WindowEvents.Subscribe(fun ev ->
+                    match ev with
+                    | MetricsChanged _ ->
+                        if changed.TrySetResult true && not (isNull subscription) then
+                            subscription.Dispose()
+                    | _ -> ())
+
+            window.SetFullscreen fullscreen)
+
+        task {
+            let! completed = Threading.Tasks.Task.WhenAny(changed.Task, Threading.Tasks.Task.Delay limit)
+
+            if completed <> (changed.Task :> Threading.Tasks.Task) then
+                changed.TrySetResult false |> ignore
+
+                window.Dispatcher.Post(fun () ->
+                    if not (isNull subscription) then
+                        subscription.Dispose())
+
+            return! changed.Task
+        }
 
     /// Delivers an input event as if the platform had sent it: it goes through hit testing,
     /// focus, drag and scroll like real input. Positions are logical.
@@ -209,6 +292,37 @@ type Automation<'model, 'msg> internal (window: IWindow, presenter: WebGpuSdlPre
             )
 
         this.Mouse({ X = toX; Y = toY }, Some Primary, Set.empty, { X = 0f; Y = 0f })
+
+    /// Logical bounds of the element with `key` in the latest laid-out frame (scroll-adjusted).
+    member _.TryElementRect(key: string) : Rect option =
+        match lock sync (fun () -> rectLookup) with
+        | Some lookup -> lookup.TryFind key
+        | None -> None
+
+    /// Clicks the center of the laid-out element with `key`.
+    member this.ClickKey(key: string) =
+        match this.TryElementRect key with
+        | Some rect -> this.Click(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f)
+        | None -> invalidOp (sprintf "Element with key '%s' was not found in the current layout." key)
+
+    /// Scrolls at the center of the laid-out element with `key`.
+    member this.ScrollKey(key: string, deltaY: float32) =
+        match this.TryElementRect key with
+        | Some rect -> this.Scroll(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f, deltaY)
+        | None -> invalidOp (sprintf "Element with key '%s' was not found in the current layout." key)
+
+    /// Drags from the center of `fromKey` to the center of `toKey`.
+    member this.DragKey(fromKey: string, toKey: string) =
+        match this.TryElementRect fromKey, this.TryElementRect toKey with
+        | Some fromRect, Some toRect ->
+            this.Drag(
+                fromRect.X + fromRect.Width / 2f,
+                fromRect.Y + fromRect.Height / 2f,
+                toRect.X + toRect.Width / 2f,
+                toRect.Y + toRect.Height / 2f
+            )
+        | None, _ -> invalidOp (sprintf "Source element with key '%s' was not found in the current layout." fromKey)
+        | _, None -> invalidOp (sprintf "Target element with key '%s' was not found in the current layout." toKey)
 
 type App<'model, 'msg> =
     { Title: string
@@ -462,11 +576,14 @@ module App =
                             scene.Sync model
                             app.Program.View model dispatch }
 
+        let mutable automationRef: Automation<'model, 'msg> option = None
+
         let program =
             match app.Script with
             | None -> program
             | Some script ->
                 let automation = Automation<'model, 'msg>(window, presenter, injected.Trigger)
+                automationRef <- Some automation
 
                 let start (dispatch: 'msg -> unit) =
                     automation.Attach dispatch
@@ -539,7 +656,19 @@ module App =
                 None
             | _ -> app.MapInput event
 
-        Render.runWithTheme inputWindow presenter initialTheme.Background app.Theme mapInput program.View program
+        let onLookupReady (lookup: ElementRectLookup) =
+            automationRef |> Option.iter (fun automation -> automation.AttachLookup lookup)
+
+        Render.runWithLookup
+            inputWindow
+            presenter
+            initialTheme.Background
+            app.Theme
+            mapInput
+            program.View
+            onLookupReady
+            program
+
         exitCode
 
     /// Runs the application. Recognized arguments:

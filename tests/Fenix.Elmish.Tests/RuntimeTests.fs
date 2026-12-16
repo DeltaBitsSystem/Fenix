@@ -1116,4 +1116,160 @@ let tests =
 
               Expect.equal dropped [ "shirt-9" ] "Only the drag past the threshold drops, and only a matching payload"
               Expect.equal clicks 3 "Every press on the source still clicks"
+          }
+
+          test "drag callbacks, drag-over markers, Escape cancel, and keyboard Space drag work" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable started = 0
+              let mutable ended = []
+              let mutable dropped = []
+              let mutable dragOverStates = []
+              let mutable dragSourceStates = []
+
+              let press x y =
+                  window.PublishInput(pointerEvent { X = x; Y = y } (Some Primary) (Set.singleton Primary))
+
+              let move x y =
+                  window.PublishInput(pointerEvent { X = x; Y = y } None (Set.singleton Primary))
+
+              let release x y =
+                  window.PublishInput(pointerEvent { X = x; Y = y } (Some Primary) Set.empty)
+
+              let mutable frame = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          fun () ->
+                              frame <- frame + 1
+
+                              match frame with
+                              | 1 ->
+                                  // Start pointer drag over matching target and inspect frame 2 before release
+                                  press 5f 5f
+                                  move 5f 150f
+                              | 2 ->
+                                  // Escape cancels active drag without dropping
+                                  window.PublishInput(keyEvent Escape noModifiers)
+                              | 3 ->
+                                  // Drag and miss target -> onDragEnd false
+                                  press 5f 5f
+                                  move 5f 250f
+                                  release 5f 250f
+                                  // Keyboard drag: Tab to source, Space to pick, Tab to target, Space to drop
+                                  window.PublishInput(keyEvent Tab noModifiers)
+                                  window.PublishInput(keyEvent Space noModifiers)
+                                  window.PublishInput(keyEvent Tab noModifiers)
+                                  window.PublishInput(keyEvent Space noModifiers)
+                              | _ -> ()
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      []
+                      [ { vstack
+                              [ height 100f
+                                key "src"
+                                onFocus ignore
+                                draggable (box "item-1")
+                                onDragStart (fun () -> started <- started + 1)
+                                onDragEnd (fun ok -> ended <- ended @ [ ok ]) ]
+                              [] with
+                            RenderCallback =
+                                Some(fun _ element _ _ ->
+                                    dragSourceStates <-
+                                        element.Extra.ContainsKey ElementKeys.IsDragging :: dragSourceStates) }
+                        { vstack
+                              [ height 100f
+                                key "dst"
+                                onFocus ignore
+                                dragOverBackground { Color = Color.White }
+                                dragOverBorder { Width = 2f; Color = Color.Black }
+                                onDrop<string> (fun p -> dropped <- dropped @ [ p ]) ]
+                              [] with
+                            RenderCallback =
+                                Some(fun _ element _ _ ->
+                                    dragOverStates <-
+                                        element.Extra.ContainsKey ElementKeys.IsDragOver :: dragOverStates) }
+                        vstack [ height 100f; key "empty" ] [] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+
+              Expect.equal started 3 "Start fires for cancel drag, missed drag, and keyboard drag"
+              Expect.equal ended [ false; false; true ] "Escape and miss end false; keyboard drop ends true"
+              Expect.equal dropped [ "item-1" ] "Escape does not drop; keyboard drop delivers payload once"
+
+              Expect.isTrue
+                  (List.contains true dragOverStates)
+                  "Target receives IsDragOver while hovered by compatible drag"
+
+              Expect.isTrue (List.contains true dragSourceStates) "Source receives IsDragging while drag is active"
+          }
+
+          test "Render.runWithLookup reports keyed element rects adjusted for scroll" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable lookupOpt: ElementRectLookup option = None
+              let mutable foundChild: Rect option = None
+              let mutable foundMissing: Rect option = None
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              lookupOpt
+                              |> Option.iter (fun lookup ->
+                                  foundChild <- lookup.TryFind "child-item"
+                                  foundMissing <- lookup.TryFind "no-such-key"))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      [ yield
+                            fun e ->
+                                { e with
+                                    Extra = e.Extra.Add(ElementKeys.ScrollOffset, box { X = 0f; Y = 15f }) } ]
+                      [ vstack [ key "child-item"; width 120f; height 40f ] [] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.runWithLookup
+                  window
+                  presenter
+                  Color.Black
+                  (fun _ -> ExtendedTheme.Default)
+                  (fun _ -> None)
+                  view
+                  (fun lookup -> lookupOpt <- Some lookup)
+                  program
+
+              Expect.isSome foundChild "Keyed element rect is resolved after layout"
+              Expect.equal foundChild.Value.Y -15f "Rect Y is adjusted by parent scroll offset"
+              Expect.equal foundChild.Value.Width 120f "Rect preserves element width"
+              Expect.isNone foundMissing "Missing key returns None"
+          }
+
+          test "FramePacing.summarize handles empty, single, and unsorted intervals" {
+              let empty = FramePacing.summarize [||]
+              Expect.equal empty.SampleCount 0 "Empty report has zero samples"
+              Expect.equal empty.MedianMs 0.0 "Empty report median is 0"
+
+              let single = FramePacing.summarize [| 16.5 |]
+              Expect.equal single.SampleCount 1 "Single report count"
+              Expect.floatClose Accuracy.medium single.MedianMs 16.5 "Single median"
+              Expect.floatClose Accuracy.medium single.P95Ms 16.5 "Single p95"
+              Expect.floatClose Accuracy.medium single.MaxMs 16.5 "Single max"
+              Expect.floatClose Accuracy.medium single.LastMs 16.5 "Single last"
+
+              let unsorted = FramePacing.summarize [| 33.0; 16.0; 17.0; 15.0; 20.0 |]
+              Expect.equal unsorted.SampleCount 5 "Sample count preserves length"
+              Expect.floatClose Accuracy.medium unsorted.MedianMs 17.0 "Median of 5"
+              Expect.floatClose Accuracy.medium unsorted.MaxMs 33.0 "Max is 33.0"
+              Expect.floatClose Accuracy.medium unsorted.LastMs 20.0 "Last is final chronological entry"
+              Expect.isGreaterThanOrEqual unsorted.P95Ms 20.0 "P95 picks top bucket"
           } ]

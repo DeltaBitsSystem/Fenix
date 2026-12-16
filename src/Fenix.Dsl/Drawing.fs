@@ -23,6 +23,8 @@ type DrawContext
     member _.IsHovered = flag ElementKeys.IsHovered
     member _.IsPressed = flag ElementKeys.IsPressed
     member _.IsFocused = flag ElementKeys.IsFocused
+    member _.IsDragOver = flag ElementKeys.IsDragOver
+    member _.IsDragging = flag ElementKeys.IsDragging
 
     member _.IsEnabled =
         match element.Extra.TryFind "controls.isEnabled" with

@@ -626,6 +626,27 @@ module ElementKeys =
     let DropTarget = "element.dropTarget"
 
     [<Literal>]
+    let DropAccepts = "element.dropAccepts"
+
+    [<Literal>]
+    let OnDragStart = "element.onDragStart"
+
+    [<Literal>]
+    let OnDragEnd = "element.onDragEnd"
+
+    [<Literal>]
+    let IsDragOver = "element.isDragOver"
+
+    [<Literal>]
+    let IsDragging = "element.isDragging"
+
+    [<Literal>]
+    let DragOverBackground = "element.dragOverBackground"
+
+    [<Literal>]
+    let DragOverBorder = "element.dragOverBorder"
+
+    [<Literal>]
     let TextWrap = "text.wrap"
 
     [<Literal>]
