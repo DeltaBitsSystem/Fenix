@@ -13,7 +13,6 @@
     <Project Path="src/Presentation/Fenix.Presentation/Fenix.Presentation.fsproj" />
     <Project Path="src/Presentation/Fenix.Presentation.WebGPU.Android/Fenix.Presentation.WebGPU.Android.fsproj" />
     <Project Path="src/Fenix.Dsl/Fenix.Dsl.fsproj" />
-    <Project Path="src/Fenix.Terminal/Fenix.Terminal.fsproj" />
     <Project Path="src/Fenix.Controls/Fenix.Controls.fsproj" />
     <Project Path="src/Fenix.Elmish/Fenix.Elmish.fsproj" />
   </Folder>

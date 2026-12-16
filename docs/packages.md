@@ -14,14 +14,11 @@ scripts/pack-local.sh --verify   # also build a clean consumer against the feed
 - Version: `0.1.0-dev.<UTC timestamp>`, unique per run, so the NuGet cache
   never serves a stale build. Override with `FENIX_VERSION`.
 - The script keeps the last 5 versions in the feed (`FENIX_FEED_KEEP`).
-- `Fenix.Packages.slnf` lists the packable projects. Projects outside `src/`,
-  `Fenix.IDE` and `Fenix.Terminal.Pty` (native helper) are not packable.
+- `Fenix.Packages.slnf` lists the packable library projects under `src/`.
 
 ## Consume from an app
 
-Studio's **New project** (and `Fenix.IDE command project.createDesktop`)
-generates this when the feed exists; otherwise it falls back to project
-references into the checkout.
+Add `Fenix.Desktop` for the batteries-included desktop stack, or reference individual layer packages (`Fenix.Core`, `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Icons`, `Fenix.Elmish`):
 
 ```xml
 <PackageReference Include="Fenix.Desktop" Version="0.1.0-dev.*" />
@@ -54,13 +51,11 @@ when the feed has a pack newer than the project's last restore.
 |---|---|
 | `Fenix.Controls` | Reusable UI controls |
 | `Fenix.Icons` | Apache 2.0 Material Design icon glyphs and `Icon.draw` |
-| `Fenix.Desktop` | `App.run`, scenes, offscreen snapshots and visual checks ([devtools.md](devtools.md)); depends on Elmish, Designer (design runtime), SDL3 platform and the WebGPU/SDL presenter |
-| `Fenix.Core`, `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Elmish`, `Fenix.Designer` | Toolkit layers |
+| `Fenix.Desktop` | `App.run`, scenes, offscreen snapshots and visual checks ([devtools.md](devtools.md)); depends on Elmish, SDL3 platform and the WebGPU/SDL presenter |
+| `Fenix.Core`, `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Elmish` | Modular toolkit layers (adopt what you need) |
 | `Fenix.Render`, `Fenix.Render.WebGPU`, `Fenix.Gpu` | Renderer contract, WebGPU canvas with embedded fonts, GPU context |
 | `Fenix.Platform`, `Fenix.Platform.Sdl`, `Fenix.Platform.Headless` | Platform contracts, SDL3 backend, test fakes |
 | `Fenix.Presentation`, `Fenix.Presentation.WebGPU.Sdl` | Presenter contract and the WebGPU-over-SDL bridge |
-| `Fenix.Terminal` | VT emulator used by `Fenix.Controls.TerminalView` |
-| `Fenix.Ai` | BYOK provider layer |
 
 Native assets: wgpu comes from `Silk.NET.WebGPU.Native.Wgpu`, FreeType from
 `AlvorKit.FreeType.Native`. SDL3 is loaded from the system on Linux; a

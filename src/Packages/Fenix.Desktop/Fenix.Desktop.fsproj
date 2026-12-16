@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Fenix desktop entry point: App.run, offscreen scene snapshots with visual checks, live F12 capture, and the Elmish, controls, design runtime and SDL3 + WebGPU stack.</Description>
+    <Description>Fenix desktop entry point: App.run, offscreen scene snapshots with visual checks, live F12 capture, and the Elmish, controls and SDL3 + WebGPU stack.</Description>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Shell.fs" />
@@ -9,7 +9,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Fenix.Elmish\Fenix.Elmish.fsproj" />
-    <ProjectReference Include="..\..\Fenix.Designer\Fenix.Designer.fsproj" />
     <ProjectReference Include="..\..\Platform\Fenix.Platform.Sdl\Fenix.Platform.Sdl.fsproj" />
     <ProjectReference Include="..\..\Presentation\Fenix.Presentation.WebGPU.Sdl\Fenix.Presentation.WebGPU.Sdl.fsproj" />
   </ItemGroup>

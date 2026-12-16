@@ -28,7 +28,6 @@
     <Compile Include="SearchPanelTests.fs" />
     <Compile Include="StudioSurfaceTests.fs" />
     <Compile Include="AccessibilityTests.fs" />
-    <Compile Include="TerminalViewTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
@@ -38,7 +37,6 @@
     <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Controls\Fenix.Controls.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Icons\Fenix.Icons.fsproj" />
-    <ProjectReference Include="..\..\src\Fenix.Terminal\Fenix.Terminal.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Elmish\Fenix.Elmish.fsproj" />
   </ItemGroup>
 </Project>

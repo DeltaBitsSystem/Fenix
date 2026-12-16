@@ -6,10 +6,6 @@
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>
-    <None Remove="MainForm.fenix.json" />
-    <None Include="MainForm.fenix.json" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
     <ProjectReference Include="..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
     <ProjectReference Include="..\..\src\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
@@ -20,7 +16,6 @@
     <ProjectReference Include="..\..\src\Fenix.Elmish\Fenix.Elmish.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Controls\Fenix.Controls.fsproj" />
-    <ProjectReference Include="..\..\src\Fenix.Designer\Fenix.Designer.fsproj" />
     <ProjectReference Include="..\..\src\Packages\Fenix.Desktop\Fenix.Desktop.fsproj" />
   </ItemGroup>
 </Project>

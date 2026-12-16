@@ -33,5 +33,4 @@ let main argv =
               OutputPanelTests.tests
               ToolBarTests.tests
               CodeEditorTests.tests
-              SearchPanelTests.tests
-              TerminalViewTests.tests ])
+              SearchPanelTests.tests ])

@@ -7,9 +7,8 @@
       "src/Fenix.Dsl/Fenix.Dsl.fsproj",
       "src/Fenix.Elmish/Fenix.Elmish.fsproj",
       "src/Fenix.Controls/Fenix.Controls.fsproj",
-      "src/Fenix.Designer/Fenix.Designer.fsproj",
-      "src/Fenix.IDE/Fenix.IDE.fsproj",
-      "src/Fenix.Ai/Fenix.Ai.fsproj",
+      "src/Fenix.Icons/Fenix.Icons.fsproj",
+      "src/Packages/Fenix.Desktop/Fenix.Desktop.fsproj",
       "src/Rendering/Fenix.Render/Fenix.Render.fsproj",
       "src/Rendering/Fenix.Render.WebGPU/Fenix.Render.WebGPU.fsproj",
       "src/Gpu/Fenix.Gpu/Fenix.Gpu.fsproj",
@@ -29,10 +28,7 @@
       "tests/Fenix.Dsl.Tests/Fenix.Dsl.Tests.fsproj",
       "tests/Fenix.Elmish.Tests/Fenix.Elmish.Tests.fsproj",
       "tests/Fenix.Controls.Tests/Fenix.Controls.Tests.fsproj",
-      "tests/Fenix.Designer.Tests/Fenix.Designer.Tests.fsproj",
-      "tests/Fenix.IDE.Tests/Fenix.IDE.Tests.fsproj",
       "tests/Fenix.Platform.Tests/Fenix.Platform.Tests.fsproj",
-      "tests/Fenix.Ai.Tests/Fenix.Ai.Tests.fsproj",
       "benchmarks/Fenix.Benchmarks/Fenix.Benchmarks.fsproj"
     ]
   }

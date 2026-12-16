@@ -38,13 +38,8 @@
     <Project Path="src/Rendering/Fenix.Render.WebGPU/Fenix.Render.WebGPU.fsproj" />
     <Project Path="src/Rendering/Fenix.Render/Fenix.Render.fsproj" />
     <Project Path="src/Gpu/Fenix.Gpu/Fenix.Gpu.fsproj" />
-    <Project Path="src/Fenix.Designer/Fenix.Designer.fsproj" />
     <Project Path="src/Fenix.Controls/Fenix.Controls.fsproj" />
     <Project Path="src/Fenix.Icons/Fenix.Icons.fsproj" />
-    <Project Path="src/Fenix.IDE/Fenix.IDE.fsproj" />
-    <Project Path="src/Fenix.Ai/Fenix.Ai.fsproj" />
-    <Project Path="src/Fenix.Terminal.Pty/Fenix.Terminal.Pty.fsproj" />
-    <Project Path="src/Fenix.Terminal/Fenix.Terminal.fsproj" />
     <Project Path="src/Packages/Fenix.Desktop/Fenix.Desktop.fsproj" />
   </Folder>
   <Folder Name="/games/">
@@ -58,11 +53,7 @@
     <Project Path="tests/Fenix.Elmish.Tests/Fenix.Elmish.Tests.fsproj" />
     <Project Path="tests/Fenix.Layout.Tests/Fenix.Layout.Tests.fsproj" />
     <Project Path="tests/Fenix.Controls.Tests/Fenix.Controls.Tests.fsproj" />
-    <Project Path="tests/Fenix.Designer.Tests/Fenix.Designer.Tests.fsproj" />
-    <Project Path="tests/Fenix.IDE.Tests/Fenix.IDE.Tests.fsproj" />
     <Project Path="tests/Fenix.Platform.Tests/Fenix.Platform.Tests.fsproj" />
-    <Project Path="tests/Fenix.Ai.Tests/Fenix.Ai.Tests.fsproj" />
     <Project Path="tests/Fenix.Render.Tests/Fenix.Render.Tests.fsproj" />
-    <Project Path="tests/Fenix.Terminal.Tests/Fenix.Terminal.Tests.fsproj" />
   </Folder>
 </Solution>
