@@ -53,14 +53,14 @@ jobs:
         run: dotnet tool restore
 
       - name: Restore
-        run: dotnet restore Fenix.slnx
+        run: dotnet restore Fenix.Desktop.slnf
 
       - name: Format check
         if: runner.os == 'Linux'
         run: dotnet fantomas --check src/ tests/ samples/ engine/ benchmarks/
 
       - name: Build
-        run: dotnet build Fenix.slnx -c Debug --no-restore
+        run: dotnet build Fenix.Desktop.slnf -c Debug --no-restore
 
       - name: GPU backend boundary gate
         if: runner.os == 'Linux'

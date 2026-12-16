@@ -66,7 +66,7 @@ jobs:
       - name: Build and unit tests
         run: |
           set -euo pipefail
-          dotnet build Fenix.slnx -c Release
+          dotnet build Fenix.Desktop.slnf -c Release
           for project in Core Layout Dsl Elmish Controls Platform; do
             dotnet run --project "tests/Fenix.${project}.Tests" -c Release
           done
