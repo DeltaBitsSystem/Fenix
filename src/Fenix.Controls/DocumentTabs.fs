@@ -219,7 +219,6 @@ module DocumentTabs =
                 let mutable contentX = tabRect.X + 8f
 
                 if tab.IsDirty then
-                    let dotX = contentX + dirtyDotSize / 2f
                     let dotY = tabRect.Y + tabHeight / 2f
 
                     canvas.DrawRoundedRect(

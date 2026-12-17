@@ -45,8 +45,6 @@ module TextArea =
 
                     start <- text.Length
                 else
-                    let mutable count = 0
-
                     let fits count =
                         count <= remaining.Length
                         && (measure (remaining.Substring(0, count)) style).Width <= width

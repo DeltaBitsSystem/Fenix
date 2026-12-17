@@ -169,7 +169,7 @@ let rec private positionLine
             arrangeMainSizes (mainRect isRow contentRect) parentLayout isRow children
 
         let slotMainSizes =
-            sizedChildren |> Array.map (fun (c, r) -> mainSize isRow r.DesiredSize)
+            sizedChildren |> Array.map (fun (_, r) -> mainSize isRow r.DesiredSize)
 
         let totalMain = slotMainSizes |> Array.sum
         let totalGap = gap * max 0f (float32 (count - 1))

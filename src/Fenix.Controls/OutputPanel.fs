@@ -104,7 +104,7 @@ module OutputPanel =
 
         let renderCallback
             (canvas: ICanvas)
-            (element: Element)
+            (_: Element)
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =

@@ -372,13 +372,7 @@ let private noWrapLayout
     let actualCross = min lineCross availableCross
     applyCrossStretch sizedPairs isRow layout.Align actualCross
 
-let private wrapLayout
-    (pairs: (LayoutNode * MeasureResult)[])
-    (availableMain: float32)
-    (availableCross: float32)
-    (layout: LayoutProps)
-    isRow
-    =
+let private wrapLayout (pairs: (LayoutNode * MeasureResult)[]) (availableMain: float32) (layout: LayoutProps) isRow =
     let pairs = applyBasis pairs availableMain isRow
     let gap = max 0f layout.Gap
 
@@ -787,7 +781,7 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
 
                 if node.Layout.Wrap = Wrap.Wrap then
                     let adjustedPairs, totalCross =
-                        wrapLayout childResults availableMain availableCross node.Layout isRow
+                        wrapLayout childResults availableMain node.Layout isRow
 
                     let adjustedResults = adjustedPairs |> Array.map snd
                     store adjustedResults

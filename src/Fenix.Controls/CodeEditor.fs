@@ -702,8 +702,6 @@ module CodeEditor =
             if idx > 0 then
                 runs.Add({ Text = "\n"; Style = monoStyle })
 
-            let lineText = lines.[idx]
-
             let tokens = if idx < lineTokens.Length then lineTokens.[idx] else [||]
 
             if tokens.Length = 0 then

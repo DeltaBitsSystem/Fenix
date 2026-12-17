@@ -18,7 +18,8 @@ let private defaultNode =
       IsMeasureValid = true
       IsArrangeValid = true }
 
-let elem (id: string) (children: LayoutNode[]) : LayoutNode =
+/// A plain node. The name only labels the node where it is built; layout ignores it.
+let elem (_: string) (children: LayoutNode[]) : LayoutNode =
     { defaultNode with Children = children }
 
 let row (gap: float32) (children: LayoutNode[]) : LayoutNode =

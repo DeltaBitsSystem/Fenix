@@ -5,6 +5,11 @@
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 
+  <!-- Core libraries treat unused bindings as errors (FS1182). -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Fenix.Core' Or '$(MSBuildProjectName)' == 'Fenix.Gpu' Or '$(MSBuildProjectName)' == 'Fenix.Render' Or '$(MSBuildProjectName)' == 'Fenix.Render.WebGPU'">
+    <OtherFlags>$(OtherFlags) --warnon:1182</OtherFlags>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
     <PackageReference Update="FSharp.Core" VersionOverride="$(FenixPackageFSharpCoreVersion)" />
     <None Include="$(MSBuildThisFileDirectory)..\README.md" Pack="true" PackagePath="\" Visible="false" />

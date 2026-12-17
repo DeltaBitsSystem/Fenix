@@ -40,7 +40,6 @@ module Menu =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
-            let itemWidth = result.Rect.Width / float32 (max 1 element.Children.Length)
             canvas.DrawRect(result.Rect, Some { Color = theme.Surface }, None)
             let mutable childElems = element.Children
             let mutable i = 0
