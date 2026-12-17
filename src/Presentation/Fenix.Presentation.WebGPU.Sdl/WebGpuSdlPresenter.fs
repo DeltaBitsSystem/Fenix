@@ -209,11 +209,12 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
             sceneTexture <-
                 Some(
                     device.CreateTexture(
-                        width,
-                        height,
-                        sceneFormat,
-                        TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding,
-                        "scene"
+                        TextureSpec.create
+                            "scene"
+                            width
+                            height
+                            sceneFormat
+                            (TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding)
                     )
                 )
 
@@ -341,7 +342,8 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                     sceneRenderer
                     |> Option.iter (fun renderer ->
                         renderer.Render(
-                            { Encoder = current.Encoder
+                            { Device = device
+                              Encoder = current.Encoder
                               Target = scene
                               Width = width
                               Height = height
@@ -386,11 +388,12 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
 
                                         let created =
                                             device.CreateTexture(
-                                                vw,
-                                                vh,
-                                                targetFormat,
-                                                TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding,
-                                                "viewport:" + key
+                                                TextureSpec.create
+                                                    ("viewport:" + key)
+                                                    vw
+                                                    vh
+                                                    targetFormat
+                                                    (TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding)
                                             )
 
                                         viewportTextures[key] <- created
@@ -398,18 +401,20 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                                     | false, _ ->
                                         let created =
                                             device.CreateTexture(
-                                                vw,
-                                                vh,
-                                                targetFormat,
-                                                TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding,
-                                                "viewport:" + key
+                                                TextureSpec.create
+                                                    ("viewport:" + key)
+                                                    vw
+                                                    vh
+                                                    targetFormat
+                                                    (TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding)
                                             )
 
                                         viewportTextures[key] <- created
                                         created
 
                                 vpScene.Render
-                                    { Encoder = current.Encoder
+                                    { Device = device
+                                      Encoder = current.Encoder
                                       Target = tex
                                       Width = vw
                                       Height = vh
@@ -442,13 +447,14 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                         (if wantsPixels then Some() else None)
                         |> Option.map (fun () ->
                             device.CreateTexture(
-                                width,
-                                height,
-                                (surface
-                                 |> Option.map (fun surface -> surface.Format)
-                                 |> Option.defaultValue TextureFormat.Rgba8Unorm),
-                                TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
-                                "window frame capture"
+                                TextureSpec.create
+                                    "window frame capture"
+                                    width
+                                    height
+                                    (surface
+                                     |> Option.map (fun surface -> surface.Format)
+                                     |> Option.defaultValue TextureFormat.Rgba8Unorm)
+                                    (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
                             ))
 
                     let renderer = uiRenderer.Value
@@ -463,7 +469,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                         match captureTarget with
                         | Some target ->
                             device.Poll true
-                            let pixels = device.ReadTexture(target, width * 4)
+                            let pixels = device.ReadTexture(target)
 
                             let format =
                                 surface

@@ -64,11 +64,12 @@ type WebGpuAndroidPresenter(window: AndroidWindow, ?device: GpuDevice) =
                 sceneTexture <-
                     Some(
                         device.CreateTexture(
-                            width,
-                            height,
-                            TextureFormat.Rgba8Unorm,
-                            TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding,
-                            "android-scene"
+                            TextureSpec.create
+                                "android-scene"
+                                width
+                                height
+                                TextureFormat.Rgba8Unorm
+                                (TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding)
                         )
                     )
 

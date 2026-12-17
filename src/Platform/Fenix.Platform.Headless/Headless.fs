@@ -18,7 +18,7 @@ type HeadlessDispatcher() =
         while queue.Count > 0 do
             queue.Dequeue () ()
 
-type HeadlessScheduler(metrics: unit -> WindowMetrics) =
+type HeadlessScheduler() =
     let subject = new Event<int64 * TimeSpan>()
     let mutable pending = false
     let mutable stopped = false
@@ -100,7 +100,7 @@ type HeadlessWindow(id, title, size) =
     let appEvents = new Event<ApplicationEvent>()
     let windowEvents = new Event<WindowEvent>()
     let inputEvents = new Event<InputEvent>()
-    let scheduler = HeadlessScheduler(fun () -> metrics)
+    let scheduler = HeadlessScheduler()
     let clipboard = Clipboard() :> IClipboard
     let cursorService = HeadlessCursorService()
     let textInputService = HeadlessTextInputService()

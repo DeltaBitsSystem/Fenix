@@ -1,0 +1,274 @@
+namespace Fenix.Gpu
+
+open Silk.NET.WebGPU
+
+/// Why a WebGPU operation could not complete. Creation functions raise it inside `GpuException`;
+/// `Gpu.attempt` turns a creation block into a `Result`.
+type GpuError =
+    | RuntimeMissing of message: string
+    | AdapterUnavailable of message: string
+    | DeviceRequestFailed of message: string
+    | DeviceLost of message: string
+    | CreationFailed of label: string * message: string
+    | ShaderCompile of label: string * message: string
+    | SurfaceLost
+    | ReadbackFailed of label: string * message: string
+
+module GpuError =
+    let describe error =
+        match error with
+        | RuntimeMissing message -> $"The WebGPU native runtime is missing: {message}"
+        | AdapterUnavailable message -> $"WebGPU could not provide an adapter: {message}"
+        | DeviceRequestFailed message -> $"WebGPU device request failed: {message}"
+        | DeviceLost message -> $"WebGPU lost the device: {message}"
+        | CreationFailed(label, "") -> $"WebGPU could not create {label}."
+        | CreationFailed(label, message) -> $"WebGPU could not create {label}: {message}"
+        | ShaderCompile(label, message) -> $"WebGPU shader '{label}' failed to compile: {message}"
+        | SurfaceLost -> "WebGPU lost the presentation surface."
+        | ReadbackFailed(label, message) -> $"WebGPU readback of '{label}' failed: {message}"
+
+exception GpuException of GpuError with
+    override this.Message = GpuError.describe this.Data0
+
+module Gpu =
+    let fail error = raise (GpuException error)
+
+    /// Runs a creation block and returns its value, or the `GpuError` it raised.
+    let attempt (create: unit -> 'T) : Result<'T, GpuError> =
+        try
+            Ok(create ())
+        with GpuException error ->
+            Error error
+
+/// A native window surface source understood by wgpu-native.
+/// Pointers come from the platform layer, never from managed memory.
+type SurfaceSource =
+    | Wayland of display: nativeint * surface: nativeint
+    | Xlib of display: nativeint * window: uint64
+    | Win32 of hwnd: nativeint * hinstance: nativeint
+    | Metal of layer: nativeint
+    /// An `ANativeWindow*` obtained from `ANativeWindow_fromSurface`.
+    | AndroidNativeWindow of window: nativeint
+
+type GpuValidationError = { Kind: string; Message: string }
+
+exception GpuValidationException of errors: GpuValidationError list
+
+type GpuLimits =
+    { MaxTextureDimension1D: int
+      MaxTextureDimension2D: int
+      MaxTextureDimension3D: int
+      MaxTextureArrayLayers: int
+      MaxBindGroups: int
+      MaxVertexBuffers: int
+      MaxVertexAttributes: int
+      MaxBufferSize: uint64
+      MaxUniformBufferBindingSize: uint64
+      MaxStorageBufferBindingSize: uint64
+      MaxSampledTexturesPerShaderStage: int
+      MaxSamplersPerShaderStage: int
+      MaxComputeWorkgroupSizeX: int
+      MaxComputeWorkgroupSizeY: int
+      MaxComputeWorkgroupSizeZ: int
+      MaxComputeInvocationsPerWorkgroup: int
+      MaxComputeWorkgroupsPerDimension: int }
+
+type GpuCapabilities =
+    { Backend: string
+      AdapterName: string
+      DriverDescription: string
+      AdapterType: string
+      VendorId: uint32
+      DeviceId: uint32
+      Features: string list
+      Timestamps: bool
+      Limits: GpuLimits }
+
+    member this.MaxTextureSize = this.Limits.MaxTextureDimension2D
+
+/// Everything needed to allocate one texture. `Layers > 1` makes a 2D array; the default view
+/// then covers every layer.
+type TextureSpec =
+    { Label: string
+      Format: TextureFormat
+      Width: int
+      Height: int
+      Layers: int
+      MipLevels: int
+      Samples: int
+      Usage: TextureUsage }
+
+module TextureSpec =
+    let create label width height format usage =
+        { Label = label
+          Format = format
+          Width = width
+          Height = height
+          Layers = 1
+          MipLevels = 1
+          Samples = 1
+          Usage = usage }
+
+    let withSamples samples (spec: TextureSpec) = { spec with Samples = max 1 samples }
+
+    let withMips mipLevels (spec: TextureSpec) =
+        { spec with
+            MipLevels = max 1 mipLevels }
+
+    let withLayers layers (spec: TextureSpec) = { spec with Layers = max 1 layers }
+
+    /// Full mip chain length for a size: floor(log2(max side)) + 1.
+    let mipCount width height =
+        let mutable side = max 1 (max width height)
+        let mutable count = 1
+
+        while side > 1 do
+            side <- side >>> 1
+            count <- count + 1
+
+        count
+
+/// A sub-view of a texture: one mip range and one layer range.
+type TextureViewSpec =
+    { Label: string
+      Dimension: TextureViewDimension
+      BaseMipLevel: int
+      MipLevelCount: int
+      BaseLayer: int
+      LayerCount: int
+      Aspect: TextureAspect }
+
+module TextureViewSpec =
+    let layer label index =
+        { Label = label
+          Dimension = TextureViewDimension.Dimension2D
+          BaseMipLevel = 0
+          MipLevelCount = 1
+          BaseLayer = index
+          LayerCount = 1
+          Aspect = TextureAspect.All }
+
+    let mip label level =
+        { layer label 0 with
+            BaseMipLevel = level }
+
+/// Destination of a texture upload, in texels of `MipLevel`.
+[<Struct>]
+type TextureRegion =
+    { MipLevel: int
+      X: int
+      Y: int
+      Layer: int
+      Width: int
+      Height: int
+      Layers: int }
+
+module TextureRegion =
+    let rect x y width height =
+        { MipLevel = 0
+          X = x
+          Y = y
+          Layer = 0
+          Width = width
+          Height = height
+          Layers = 1 }
+
+    let mip level width height =
+        { rect 0 0 (max 1 (width >>> level)) (max 1 (height >>> level)) with
+            MipLevel = level }
+
+    let layer index width height =
+        { rect 0 0 width height with
+            Layer = index }
+
+type SamplerSpec =
+    { AddressU: AddressMode
+      AddressV: AddressMode
+      AddressW: AddressMode
+      MagFilter: FilterMode
+      MinFilter: FilterMode
+      MipmapFilter: MipmapFilterMode
+      LodMinClamp: float32
+      LodMaxClamp: float32
+      MaxAnisotropy: uint16
+      Compare: CompareFunction option }
+
+module SamplerSpec =
+    let linearClamp =
+        { AddressU = AddressMode.ClampToEdge
+          AddressV = AddressMode.ClampToEdge
+          AddressW = AddressMode.ClampToEdge
+          MagFilter = FilterMode.Linear
+          MinFilter = FilterMode.Linear
+          MipmapFilter = MipmapFilterMode.Linear
+          LodMinClamp = 0f
+          LodMaxClamp = 32f
+          MaxAnisotropy = 1us
+          Compare = None }
+
+    let linearRepeat =
+        { linearClamp with
+            AddressU = AddressMode.Repeat
+            AddressV = AddressMode.Repeat
+            AddressW = AddressMode.Repeat }
+
+    let nearestClamp =
+        { linearClamp with
+            MagFilter = FilterMode.Nearest
+            MinFilter = FilterMode.Nearest
+            MipmapFilter = MipmapFilterMode.Nearest }
+
+    /// Depth comparison sampler for shadow maps (`LessEqual`).
+    let comparison =
+        { linearClamp with
+            MipmapFilter = MipmapFilterMode.Nearest
+            Compare = Some CompareFunction.LessEqual }
+
+    let withAnisotropy value (spec: SamplerSpec) = { spec with MaxAnisotropy = value }
+
+module TextureFormats =
+    /// Bytes per texel of the uncompressed formats Fenix allocates; 4 otherwise.
+    let bytesPerPixel format =
+        match format with
+        | TextureFormat.R8Unorm
+        | TextureFormat.R8Snorm
+        | TextureFormat.R8Uint
+        | TextureFormat.R8Sint
+        | TextureFormat.Stencil8 -> 1
+        | TextureFormat.R16Uint
+        | TextureFormat.R16Sint
+        | TextureFormat.R16float
+        | TextureFormat.RG8Unorm
+        | TextureFormat.RG8Snorm
+        | TextureFormat.RG8Uint
+        | TextureFormat.RG8Sint
+        | TextureFormat.Depth16Unorm -> 2
+        | TextureFormat.Rgba16Uint
+        | TextureFormat.Rgba16Sint
+        | TextureFormat.Rgba16float
+        | TextureFormat.RG32Uint
+        | TextureFormat.RG32Sint
+        | TextureFormat.RG32float -> 8
+        | TextureFormat.Rgba32Uint
+        | TextureFormat.Rgba32Sint
+        | TextureFormat.Rgba32float -> 16
+        | _ -> 4
+
+    let isDepth format =
+        match format with
+        | TextureFormat.Depth16Unorm
+        | TextureFormat.Depth24Plus
+        | TextureFormat.Depth24PlusStencil8
+        | TextureFormat.Depth32float
+        | TextureFormat.Depth32floatStencil8 -> true
+        | _ -> false
+
+    let hasStencil format =
+        match format with
+        | TextureFormat.Depth24PlusStencil8
+        | TextureFormat.Depth32floatStencil8
+        | TextureFormat.Stencil8 -> true
+        | _ -> false
+
+    let isSrgb format =
+        format = TextureFormat.Rgba8UnormSrgb || format = TextureFormat.Bgra8UnormSrgb
