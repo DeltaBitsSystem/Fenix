@@ -28,6 +28,13 @@ type Camera =
     member this.ViewProjection(aspect: float32) =
         Matrix4x4.Multiply(this.View, this.Projection aspect)
 
+    /// Perspective projection with reversed depth: near maps to 1, far to 0.
+    member this.ReversedProjection(aspect: float32) =
+        Projection.reversed (this.Projection aspect)
+
+    member this.ReversedViewProjection(aspect: float32) =
+        Matrix4x4.Multiply(this.View, this.ReversedProjection aspect)
+
 [<Struct>]
 type Transform =
     { Position: Vector3

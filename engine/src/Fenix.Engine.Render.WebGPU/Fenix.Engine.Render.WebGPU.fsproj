@@ -1,8 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Description>Fenix.Engine.Render.WebGPU: composable WebGPU 3D blocks (reversed depth, HDR targets, directional shadows, bloom and tone mapping, skin palettes) and a scene renderer built on them.</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="ReversedDepth.fs" />
+    <Compile Include="DirectionalShadowPass.fs" />
+    <Compile Include="HdrOutputPass.fs" />
+    <Compile Include="SkinPalette.fs" />
     <Compile Include="Shaders.fs" />
     <Compile Include="SceneRenderer.fs" />
   </ItemGroup>

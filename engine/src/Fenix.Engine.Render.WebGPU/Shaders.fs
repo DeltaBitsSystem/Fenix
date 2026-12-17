@@ -1,7 +1,8 @@
 namespace Fenix.Engine.Render.WebGPU
 
-/// All scene pipelines share one WGSL module: the sky, the procedural ground grid
-/// and the shaded mesh pass. Entry points are selected per pipeline.
+/// All scene pipelines share one WGSL module: the sky, the procedural ground grid, the shadow
+/// casters and the shaded mesh pass. Entry points are selected per pipeline. The camera uses
+/// reversed depth (near 1, far 0); color output is scene-linear HDR for `HdrOutputPass`.
 module internal SceneShader =
     let source =
         """
@@ -80,7 +81,8 @@ fn sky_vertex(@builtin(vertex_index) index: u32) -> SkyOutput {
     let position = positions[index];
 
     var output: SkyOutput;
-    output.clip = vec4<f32>(position, 1.0, 1.0);
+    // Reversed depth: the far plane is 0, so the sky only fills pixels no geometry covered.
+    output.clip = vec4<f32>(position, 0.0, 1.0);
     output.uv = position * 0.5 + 0.5;
     return output;
 }
@@ -89,7 +91,7 @@ fn sky_vertex(@builtin(vertex_index) index: u32) -> SkyOutput {
 fn sky_fragment(input: SkyOutput) -> @location(0) vec4<f32> {
     if frame.shadowParams.w > 0.5 {
         let ndc = vec2<f32>(input.uv.x * 2.0 - 1.0, input.uv.y * 2.0 - 1.0);
-        let farClip = vec4<f32>(ndc, 1.0, 1.0);
+        let farClip = vec4<f32>(ndc, 0.5, 1.0);
         let world = frame.inverseViewProjection * farClip;
         let direction = normalize(world.xyz / world.w - frame.cameraPosition.xyz);
         return vec4<f32>(textureSample(environmentTexture, environmentSampler, equirectUV(direction)).rgb, 1.0);
@@ -151,9 +153,12 @@ fn grid_fragment(input: GridOutput) -> @location(0) vec4<f32> {
         frame.horizonColor.rgb,
         smoothstep(frame.gridParams.y * 0.75, frame.gridParams.z, distanceToCamera)
     );
-    let floorAlpha = fade * 0.45;
+    // The floor receives the sun's shadow, so floating geometry reads grounded.
+    let shade = 1.0 - shadowFactor(input.world, vec3<f32>(0.0, 1.0, 0.0));
+    let floorAlpha = fade * (0.45 + 0.4 * shade);
     let alpha = clamp(floorAlpha + lineAlpha * (1.0 - floorAlpha), 0.0, 1.0);
-    let color = (floorColor * floorAlpha + lineColor * lineAlpha * (1.0 - floorAlpha)) / max(alpha, 1e-4);
+    let shadedFloor = floorColor * (1.0 - 0.75 * shade);
+    let color = (shadedFloor * floorAlpha + lineColor * lineAlpha * (1.0 - floorAlpha)) / max(alpha, 1e-4);
 
     return vec4<f32>(color, alpha);
 }
@@ -207,15 +212,6 @@ fn geometrySmith(N: vec3<f32>, V: vec3<f32>, L: vec3<f32>, roughness: f32) -> f3
 
 fn fresnelSchlick(cosTheta: f32, F0: vec3<f32>) -> vec3<f32> {
     return F0 + (vec3<f32>(1.0) - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
-}
-
-fn acesFilm(x: vec3<f32>) -> vec3<f32> {
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 fn shadowFactor(world: vec3<f32>, normal: vec3<f32>) -> f32 {
@@ -307,220 +303,11 @@ fn cube_fragment(input: CubeOutput) -> @location(0) vec4<f32> {
             * 1.2;
     }
     let rim = pow(1.0 - NdotV, 3.0) * 0.04 * albedo;
-    var color = direct + ambient + emissive + rim;
+    let lit = direct + ambient + emissive + rim;
+    let fogAmount = smoothstep(frame.fogParams.x, max(frame.fogParams.y, frame.fogParams.x + 1e-3), length(input.world - frame.cameraPosition.xyz)) * frame.fogParams.z;
+    let color = mix(lit, frame.horizonColor.rgb, clamp(fogAmount, 0.0, 1.0));
 
     return vec4<f32>(color, 1.0);
 }
 
-"""
-
-/// Post-processing module: HDR bloom, ACES tone mapping, color grade and vignette.
-module internal PostShader =
-    let source =
-        """
-struct PostUniforms {
-    texelSize: vec2<f32>,
-    threshold: f32,
-    softKnee: f32,
-    direction: vec2<f32>,
-    intensity: f32,
-    exposure: f32,
-    vignette: f32,
-    saturation: f32,
-    contrast: f32,
-    padding: f32,
-};
-
-@group(0) @binding(0) var<uniform> post: PostUniforms;
-@group(0) @binding(1) var sourceTexture: texture_2d<f32>;
-@group(0) @binding(2) var sourceSampler: sampler;
-@group(0) @binding(3) var bloomTexture: texture_2d<f32>;
-@group(0) @binding(4) var bloomSampler: sampler;
-@group(0) @binding(5) var aoTexture: texture_2d<f32>;
-@group(0) @binding(6) var aoSampler: sampler;
-
-struct FullscreenOutput {
-    @builtin(position) clip: vec4<f32>,
-    @location(0) uv: vec2<f32>,
-};
-
-@vertex
-fn fullscreen_vertex(@builtin(vertex_index) index: u32) -> FullscreenOutput {
-    var positions = array<vec2<f32>, 3>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>(3.0, -1.0),
-        vec2<f32>(-1.0, 3.0)
-    );
-
-    let position = positions[index];
-    var output: FullscreenOutput;
-    output.clip = vec4<f32>(position, 0.0, 1.0);
-    output.uv = vec2<f32>(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5);
-    return output;
-}
-
-@fragment
-fn bloom_bright_fragment(input: FullscreenOutput) -> @location(0) vec4<f32> {
-    let color = textureSample(sourceTexture, sourceSampler, input.uv).rgb;
-    let luminance = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let knee = max(post.softKnee, 1e-4);
-    let soft = clamp((luminance - post.threshold + knee) / (2.0 * knee), 0.0, 1.0);
-    let contribution = max(soft * soft * knee, luminance - post.threshold) / max(luminance, 1e-4);
-    return vec4<f32>(color * contribution, 1.0);
-}
-
-@fragment
-fn blur_fragment(input: FullscreenOutput) -> @location(0) vec4<f32> {
-    let step = post.texelSize * post.direction;
-
-    var color = textureSample(sourceTexture, sourceSampler, input.uv).rgb * 0.227027;
-    color = color + textureSample(sourceTexture, sourceSampler, input.uv + step * 1.384615).rgb * 0.316216;
-    color = color + textureSample(sourceTexture, sourceSampler, input.uv - step * 1.384615).rgb * 0.316216;
-    color = color + textureSample(sourceTexture, sourceSampler, input.uv + step * 3.230769).rgb * 0.070270;
-    color = color + textureSample(sourceTexture, sourceSampler, input.uv - step * 3.230769).rgb * 0.070270;
-
-    return vec4<f32>(color, 1.0);
-}
-
-fn acesFilm(x: vec3<f32>) -> vec3<f32> {
-    let a = 2.51;
-    let b = 0.03;
-    let c = 2.43;
-    let d = 0.59;
-    let e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-@fragment
-fn composite_fragment(input: FullscreenOutput) -> @location(0) vec4<f32> {
-    let hdr = textureSample(sourceTexture, sourceSampler, input.uv).rgb;
-    let bloom = textureSample(bloomTexture, bloomSampler, input.uv).rgb;
-    let ao = textureSample(aoTexture, aoSampler, input.uv).r;
-    var color = hdr * mix(1.0, ao, 0.85) + bloom * post.intensity;
-
-    color = acesFilm(color * post.exposure);
-
-    let luminance = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
-    color = mix(vec3<f32>(luminance), color, post.saturation);
-    color = (color - vec3<f32>(0.5)) * post.contrast + vec3<f32>(0.5);
-
-    let distance = length(input.uv - vec2<f32>(0.5));
-    let vignette = (1.0 - smoothstep(0.30, 0.85, distance)) * post.vignette;
-    color = color * (1.0 - vignette);
-
-    return vec4<f32>(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
-}
-"""
-
-/// Screen-space ambient occlusion sampled from the MSAA depth buffer.
-module internal SsaoShader =
-    let source =
-        """
-struct SsaoUniforms {
-    inverseViewProjection: mat4x4<f32>,
-    viewProjection: mat4x4<f32>,
-    resolution: vec2<f32>,
-    radius: f32,
-    bias: f32,
-    intensity: f32,
-};
-
-@group(0) @binding(0) var<uniform> ssao: SsaoUniforms;
-@group(0) @binding(1) var depthTexture: texture_depth_multisampled_2d;
-
-struct FullscreenOutput {
-    @builtin(position) clip: vec4<f32>,
-    @location(0) uv: vec2<f32>,
-};
-
-@vertex
-fn fullscreen_vertex(@builtin(vertex_index) index: u32) -> FullscreenOutput {
-    var positions = array<vec2<f32>, 3>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>(3.0, -1.0),
-        vec2<f32>(-1.0, 3.0)
-    );
-
-    let position = positions[index];
-    var output: FullscreenOutput;
-    output.clip = vec4<f32>(position, 0.0, 1.0);
-    output.uv = vec2<f32>(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5);
-    return output;
-}
-
-fn worldFromDepth(uv: vec2<f32>, depth: f32) -> vec3<f32> {
-    let clip = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
-    let world = ssao.inverseViewProjection * clip;
-    return world.xyz / world.w;
-}
-
-fn hash(p: vec2<f32>) -> f32 {
-    return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.5453);
-}
-
-@fragment
-fn ssao_fragment(input: FullscreenOutput) -> @location(0) vec4<f32> {
-    let coords = vec2<i32>(input.uv * ssao.resolution);
-    let depth = textureLoad(depthTexture, coords, 0);
-
-    if depth >= 1.0 {
-        return vec4<f32>(1.0);
-    }
-
-    let p = worldFromDepth(input.uv, depth);
-    let texel = 1.0 / ssao.resolution;
-    let depthR = textureLoad(depthTexture, vec2<i32>((input.uv + vec2<f32>(texel.x, 0.0)) * ssao.resolution), 0);
-    let depthU = textureLoad(depthTexture, vec2<i32>((input.uv + vec2<f32>(0.0, texel.y)) * ssao.resolution), 0);
-    let pr = worldFromDepth(input.uv + vec2<f32>(texel.x, 0.0), depthR);
-    let pu = worldFromDepth(input.uv + vec2<f32>(0.0, texel.y), depthU);
-    let n = normalize(cross(pr - p, pu - p));
-
-    let up = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.y) > 0.9);
-    let tangent = normalize(cross(up, n));
-    let bitangent = cross(n, tangent);
-    let angle = hash(input.uv) * 6.283185;
-    let rotation = mat2x2<f32>(cos(angle), -sin(angle), sin(angle), cos(angle));
-
-    var kernel = array<vec3<f32>, 12>(
-        vec3<f32>(0.12, 0.08, 0.92),
-        vec3<f32>(-0.18, 0.24, 0.78),
-        vec3<f32>(0.31, -0.14, 0.72),
-        vec3<f32>(-0.42, -0.30, 0.58),
-        vec3<f32>(0.56, 0.12, 0.48),
-        vec3<f32>(-0.08, 0.61, 0.52),
-        vec3<f32>(0.22, -0.58, 0.44),
-        vec3<f32>(-0.63, 0.18, 0.34),
-        vec3<f32>(0.73, -0.36, 0.28),
-        vec3<f32>(-0.28, -0.74, 0.30),
-        vec3<f32>(0.44, 0.52, 0.22),
-        vec3<f32>(-0.71, -0.10, 0.20)
-    );
-
-    var occlusion = 0.0;
-
-    for (var i = 0; i < 12; i = i + 1) {
-        let sample = kernel[i];
-        let sampleDir = vec3<f32>(rotation * sample.xy, sample.z);
-        let samplePos = p + (tangent * sampleDir.x + bitangent * sampleDir.y + n * sampleDir.z) * ssao.radius;
-        let clip = ssao.viewProjection * vec4<f32>(samplePos, 1.0);
-
-        if clip.w > 0.0 {
-            let ndc = clip.xyz / clip.w;
-            let suv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-
-            if suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0 {
-                let sampleDepth = textureLoad(depthTexture, vec2<i32>(suv * ssao.resolution), 0);
-                let sampleWorld = worldFromDepth(suv, sampleDepth);
-                let rangeCheck = smoothstep(0.0, 1.0, ssao.radius / max(distance(p, sampleWorld), 1e-4));
-
-                if sampleWorld.z < samplePos.z - ssao.bias {
-                    occlusion = occlusion + rangeCheck;
-                }
-            }
-        }
-    }
-
-    let ao = clamp(1.0 - (occlusion / 12.0) * ssao.intensity, 0.0, 1.0);
-    return vec4<f32>(ao, ao, ao, 1.0);
-}
 """

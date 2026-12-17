@@ -137,7 +137,12 @@ let sceneAt (time: TimeSpan) : Scene =
         SunDirection = Vector3.Normalize(Vector3(0.55f, 0.72f, 0.42f))
         SunColor = Vector3(1.0f, 0.86f, 0.68f)
         SkyColor = Vector3(0.018f, 0.028f, 0.060f)
-        HorizonColor = Vector3(0.090f, 0.150f, 0.260f) }
+        HorizonColor = Vector3(0.090f, 0.150f, 0.260f)
+        Shadow =
+            Some
+                { Center = Vector3(0f, 1.5f, 0f)
+                  Extent = 16f
+                  Bias = 0.002f } }
 
 // ── Elmish ───────────────────────────────────────────────────────────
 

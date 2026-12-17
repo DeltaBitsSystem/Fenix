@@ -64,3 +64,15 @@ module Math =
             inverse
         else
             Matrix4x4.Identity
+
+/// Projection helpers shared by every renderer.
+[<RequireQualifiedAccess>]
+module Projection =
+    /// Maps clip depth z to w - z, so NDC depth runs 1 at the near plane to 0 at the far plane.
+    /// Float depth is densest near 0, which cancels perspective crowding: precision stays nearly
+    /// constant with distance. Pair it with a cleared-to-0 depth buffer and a `Greater` compare.
+    let reverseDepth =
+        Matrix4x4(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, -1f, 0f, 0f, 0f, 1f, 1f)
+
+    let reversed (projection: Matrix4x4) =
+        Matrix4x4.Multiply(projection, reverseDepth)

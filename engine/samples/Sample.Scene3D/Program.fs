@@ -1,7 +1,5 @@
 module Sample.Scene3D.Program
 
-#nowarn "9" "51"
-
 open System
 open Fenix.Core
 open Fenix.Dsl
@@ -14,7 +12,6 @@ open Fenix.Render.WebGPU
 open Fenix.Elmish
 open Fenix.Layout
 open Fenix.Engine.Render.WebGPU
-open Microsoft.FSharp.NativeInterop
 open Silk.NET.WebGPU
 
 let private optionValue (name: string) (argv: string[]) =
@@ -41,75 +38,50 @@ let private capture (width: int) (height: int) (elapsed: TimeSpan) (path: string
 
     use sceneTarget =
         gpu.CreateTexture(
-            width,
-            height,
-            TextureFormat.Rgba8Unorm,
-            TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding,
-            "scene capture"
+            TextureSpec.create
+                "scene capture"
+                width
+                height
+                TextureFormat.Rgba8Unorm
+                (TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding)
         )
 
     use target =
         gpu.CreateTexture(
-            width,
-            height,
-            TextureFormat.Rgba8Unorm,
-            TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
-            "frame capture"
+            TextureSpec.create
+                "frame capture"
+                width
+                height
+                TextureFormat.Rgba8Unorm
+                (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
         )
 
     use sceneRenderer = new WebGpuSceneRenderer(gpu, Demo.sceneAt)
+    use uiRenderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+    use encoder = GpuEncoder.Create(gpu, "scene capture")
+    sceneRenderer.Record(encoder, sceneTarget, Demo.sceneAt elapsed)
 
-    let mutable descriptor = CommandEncoderDescriptor()
-    let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.DeviceHandle, &descriptor)
+    uiRenderer.BeginFrame(1f, width, height, sceneTarget.View)
+    let canvas = uiRenderer :> ICanvas
+    canvas.Clear(Color.Black)
 
-    if NativePtr.toNativeInt encoder = 0n then
-        invalidOp "WebGPU could not create the capture command encoder."
+    let model, _ = Demo.init ()
+    let ui = Demo.view model ignore
+    let measureText text textStyle = canvas.MeasureText(text, textStyle)
+    let layoutNode = ToLayout.toLayoutNode measureText ui
 
-    try
-        (sceneRenderer :> ISceneRenderer)
-            .Render(
-                { Encoder = encoder
-                  Target = sceneTarget
-                  Width = width
-                  Height = height
-                  Timestamp = 0L
-                  Elapsed = elapsed }
-            )
+    let result =
+        LayoutCompute.compute
+            { Width = float32 width
+              Height = float32 height }
+            layoutNode
 
-        use uiRenderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
-        uiRenderer.BeginFrame(1f, width, height, sceneTarget.View)
-        let canvas = uiRenderer :> ICanvas
-        canvas.Clear(Color.Black)
-
-        let model, _ = Demo.init ()
-        let ui = Demo.view model ignore
-        let measureText text textStyle = canvas.MeasureText(text, textStyle)
-        let layoutNode = ToLayout.toLayoutNode measureText ui
-
-        let result =
-            LayoutCompute.compute
-                { Width = float32 width
-                  Height = float32 height }
-                layoutNode
-
-        Paint.paint measureText canvas ui result
-        uiRenderer.Finish(encoder, target.View)
-
-        let mutable commands =
-            gpu.Api.CommandEncoderFinish(encoder, NativePtr.nullPtr<CommandBufferDescriptor>)
-
-        if NativePtr.toNativeInt commands = 0n then
-            invalidOp "WebGPU could not finish the capture command buffer."
-
-        try
-            gpu.Api.QueueSubmit(gpu.Queue, 1un, &&commands)
-        finally
-            gpu.Api.CommandBufferRelease commands
-    finally
-        gpu.Api.CommandEncoderRelease encoder
+    Paint.paint measureText canvas ui result
+    uiRenderer.Finish(encoder, target.View)
+    encoder.Submit()
 
     gpu.Poll true
-    let pixels = gpu.ReadTexture(target, width * 4)
+    let pixels = gpu.ReadTexture(target)
     Png.write path width height pixels
     printfn "captured %s (%dx%d, t=%.2fs)" path width height elapsed.TotalSeconds
 

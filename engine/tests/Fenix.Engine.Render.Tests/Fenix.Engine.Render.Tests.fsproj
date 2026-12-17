@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="RenderBlockTests.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Expecto" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Engine.Core\Fenix.Engine.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Engine.Render.WebGPU\Fenix.Engine.Render.WebGPU.fsproj" />
+  </ItemGroup>
+</Project>
