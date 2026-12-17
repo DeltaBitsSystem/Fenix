@@ -16,7 +16,9 @@
       "src/Platform/Fenix.Platform.Sdl/Fenix.Platform.Sdl.fsproj",
       "src/Presentation/Fenix.Presentation/Fenix.Presentation.fsproj",
       "src/Presentation/Fenix.Presentation.WebGPU.Sdl/Fenix.Presentation.WebGPU.Sdl.fsproj",
-      "src/Packages/Fenix.Desktop/Fenix.Desktop.fsproj"
+      "src/Packages/Fenix.Desktop/Fenix.Desktop.fsproj",
+      "engine/src/Fenix.Engine.Core/Fenix.Engine.Core.fsproj",
+      "engine/src/Fenix.Engine.Render.WebGPU/Fenix.Engine.Render.WebGPU.fsproj"
     ]
   }
 }

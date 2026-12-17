@@ -1,14 +1,13 @@
 <Solution>
   <Folder Name="/samples/">
     <Project Path="samples/Sample.Scene3D/Sample.Scene3D.fsproj" />
-    <Project Path="samples/Sample.Football/Sample.Football.fsproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fenix.Engine.Core.Tests/Fenix.Engine.Core.Tests.fsproj" />
+    <Project Path="tests/Fenix.Engine.Render.Tests/Fenix.Engine.Render.Tests.fsproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Fenix.Engine.Core/Fenix.Engine.Core.fsproj" />
-    <Project Path="src/Fenix.Engine.Football/Fenix.Engine.Football.fsproj" />
     <Project Path="src/Fenix.Engine.Render.WebGPU/Fenix.Engine.Render.WebGPU.fsproj" />
   </Folder>
 </Solution>

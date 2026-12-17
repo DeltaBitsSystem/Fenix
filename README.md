@@ -58,12 +58,11 @@ dotnet run --project src/Fenix.IDE
 
 3D WGSL scenes and 2D Fenix HUDs share a single `GpuDevice`, command encoder, and frame submission with zero copies between passes.
 
-| 3D Match Viewer + Broadcast HUD (`Sample.Football`) | 3D Scene + Frame Telemetry (`Sample.Scene3D`) |
-|---|---|
-| ![Fenix Football 3D Match Viewer](docs/screenshots/engine-football.png) | ![Fenix Scene3D](docs/screenshots/engine-scene3d.png) |
+| 3D Scene + Frame Telemetry (`Sample.Scene3D`) |
+|---|
+| ![Fenix Scene3D](docs/screenshots/engine-scene3d.png) |
 
 ```bash
-dotnet run --project engine/samples/Sample.Football
 dotnet run --project engine/samples/Sample.Scene3D
 ```
 
@@ -261,9 +260,7 @@ engine/                                 GPU-free engine core + shared-device Web
 | `samples/Sample.Pulse` | Desktop | GPU & fleet telemetry console with Bezier charts, donut gauge, and live theming |
 | `samples/Sample.AudioRack` | Desktop | 8-channel audio mixer, stereo VU meters, 40-band FFT, and 5-band parametric EQ |
 | `samples/Sample.Http` | Desktop | Cancellable async `Cmd` work and dispatcher marshalling |
-| `engine/samples/Sample.Football` | Desktop | Shared-device 3D WebGPU stadium scene composed with broadcast Fenix HUD |
 | `engine/samples/Sample.Scene3D` | Desktop | Shared-device 3D WebGPU scene composed with Fenix UI |
-| `games/FootballManager` | Desktop | Football Engine management client port: real career, worldgen, squad, tactics and fast match simulation |
 
 ---
 

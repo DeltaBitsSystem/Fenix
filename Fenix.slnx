@@ -15,15 +15,14 @@
   </Folder>
   <Folder Name="/engine/samples/">
     <Project Path="engine/samples/Sample.Scene3D/Sample.Scene3D.fsproj" />
-    <Project Path="engine/samples/Sample.Football/Sample.Football.fsproj" />
   </Folder>
   <Folder Name="/engine/src/">
     <Project Path="engine/src/Fenix.Engine.Core/Fenix.Engine.Core.fsproj" />
-    <Project Path="engine/src/Fenix.Engine.Football/Fenix.Engine.Football.fsproj" />
     <Project Path="engine/src/Fenix.Engine.Render.WebGPU/Fenix.Engine.Render.WebGPU.fsproj" />
   </Folder>
   <Folder Name="/engine/tests/">
     <Project Path="engine/tests/Fenix.Engine.Core.Tests/Fenix.Engine.Core.Tests.fsproj" />
+    <Project Path="engine/tests/Fenix.Engine.Render.Tests/Fenix.Engine.Render.Tests.fsproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Fenix.Core/Fenix.Core.fsproj" />
@@ -41,11 +40,6 @@
     <Project Path="src/Fenix.Controls/Fenix.Controls.fsproj" />
     <Project Path="src/Fenix.Icons/Fenix.Icons.fsproj" />
     <Project Path="src/Packages/Fenix.Desktop/Fenix.Desktop.fsproj" />
-  </Folder>
-  <Folder Name="/games/">
-    <Project Path="games/FootballManager/FootballEngine.Core/FootballEngine.Core.fsproj" />
-    <Project Path="games/FootballManager/FootballEngine.Viewer/FootballEngine.Viewer.fsproj" />
-    <Project Path="games/FootballManager/FootballManager.Client/FootballManager.Client.fsproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fenix.Core.Tests/Fenix.Core.Tests.fsproj" />

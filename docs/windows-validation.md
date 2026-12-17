@@ -82,7 +82,6 @@ they see before closing it. Record exit code and any console output.
 | TodoApp | `dotnet run --project samples/Sample.TodoApp` |
 | Dashboard | `dotnet run --project samples/Sample.Dashboard` |
 | Scene3D | `dotnet run --project engine/samples/Sample.Scene3D` |
-| Football | `dotnet run --project engine/samples/Sample.Football` |
 | Studio | `dotnet run --project src/Fenix.IDE` |
 
 ## 5. Manual checklist (ask the user, record each answer)

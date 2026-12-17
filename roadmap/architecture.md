@@ -126,7 +126,7 @@ All backends implement interfaces from their abstraction layer:
 | `IWindow` | `Fenix.Platform` | Native-window-neutral metrics, events and lifecycle | SDL3, Android and iOS backends |
 | `IFrameScheduler` | `Fenix.Platform` | Coalesced frame invalidation and timing | Platform-specific schedulers |
 | `IPresenter` | `Fenix.Presentation` | Bind a window surface to an `ICanvas` and present frames | WebGPU SDL presenter |
-| `ISceneRenderer` | `Fenix.Gpu` | Record an engine scene into an offscreen target of the format it declares, and ask for the next frame while it animates | `WebGpuSceneRenderer` (engine), `StadiumScene` (games/FootballManager) |
+| `ISceneRenderer` | `Fenix.Gpu` | Record an engine scene into an offscreen target of the format it declares, and ask for the next frame while it animates | `WebGpuSceneRenderer` (engine) |
 | `IApplicationHost` | `Fenix.Platform` | Application loop, dispatcher and window creation | SDL3, Android and iOS hosts |
 
 Headless fakes implement the same contracts for deterministic tests without a native window or GPU.
