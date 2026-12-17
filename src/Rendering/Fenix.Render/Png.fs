@@ -163,7 +163,7 @@ module Png =
                             | 3 -> 1, true
                             | 4 -> 2, false
                             | 6 -> 4, false
-                            | value -> -1, false
+                            | _ -> -1, false
 
                         if channels < 0 then
                             Error $"PNG color type {header.ColorType} is not supported."

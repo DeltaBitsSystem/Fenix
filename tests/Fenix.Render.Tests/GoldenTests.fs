@@ -324,9 +324,9 @@ let private pathScene (canvas: ICanvas) =
                 zigzag
                 None
                 { Width = 12f; Color = dark }
-                { Join = joins[i]
-                  Cap = caps[i]
-                  MiterLimit = 4f })
+                { PathStrokeOptions.Default with
+                    Join = joins[i]
+                    Cap = caps[i] })
 
     at 0f 190f (fun () ->
         CanvasPaths.drawPathStroked
@@ -344,9 +344,10 @@ let private pathScene (canvas: ICanvas) =
             None
             { Width = 12f
               Color = rgb 60uy 60uy 200uy }
-            { Join = LineJoin.Miter
-              Cap = LineCap.Butt
-              MiterLimit = 1f })
+            { PathStrokeOptions.Default with
+                Join = LineJoin.Miter
+                Cap = LineCap.Butt
+                MiterLimit = 1f })
 
 let private layerScene (canvas: ICanvas) =
     backdropBands canvas 320 240

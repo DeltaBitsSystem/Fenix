@@ -36,15 +36,27 @@ type LineCap =
     | Round
     | Square
 
+/// How a stroke turns corners, ends and breaks into dashes. `DashPattern` alternates on and off
+/// lengths in logical pixels starting with "on" (an odd count repeats once, as in SVG);
+/// `DashOffset` shifts where the pattern starts along each contour. Each dash gets the caps.
 type PathStrokeOptions =
     { Join: LineJoin
       Cap: LineCap
-      MiterLimit: float32 }
+      MiterLimit: float32
+      DashPattern: float32[] option
+      DashOffset: float32 }
 
     static member Default =
         { Join = LineJoin.Round
           Cap = LineCap.Round
-          MiterLimit = 4f }
+          MiterLimit = 4f
+          DashPattern = None
+          DashOffset = 0f }
+
+    static member Dashed(pattern: float32[]) =
+        { PathStrokeOptions.Default with
+            Cap = LineCap.Butt
+            DashPattern = Some pattern }
 
 type private Contour = { Points: Point list; Closed: bool }
 
@@ -453,6 +465,79 @@ module PathTessellator =
 
         result.ToArray()
 
+    /// Splits a flattened polyline into the "on" runs of a dash pattern. Returns None when the
+    /// pattern draws everything (no usable gaps).
+    let dashRuns (points: Point[]) (closed: bool) (pattern: float32[]) (offset: float32) =
+        let pattern =
+            if pattern.Length % 2 = 1 then
+                Array.append pattern pattern
+            else
+                pattern
+
+        let total = Array.sum pattern
+
+        if
+            pattern.Length = 0
+            || total <= 1e-4f
+            || Array.exists (fun value -> value < 0f || Single.IsNaN value || Single.IsInfinity value) pattern
+        then
+            None
+        else
+            let runs = ResizeArray<Point[]>()
+            let current = ResizeArray<Point>()
+            let mutable index = 0
+            let mutable phase = ((offset % total) + total) % total
+
+            while phase >= pattern[index] do
+                phase <- phase - pattern[index]
+                index <- (index + 1) % pattern.Length
+
+            let mutable remaining = pattern[index] - phase
+            let mutable on = index % 2 = 0
+            let startsOn = on
+            let count = points.Length
+            let segments = if closed then count else count - 1
+
+            if on then
+                current.Add points[0]
+
+            for segment in 0 .. segments - 1 do
+                let a = points[segment]
+                let b = points[(segment + 1) % count]
+                let dx = b.X - a.X
+                let dy = b.Y - a.Y
+                let length = sqrt (dx * dx + dy * dy)
+                let mutable travelled = 0f
+
+                while length - travelled > remaining do
+                    travelled <- travelled + remaining
+                    let t = travelled / length
+                    let split = { X = a.X + dx * t; Y = a.Y + dy * t }
+
+                    if on then
+                        current.Add split
+                        runs.Add(current.ToArray())
+                        current.Clear()
+                    else
+                        current.Add split
+
+                    on <- not on
+                    index <- (index + 1) % pattern.Length
+                    remaining <- pattern[index]
+
+                remaining <- remaining - (length - travelled)
+
+                if on then
+                    current.Add b
+
+            if on && current.Count > 0 then
+                if closed && startsOn && runs.Count > 0 then
+                    runs[0] <- Array.append (current.ToArray()) runs[0].[1..]
+                else
+                    runs.Add(current.ToArray())
+
+            Some(List.ofSeq runs)
+
     let strokeWith (options: PathStrokeOptions) (path: Path) (width: float32) (tolerance: float32) : PathMesh =
         let contours = flattenPath path tolerance
         let vertices = ResizeArray<PathVertex>()
@@ -557,6 +642,49 @@ module PathTessellator =
                 let startAngle = MathF.Atan2(dx, -dy)
                 addFan vertices indices p half startAngle (-MathF.PI) tolerance
 
+        let strokePolyline (points: Point[]) (closed: bool) =
+            let count = points.Length
+
+            if count = 1 then
+                match options.Cap with
+                | LineCap.Round -> addFan vertices indices points[0] half 0f (2f * MathF.PI) tolerance
+                | LineCap.Square ->
+                    let p = points[0]
+
+                    addTriangle
+                        vertices
+                        indices
+                        (point (p.X - half) (p.Y - half))
+                        (point (p.X + half) (p.Y - half))
+                        (point (p.X + half) (p.Y + half))
+
+                    addTriangle
+                        vertices
+                        indices
+                        (point (p.X - half) (p.Y - half))
+                        (point (p.X + half) (p.Y + half))
+                        (point (p.X - half) (p.Y + half))
+                | LineCap.Butt -> ()
+            elif count >= 2 then
+                let segmentCount = if closed then count else count - 1
+
+                let segmentDirection index =
+                    direction points[index % count] points[(index + 1) % count]
+
+                for index in 0 .. segmentCount - 1 do
+                    addSegment points[index % count] points[(index + 1) % count]
+
+                if closed then
+                    for index in 0 .. count - 1 do
+                        addJoin points[index] (segmentDirection ((index + count - 1) % count)) (segmentDirection index)
+                else
+                    for index in 1 .. count - 2 do
+                        addJoin points[index] (segmentDirection (index - 1)) (segmentDirection index)
+
+                    let struct (sx, sy) = segmentDirection 0
+                    addCap points[0] (struct (-sx, -sy))
+                    addCap points[count - 1] (segmentDirection (count - 2))
+
         if half > 0f then
             for contour in contours do
                 let mutable points = dedupe (Array.ofList contour.Points)
@@ -569,50 +697,16 @@ module PathTessellator =
                 if closed then
                     points <- Array.sub points 0 (points.Length - 1)
 
-                let count = points.Length
+                let dashes =
+                    match options.DashPattern with
+                    | Some pattern when points.Length >= 2 -> dashRuns points closed pattern options.DashOffset
+                    | _ -> None
 
-                if count = 1 then
-                    match options.Cap with
-                    | LineCap.Round -> addFan vertices indices points[0] half 0f (2f * MathF.PI) tolerance
-                    | LineCap.Square ->
-                        let p = points[0]
-
-                        addTriangle
-                            vertices
-                            indices
-                            (point (p.X - half) (p.Y - half))
-                            (point (p.X + half) (p.Y - half))
-                            (point (p.X + half) (p.Y + half))
-
-                        addTriangle
-                            vertices
-                            indices
-                            (point (p.X - half) (p.Y - half))
-                            (point (p.X + half) (p.Y + half))
-                            (point (p.X - half) (p.Y + half))
-                    | LineCap.Butt -> ()
-                elif count >= 2 then
-                    let segmentCount = if closed then count else count - 1
-
-                    let segmentDirection index =
-                        direction points[index % count] points[(index + 1) % count]
-
-                    for index in 0 .. segmentCount - 1 do
-                        addSegment points[index % count] points[(index + 1) % count]
-
-                    if closed then
-                        for index in 0 .. count - 1 do
-                            addJoin
-                                points[index]
-                                (segmentDirection ((index + count - 1) % count))
-                                (segmentDirection index)
-                    else
-                        for index in 1 .. count - 2 do
-                            addJoin points[index] (segmentDirection (index - 1)) (segmentDirection index)
-
-                        let struct (sx, sy) = segmentDirection 0
-                        addCap points[0] (struct (-sx, -sy))
-                        addCap points[count - 1] (segmentDirection (count - 2))
+                match dashes with
+                | Some runs ->
+                    for run in runs do
+                        strokePolyline (dedupe run) false
+                | None -> strokePolyline points closed
 
         { Vertices = vertices.ToArray()
           Indices = indices.ToArray()

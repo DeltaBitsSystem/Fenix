@@ -2,6 +2,13 @@ namespace Fenix.Render
 
 open Fenix.Core
 
+/// The 2D drawing surface. Coordinates are logical pixels, y down.
+///
+/// Text contract: `DrawText(text, origin, style)` places `origin` at the left end of the
+/// baseline. Glyphs rise above `origin.Y` by the ascent and descenders drop below it.
+/// `MeasureText` reports `Baseline` as the distance from the top of the line box to the baseline,
+/// so a line whose box starts at `top` draws at `top + metrics.Baseline`; `CanvasText.drawTopLeft`
+/// does exactly that.
 type ICanvas =
     abstract member Clear: Color -> unit
     abstract member DrawRect: Rect * FillStyle option * StrokeStyle option -> unit
@@ -65,3 +72,28 @@ module CanvasPaths =
         match canvas with
         | :? IPathClipCanvas as clipped -> clipped.PushClipPath path
         | _ -> canvas.PushClip(path.Bounds)
+
+module CanvasText =
+    /// The baseline y for a line of `text` whose box starts at `top`.
+    let baselineFromTop (canvas: ICanvas) text style top =
+        top + canvas.MeasureText(text, style).Baseline
+
+    /// Draws `text` with the top-left corner of its line box at `topLeft`.
+    let drawTopLeft (canvas: ICanvas) text (topLeft: Point) style =
+        canvas.DrawText(
+            text,
+            { X = topLeft.X
+              Y = baselineFromTop canvas text style topLeft.Y },
+            style
+        )
+
+    /// Draws `text` centered horizontally and vertically inside `bounds`.
+    let drawCentered (canvas: ICanvas) text (bounds: Rect) style =
+        let metrics = canvas.MeasureText(text, style)
+
+        canvas.DrawText(
+            text,
+            { X = bounds.X + (bounds.Width - metrics.Width) * 0.5f
+              Y = bounds.Y + (bounds.Height - metrics.Height) * 0.5f + metrics.Baseline },
+            style
+        )

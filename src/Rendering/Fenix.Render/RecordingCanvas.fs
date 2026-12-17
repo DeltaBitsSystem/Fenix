@@ -12,6 +12,7 @@ type CanvasOp =
     | OpText of string * Point * TextStyle
     | OpImage of ImageHandle * Rect
     | OpPath of Path * FillStyle option * StrokeStyle option
+    | OpPathStroked of Path * FillStyle option * StrokeStyle * PathStrokeOptions
     | OpPathGradient of Path * LinearGradient * StrokeStyle option
     | OpGradient of Rect * radius: float32 * LinearGradient
     | OpShadow of Rect * radius: float32 * Shadow
@@ -20,7 +21,8 @@ type CanvasOp =
     | OpPopClip
 
 /// A canvas that records calls instead of drawing, for testing painters and
-/// custom controls without a GPU. Text measures as `0.6 * size` per char.
+/// custom controls without a GPU. Text measures as `0.6 * size` per char, with a line box of
+/// `size` and the baseline `0.8 * size` below its top. `OpText` records the baseline origin.
 type RecordingCanvas() =
     let ops = ResizeArray<CanvasOp>()
     let mutable saves = 0
@@ -44,11 +46,21 @@ type RecordingCanvas() =
             | _ -> None)
         |> List.ofSeq
 
+    /// Stroke options of every styled stroke, in draw order.
+    member _.StrokeOptions =
+        ops
+        |> Seq.choose (fun op ->
+            match op with
+            | OpPathStroked(_, _, _, options) -> Some options
+            | _ -> None)
+        |> List.ofSeq
+
     member _.Paths =
         ops
         |> Seq.choose (fun op ->
             match op with
             | OpPath(path, fill, stroke) -> Some(path, fill, stroke)
+            | OpPathStroked(path, fill, stroke, _) -> Some(path, fill, Some stroke)
             | _ -> None)
         |> List.ofSeq
 
@@ -107,5 +119,5 @@ type RecordingCanvas() =
         member _.PushClipPath(path) = ops.Add(OpPushClipPath path)
 
     interface IStyledPathCanvas with
-        member _.DrawPathStroked(path, fill, stroke, _) =
-            ops.Add(OpPath(path, fill, Some stroke))
+        member _.DrawPathStroked(path, fill, stroke, options) =
+            ops.Add(OpPathStroked(path, fill, stroke, options))

@@ -34,40 +34,28 @@ let private tryGpu () =
 
 let private createTarget (gpu: GpuDevice) width height =
     gpu.CreateTexture(
-        width,
-        height,
-        TextureFormat.Rgba8Unorm,
-        TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
-        "render test target"
+        TextureSpec.create
+            "render test target"
+            width
+            height
+            TextureFormat.Rgba8Unorm
+            (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
     )
 
-let private submit (gpu: GpuDevice) (encoder: nativeptr<CommandEncoder>) =
-    let mutable commands =
-        gpu.Api.CommandEncoderFinish(encoder, NativePtr.nullPtr<CommandBufferDescriptor>)
-
-    if NativePtr.toNativeInt commands = 0n then
-        failwith "WebGPU could not finish the test command buffer."
-
-    try
-        gpu.Api.QueueSubmit(gpu.Queue, 1un, &&commands)
-    finally
-        gpu.Api.CommandBufferRelease commands
+let private submit (_: GpuDevice) (encoder: GpuEncoder) = encoder.Submit()
 
 let private renderWithFormat (gpu: GpuDevice) format scale width height (paint: ICanvas -> unit) : RenderTarget =
     use target =
         gpu.CreateTexture(
-            width,
-            height,
-            format,
-            TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
-            "render test target"
+            TextureSpec.create
+                "render test target"
+                width
+                height
+                format
+                (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
         )
 
-    let mutable descriptor = CommandEncoderDescriptor()
-    let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.DeviceHandle, &descriptor)
-
-    if NativePtr.toNativeInt encoder = 0n then
-        failwith "WebGPU could not create the test command encoder."
+    let encoder = GpuEncoder.Create(gpu, "test frame")
 
     try
         let renderer = new WebGpuUiRenderer(gpu, format)
@@ -84,11 +72,11 @@ let private renderWithFormat (gpu: GpuDevice) format scale width height (paint: 
 
             { Width = width
               Height = height
-              Pixels = gpu.ReadTexture(target, width * 4) }
+              Pixels = gpu.ReadTexture(target) }
         finally
             (renderer :> System.IDisposable).Dispose()
     finally
-        gpu.Api.CommandEncoderRelease encoder
+        (encoder :> System.IDisposable).Dispose()
 
 let private renderAtScale gpu scale width height paint =
     renderWithFormat gpu TextureFormat.Rgba8Unorm scale width height paint
@@ -354,8 +342,7 @@ let tests =
 
                   try
                       let draw (target: GpuTexture) width height color =
-                          let mutable descriptor = CommandEncoderDescriptor()
-                          let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.DeviceHandle, &descriptor)
+                          let encoder = GpuEncoder.Create(gpu, "test frame")
 
                           try
                               renderer.BeginFrame(1f, width, height, NativePtr.nullPtr<TextureView>)
@@ -364,15 +351,15 @@ let tests =
                               renderer.Finish(encoder, target.View)
                               submit gpu encoder
                           finally
-                              gpu.Api.CommandEncoderRelease encoder
+                              (encoder :> System.IDisposable).Dispose()
 
                       draw first 16 16 (Color.rgb 255uy 0uy 0uy)
                       gpu.Poll true
-                      let firstPixels = gpu.ReadTexture(first, 16 * 4)
+                      let firstPixels = gpu.ReadTexture(first)
 
                       draw second 48 32 (Color.rgb 0uy 0uy 255uy)
                       gpu.Poll true
-                      let secondPixels = gpu.ReadTexture(second, 48 * 4)
+                      let secondPixels = gpu.ReadTexture(second)
 
                       let firstTarget =
                           { Width = 16

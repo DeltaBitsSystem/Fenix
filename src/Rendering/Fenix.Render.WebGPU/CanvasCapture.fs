@@ -1,13 +1,9 @@
 namespace Fenix.Render.WebGPU
 
-#nowarn "9" "51"
-
 open System.IO
 open System.Text
 open Fenix.Gpu
 open Fenix.Render
-open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
 
 module CanvasCapture =
     let writePixelsPpm path width height (pixels: byte[]) =
@@ -36,53 +32,14 @@ module CanvasCapture =
         else
             File.WriteAllBytes(path, Png.encode width height pixels)
 
-    /// Renders `paint` offscreen at `scale` device pixels per logical pixel and
-    /// returns the RGBA8 pixels (size is the logical size times scale).
+    /// Renders `paint` offscreen at `scale` device pixels per logical pixel on a fresh device and
+    /// returns the RGBA8 pixels (size is the logical size times scale). Batches of renders should
+    /// share one `OffscreenCanvasRenderer` instead.
     let renderPixels (width: int) (height: int) (scale: float32) background (paint: ICanvas -> unit) =
-        let scale = max 1f scale
-        let pixelWidth = int (System.MathF.Round(float32 width * scale))
-        let pixelHeight = int (System.MathF.Round(float32 height * scale))
         use gpu = GpuDevice.Create()
-
-        use target =
-            gpu.CreateTexture(
-                pixelWidth,
-                pixelHeight,
-                TextureFormat.Rgba8Unorm,
-                TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
-                "Offscreen capture"
-            )
-
-        use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
-
-        renderer.Supersample <-
-            if int64 pixelWidth * int64 pixelHeight <= 4_000_000L then
-                2f
-            else
-                1f
-
-        let mutable descriptor = CommandEncoderDescriptor()
-        let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.DeviceHandle, &descriptor)
-
-        try
-            renderer.BeginFrame(scale, pixelWidth, pixelHeight, NativePtr.nullPtr<TextureView>)
-            let canvas = renderer :> ICanvas
-            canvas.Clear background
-            paint canvas
-            renderer.Finish(encoder, target.View)
-
-            let mutable commands =
-                gpu.Api.CommandEncoderFinish(encoder, NativePtr.nullPtr<CommandBufferDescriptor>)
-
-            try
-                gpu.Api.QueueSubmit(gpu.Queue, 1un, &&commands)
-            finally
-                gpu.Api.CommandBufferRelease commands
-        finally
-            gpu.Api.CommandEncoderRelease encoder
-
-        gpu.Poll true
-        pixelWidth, pixelHeight, gpu.ReadTexture(target, pixelWidth * 4)
+        use offscreen = new OffscreenCanvasRenderer(gpu)
+        let image = offscreen.RenderPixels(width, height, scale, background, paint)
+        image.Width, image.Height, image.Pixels
 
     let writeScaled path width height scale background paint =
         let pixelWidth, pixelHeight, pixels =
@@ -91,39 +48,5 @@ module CanvasCapture =
         writePixels path pixelWidth pixelHeight pixels
 
     let writePpm path width height background (paint: ICanvas -> unit) =
-        use gpu = GpuDevice.Create()
-
-        use target =
-            gpu.CreateTexture(
-                width,
-                height,
-                TextureFormat.Rgba8Unorm,
-                TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
-                "Studio capture"
-            )
-
-        use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
-        renderer.Supersample <- if int64 width * int64 height <= 4_000_000L then 2f else 1f
-        let mutable descriptor = CommandEncoderDescriptor()
-        let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.DeviceHandle, &descriptor)
-
-        try
-            renderer.BeginFrame(1f, width, height, NativePtr.nullPtr<TextureView>)
-            let canvas = renderer :> ICanvas
-            canvas.Clear background
-            paint canvas
-            renderer.Finish(encoder, target.View)
-
-            let mutable commands =
-                gpu.Api.CommandEncoderFinish(encoder, NativePtr.nullPtr<CommandBufferDescriptor>)
-
-            try
-                gpu.Api.QueueSubmit(gpu.Queue, 1un, &&commands)
-            finally
-                gpu.Api.CommandBufferRelease commands
-        finally
-            gpu.Api.CommandEncoderRelease encoder
-
-        gpu.Poll true
-        let pixels = gpu.ReadTexture(target, width * 4)
-        writePixelsPpm path width height pixels
+        let pixelWidth, pixelHeight, pixels = renderPixels width height 1f background paint
+        writePixelsPpm path pixelWidth pixelHeight pixels

@@ -14,14 +14,6 @@ open Microsoft.FSharp.NativeInterop
 open Silk.NET.WebGPU
 
 module private Native =
-    let withUtf8 (text: string) (action: nativeptr<byte> -> 'T) =
-        let address = Marshal.StringToCoTaskMemUTF8 text
-
-        try
-            action (NativePtr.ofNativeInt<byte> address)
-        finally
-            Marshal.FreeCoTaskMem address
-
     let checkPointer (label: string) (pointer: nativeptr<'T>) =
         if NativePtr.toNativeInt pointer = 0n then
             invalidOp $"WebGPU could not create {label}."
@@ -448,13 +440,7 @@ type WebGpuUiRenderer
     let InstanceFloats = 20
 
     [<Literal>]
-    let InstanceStride = 80UL
-
-    [<Literal>]
     let PathVertexFloats = 6
-
-    [<Literal>]
-    let PathVertexStride = 24UL
 
     [<Literal>]
     let AtlasPageSize = 1024
@@ -477,29 +463,32 @@ type WebGpuUiRenderer
         targetFormat = TextureFormat.Bgra8UnormSrgb
         || targetFormat = TextureFormat.Rgba8UnormSrgb
 
-    let sampler = device.CreateSampler()
+    let sampler =
+        device.CreateSampler("ui sampler", SamplerSpec.linearClamp |> SamplerSpec.withAnisotropy 8us)
 
     let dummyScene =
         device.CreateTexture(
-            1,
-            1,
-            TextureFormat.Rgba8Unorm,
-            TextureUsage.TextureBinding ||| TextureUsage.CopyDst,
-            "empty scene"
+            TextureSpec.create
+                "empty scene"
+                1
+                1
+                TextureFormat.Rgba8Unorm
+                (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
         )
 
-    do device.WriteTexture(dummyScene, 0, 0, 1, 1, 4, [| 0uy; 0uy; 0uy; 255uy |])
+    do dummyScene.Write(TextureRegion.rect 0 0 1 1, 4, ReadOnlySpan([| 0uy; 0uy; 0uy; 255uy |]))
 
     let dummyAtlas =
         device.CreateTexture(
-            1,
-            1,
-            TextureFormat.R8Unorm,
-            TextureUsage.TextureBinding ||| TextureUsage.CopyDst,
-            "empty atlas"
+            TextureSpec.create
+                "empty atlas"
+                1
+                1
+                TextureFormat.R8Unorm
+                (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
         )
 
-    do device.WriteTexture(dummyAtlas, 0, 0, 1, 1, 1, [| 255uy |])
+    do dummyAtlas.Write(TextureRegion.rect 0 0 1 1, 1, ReadOnlySpan([| 255uy |]))
 
     let quadLayout =
         let mutable bufferLayout = BufferBindingLayout()
@@ -602,187 +591,71 @@ type WebGpuUiRenderer
         alpha.SrcFactor <- sourceAlpha
         alpha.DstFactor <- destinationAlpha
 
-        let mutable blend = BlendState()
-        blend.Color <- color
-        blend.Alpha <- alpha
-        blend
+        ColorBlend.Custom(color, alpha)
 
-    let stencilFace compare failOp depthFailOp passOp =
-        let mutable face = StencilFaceState()
-        face.Compare <- compare
-        face.FailOp <- failOp
-        face.DepthFailOp <- depthFailOp
-        face.PassOp <- passOp
-        face
+    let stencilFace compare passOp : StencilFaceSpec =
+        { Compare = compare
+          FailOp = StencilOperation.Keep
+          DepthFailOp = StencilOperation.Keep
+          PassOp = passOp }
 
     let stencilFormat = TextureFormat.Depth24PlusStencil8
 
     /// Every UI pipeline shares the same stencil attachment. Content keeps the bits it entered
     /// with (`PassOp.Keep`) and compares them with the reference the replay sets per batch.
     let contentDepthStencil =
-        let keep =
-            stencilFace CompareFunction.Equal StencilOperation.Keep StencilOperation.Keep StencilOperation.Keep
+        let keep = stencilFace CompareFunction.Equal StencilOperation.Keep
 
-        let mutable state = DepthStencilState()
-        state.Format <- stencilFormat
-        state.DepthWriteEnabled <- Silk.NET.Core.Bool32(0u)
-        state.DepthCompare <- CompareFunction.Always
-        state.StencilFront <- keep
-        state.StencilBack <- keep
-        state.StencilReadMask <- 0xFFu
-        state.StencilWriteMask <- 0u
-        state
+        { DepthStencilSpec.depth stencilFormat false CompareFunction.Always with
+            StencilFront = keep
+            StencilBack = keep
+            StencilReadMask = 0xFFu
+            StencilWriteMask = 0u }
 
     /// A clip pass replaces the bit at `level` where the path covers, so nested clips own one bit
     /// each and a content draw passes only where every open clip is inside.
     let clipDepthStencil (level: int) =
-        let replace =
-            stencilFace CompareFunction.Always StencilOperation.Keep StencilOperation.Keep StencilOperation.Replace
+        let replace = stencilFace CompareFunction.Always StencilOperation.Replace
 
-        let mutable state = DepthStencilState()
-        state.Format <- stencilFormat
-        state.DepthWriteEnabled <- Silk.NET.Core.Bool32(0u)
-        state.DepthCompare <- CompareFunction.Always
-        state.StencilFront <- replace
-        state.StencilBack <- replace
-        state.StencilReadMask <- uint32 (1 <<< level)
-        state.StencilWriteMask <- uint32 (1 <<< level)
-        state
+        { DepthStencilSpec.depth stencilFormat false CompareFunction.Always with
+            StencilFront = replace
+            StencilBack = replace
+            StencilReadMask = uint32 (1 <<< level)
+            StencilWriteMask = uint32 (1 <<< level) }
+
+    let instanceLayout =
+        VertexBufferSpec.perInstance
+            [ VertexFormat.Float32x4
+              VertexFormat.Float32x4
+              VertexFormat.Float32x4
+              VertexFormat.Float32x4
+              VertexFormat.Float32x4 ]
+
+    let pathVertexLayout =
+        VertexBufferSpec.perVertex [ VertexFormat.Float32x2; VertexFormat.Float32x4 ]
 
     let createPipeline
         (label: string)
         (shaderSource: string)
-        (vertexEntry: string)
-        (fragmentEntry: string)
         (pipelineLayout: GpuPipelineLayout)
-        (vertexStride: uint64 option)
-        (instanceStep: bool)
-        (blend: BlendState)
+        (vertexBuffers: VertexBufferSpec[])
+        (blend: ColorBlend)
         (targetWriteMask: ColorWriteMask)
-        (depthStencil: DepthStencilState option)
+        (depthStencil: DepthStencilSpec option)
         =
-        let shader = device.CreateShader(label, shaderSource)
+        use shader = device.CreateShader(label, shaderSource)
 
-        try
-            let mutable vertexBuffer = VertexBufferLayout()
-
-            let attributes =
-                if vertexStride.IsNone then
-                    [||]
-                elif instanceStep then
-                    [| let mutable rect = VertexAttribute()
-                       rect.Format <- VertexFormat.Float32x4
-                       rect.Offset <- 0UL
-                       rect.ShaderLocation <- 0u
-                       rect
-
-                       let mutable uv = VertexAttribute()
-                       uv.Format <- VertexFormat.Float32x4
-                       uv.Offset <- 16UL
-                       uv.ShaderLocation <- 1u
-                       uv
-
-                       let mutable color = VertexAttribute()
-                       color.Format <- VertexFormat.Float32x4
-                       color.Offset <- 32UL
-                       color.ShaderLocation <- 2u
-                       color
-
-                       let mutable parameters = VertexAttribute()
-                       parameters.Format <- VertexFormat.Float32x4
-                       parameters.Offset <- 48UL
-                       parameters.ShaderLocation <- 3u
-                       parameters
-
-                       let mutable extra = VertexAttribute()
-                       extra.Format <- VertexFormat.Float32x4
-                       extra.Offset <- 64UL
-                       extra.ShaderLocation <- 4u
-                       extra |]
-                else
-                    [| let mutable position = VertexAttribute()
-                       position.Format <- VertexFormat.Float32x2
-                       position.Offset <- 0UL
-                       position.ShaderLocation <- 0u
-                       position
-
-                       let mutable color = VertexAttribute()
-                       color.Format <- VertexFormat.Float32x4
-                       color.Offset <- 8UL
-                       color.ShaderLocation <- 1u
-                       color |]
-
-            use pinnedAttributes = fixed attributes
-
-            if vertexStride.IsSome then
-                vertexBuffer.ArrayStride <- vertexStride.Value
-
-                vertexBuffer.StepMode <-
-                    (if instanceStep then
-                         VertexStepMode.Instance
-                     else
-                         VertexStepMode.Vertex)
-
-                vertexBuffer.AttributeCount <- unativeint attributes.Length
-                vertexBuffer.Attributes <- pinnedAttributes
-
-            let mutable primitive = PrimitiveState()
-            primitive.Topology <- PrimitiveTopology.TriangleList
-            primitive.StripIndexFormat <- IndexFormat.Undefined
-            primitive.FrontFace <- FrontFace.Ccw
-            primitive.CullMode <- CullMode.None
-
-            let mutable multisample = MultisampleState()
-            multisample.Count <- 1u
-            multisample.Mask <- 0xFFFFFFFFu
-            multisample.AlphaToCoverageEnabled <- Silk.NET.Core.Bool32(0u)
-
-            let mutable blendState = blend
-            let mutable target = ColorTargetState()
-            target.Format <- targetFormat
-            target.Blend <- &&blendState
-            target.WriteMask <- targetWriteMask
-
-            let mutable fragment = FragmentState()
-            fragment.Module <- shader.Handle
-            fragment.TargetCount <- 1un
-            fragment.Targets <- &&target
-
-            let mutable depthState =
-                match depthStencil with
-                | Some state -> state
-                | None -> Unchecked.defaultof<DepthStencilState>
-
-            Native.withUtf8 vertexEntry (fun vertexEntryPtr ->
-                Native.withUtf8 fragmentEntry (fun fragmentEntryPtr ->
-                    let mutable vertex = VertexState()
-                    vertex.Module <- shader.Handle
-                    vertex.EntryPoint <- vertexEntryPtr
-                    vertex.BufferCount <- (if vertexStride.IsSome then 1un else 0un)
-
-                    vertex.Buffers <-
-                        (if vertexStride.IsSome then
-                             &&vertexBuffer
-                         else
-                             NativePtr.nullPtr<VertexBufferLayout>)
-
-                    fragment.EntryPoint <- fragmentEntryPtr
-
-                    let mutable descriptor = RenderPipelineDescriptor()
-                    descriptor.Layout <- pipelineLayout.Handle
-                    descriptor.Vertex <- vertex
-                    descriptor.Primitive <- primitive
-
-                    descriptor.DepthStencil <-
-                        match depthStencil with
-                        | Some _ -> &&depthState
-                        | None -> NativePtr.nullPtr<DepthStencilState>
-
-                    descriptor.Multisample <- multisample
-                    descriptor.Fragment <- &&fragment
-                    device.CreateRenderPipeline(label, descriptor)))
-        finally
-            (shader :> IDisposable).Dispose()
+        device.CreateRenderPipeline
+            { RenderPipelineSpec.create label pipelineLayout shader "vs_main" "fs_main" targetFormat with
+                VertexBuffers = vertexBuffers
+                Fragment =
+                    Some
+                        { Entry = "fs_main"
+                          Targets =
+                            [| { Format = targetFormat
+                                 Blend = blend
+                                 WriteMask = targetWriteMask } |] }
+                DepthStencil = depthStencil }
 
     let normalBlend =
         blendState BlendFactor.SrcAlpha BlendFactor.OneMinusSrcAlpha BlendFactor.One BlendFactor.OneMinusSrcAlpha
@@ -797,11 +670,8 @@ type WebGpuUiRenderer
         createPipeline
             "ui instanced"
             Shaders.ui
-            "vs_main"
-            "fs_main"
             quadPipelineLayout
-            (Some InstanceStride)
-            true
+            [| instanceLayout |]
             normalBlend
             ColorWriteMask.All
             (Some contentDepthStencil)
@@ -810,11 +680,8 @@ type WebGpuUiRenderer
         createPipeline
             "ui path"
             Shaders.path
-            "vs_main"
-            "fs_main"
             pathPipelineLayout
-            (Some PathVertexStride)
-            false
+            [| pathVertexLayout |]
             normalBlend
             ColorWriteMask.All
             (Some contentDepthStencil)
@@ -829,11 +696,8 @@ type WebGpuUiRenderer
                 createPipeline
                     $"ui clip {level}"
                     Shaders.path
-                    "vs_main"
-                    "fs_main"
                     pathPipelineLayout
-                    (Some PathVertexStride)
-                    false
+                    [| pathVertexLayout |]
                     normalBlend
                     ColorWriteMask.None
                     (Some(clipDepthStencil level))
@@ -870,11 +734,8 @@ type WebGpuUiRenderer
                 createPipeline
                     "ui composite"
                     Shaders.composite
-                    "vs_main"
-                    "fs_main"
                     compositePipelineLayout
-                    None
-                    false
+                    [||]
                     blend
                     ColorWriteMask.All
                     (if stencil then Some contentDepthStencil else None)
@@ -883,32 +744,22 @@ type WebGpuUiRenderer
             pipeline
 
     let blurPipeline =
-        createPipeline
-            "ui blur"
-            Shaders.blur
-            "vs_main"
-            "fs_main"
-            compositePipelineLayout
-            None
-            false
-            replaceBlend
-            ColorWriteMask.All
-            None
+        createPipeline "ui blur" Shaders.blur compositePipelineLayout [||] replaceBlend ColorWriteMask.All None
 
     let globalsBuffer =
-        device.CreateBuffer(BufferUsage.Uniform ||| BufferUsage.CopyDst, 32UL, "ui globals")
+        device.CreateBuffer("ui globals", BufferUsage.Uniform ||| BufferUsage.CopyDst, 32UL)
 
     let deferredBuffers = ResizeArray<GpuBuffer>()
 
     let makePassBuffer (data: float32[]) =
         let buffer =
             device.CreateBuffer(
+                "ui pass params",
                 BufferUsage.Uniform ||| BufferUsage.CopyDst,
-                uint64 (data.Length * sizeof<float32>),
-                "ui pass params"
+                uint64 (data.Length * sizeof<float32>)
             )
 
-        device.WriteBuffer(buffer, data)
+        buffer.Write(ReadOnlySpan(data))
         deferredBuffers.Add buffer
         buffer
 
@@ -988,6 +839,7 @@ type WebGpuUiRenderer
     let mutable pathVertexBufferBytes = 0
     let mutable uniformData = Array.zeroCreate<float32> 8
     let mutable sceneIsSrgb = false
+    let mutable clearColor = Vector4(0f, 0f, 0f, 1f)
 
     let atlasPages = ResizeArray<AtlasPage>()
     let glyphs = Dictionary<struct (int * int), AtlasGlyph>()
@@ -1402,14 +1254,15 @@ type WebGpuUiRenderer
         | _ ->
             let texture =
                 device.CreateTexture(
-                    width,
-                    height,
-                    targetFormat,
-                    TextureUsage.RenderAttachment
-                    ||| TextureUsage.TextureBinding
-                    ||| TextureUsage.CopySrc
-                    ||| TextureUsage.CopyDst,
-                    "ui layer"
+                    TextureSpec.create
+                        "ui layer"
+                        width
+                        height
+                        targetFormat
+                        (TextureUsage.RenderAttachment
+                         ||| TextureUsage.TextureBinding
+                         ||| TextureUsage.CopySrc
+                         ||| TextureUsage.CopyDst)
                 )
 
             transientAcquired <- transientAcquired + 1
@@ -1438,13 +1291,14 @@ type WebGpuUiRenderer
 
             let texture =
                 device.CreateTexture(
-                    width,
-                    height,
-                    targetFormat,
-                    TextureUsage.RenderAttachment
-                    ||| TextureUsage.TextureBinding
-                    ||| TextureUsage.CopySrc,
-                    "ui target"
+                    TextureSpec.create
+                        "ui target"
+                        width
+                        height
+                        targetFormat
+                        (TextureUsage.RenderAttachment
+                         ||| TextureUsage.TextureBinding
+                         ||| TextureUsage.CopySrc)
                 )
 
             uiTarget <- Some texture
@@ -1457,7 +1311,9 @@ type WebGpuUiRenderer
             current |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
 
             let texture =
-                device.CreateTexture(width, height, stencilFormat, TextureUsage.RenderAttachment, "ui stencil")
+                device.CreateTexture(
+                    TextureSpec.create "ui stencil" width height stencilFormat (TextureUsage.RenderAttachment)
+                )
 
             stencilTarget <- Some texture
             texture
@@ -1504,11 +1360,12 @@ type WebGpuUiRenderer
                     if atlasPages.Count < MaxAtlasPages then
                         let texture =
                             device.CreateTexture(
-                                AtlasPageSize,
-                                AtlasPageSize,
-                                TextureFormat.R8Unorm,
-                                TextureUsage.TextureBinding ||| TextureUsage.CopyDst,
-                                "text atlas page"
+                                TextureSpec.create
+                                    "text atlas page"
+                                    AtlasPageSize
+                                    AtlasPageSize
+                                    TextureFormat.R8Unorm
+                                    (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
                             )
 
                         let group = makeQuadBindGroup "text atlas page" texture.View dummyScene.View
@@ -1538,11 +1395,12 @@ type WebGpuUiRenderer
 
                         let texture =
                             device.CreateTexture(
-                                AtlasPageSize,
-                                AtlasPageSize,
-                                TextureFormat.R8Unorm,
-                                TextureUsage.TextureBinding ||| TextureUsage.CopyDst,
-                                "text atlas page"
+                                TextureSpec.create
+                                    "text atlas page"
+                                    AtlasPageSize
+                                    AtlasPageSize
+                                    TextureFormat.R8Unorm
+                                    (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
                             )
 
                         let group = makeQuadBindGroup "text atlas page" texture.View dummyScene.View
@@ -1615,15 +1473,12 @@ type WebGpuUiRenderer
             else
                 match tryAllocateAtlas bitmap.Width bitmap.Height with
                 | Some(page, x, y) ->
-                    device.WriteTexture(
-                        atlasPages[page].Texture,
-                        x,
-                        y,
-                        bitmap.Width,
-                        bitmap.Height,
-                        bitmap.Width,
-                        bitmap.Pixels
-                    )
+                    atlasPages[page]
+                        .Texture.Write(
+                            TextureRegion.rect x y bitmap.Width bitmap.Height,
+                            bitmap.Width,
+                            ReadOnlySpan(bitmap.Pixels)
+                        )
 
                     uploadBytes <- uploadBytes + int64 bitmap.Pixels.Length
                     atlasPages[page].Entries <- atlasPages[page].Entries + 1
@@ -1728,7 +1583,7 @@ type WebGpuUiRenderer
                 capacity <- capacity * 2
 
             let buffer =
-                device.CreateBuffer(BufferUsage.Vertex ||| BufferUsage.CopyDst, uint64 capacity, "ui instances")
+                device.CreateBuffer("ui instances", BufferUsage.Vertex ||| BufferUsage.CopyDst, uint64 capacity)
 
             instanceBuffer <- Some buffer
             instanceBufferBytes <- capacity
@@ -1747,7 +1602,7 @@ type WebGpuUiRenderer
                 capacity <- capacity * 2
 
             let buffer =
-                device.CreateBuffer(BufferUsage.Vertex ||| BufferUsage.CopyDst, uint64 capacity, "ui path vertices")
+                device.CreateBuffer("ui path vertices", BufferUsage.Vertex ||| BufferUsage.CopyDst, uint64 capacity)
 
             pathVertexBuffer <- Some buffer
             pathVertexBufferBytes <- capacity
@@ -1801,15 +1656,21 @@ type WebGpuUiRenderer
 
                 let texture =
                     device.CreateTexture(
-                        image.Width,
-                        image.Height,
-                        TextureFormat.Rgba8Unorm,
-                        TextureUsage.TextureBinding ||| TextureUsage.CopyDst,
-                        "ui image"
+                        TextureSpec.create
+                            "ui image"
+                            image.Width
+                            image.Height
+                            TextureFormat.Rgba8Unorm
+                            (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
                     )
 
                 try
-                    device.WriteTexture(texture, 0, 0, image.Width, image.Height, image.Width * 4, image.Pixels)
+                    texture.Write(
+                        TextureRegion.rect 0 0 image.Width image.Height,
+                        image.Width * 4,
+                        ReadOnlySpan(image.Pixels)
+                    )
+
                     uploadBytes <- uploadBytes + bytes
                     let group = makeQuadBindGroup "ui image" texture.View dummyScene.View
 
@@ -2108,9 +1969,9 @@ type WebGpuUiRenderer
         let mutable preparedDepth = 0
         let activeClips: PathBatch option[] = Array.copy inherited
 
-        let clearColor =
+        let layerClearColor =
             if layer.Options.IsNone then
-                Vector4(0f, 0f, 0f, 1f)
+                clearColor
             else
                 Vector4.Zero
 
@@ -2142,7 +2003,7 @@ type WebGpuUiRenderer
                 endPass value
             | None -> ()
 
-            let value = beginPass target.View clear clearColor true
+            let value = beginPass target.View clear layerClearColor true
             pass <- Some value
             clear <- false
             preparedDepth <- depth
@@ -2319,6 +2180,12 @@ type WebGpuUiRenderer
         with get () = sceneIsSrgb
         and set value = sceneIsSrgb <- value
 
+    /// Background color cleared before drawing the root layer and before compositing onto the target.
+    /// Defaults to opaque black (0, 0, 0, 1); set to Vector4.Zero for transparent overlays.
+    member _.ClearColor
+        with get () = clearColor
+        and set value = clearColor <- value
+
     member _.SetSceneViewportTexture(key: string, texture: GpuTexture option) =
         match texture with
         | Some tex ->
@@ -2413,22 +2280,20 @@ type WebGpuUiRenderer
 
     /// Records the UI display list into the target view. Scene rendering must already
     /// have been recorded into the same encoder and frame.
-    member _.Finish(encoder: nativeptr<CommandEncoder>, targetView: nativeptr<TextureView>) =
+    member _.Finish(encoder: GpuEncoder, targetView: nativeptr<TextureView>) =
         flushQuads ()
-        frameEncoder <- encoder
+        frameEncoder <- encoder.Handle
 
         if instances.Count > 0 then
             let requiredBytes = instances.Count * sizeof<float32>
             let buffer = ensureInstanceBuffer requiredBytes
-            let data = instances.ToArray()
-            device.WriteBuffer(buffer, data)
+            buffer.Write(Span<float32>.op_Implicit (CollectionsMarshal.AsSpan instances): ReadOnlySpan<float32>)
             uploadBytes <- uploadBytes + int64 requiredBytes
 
         if pathVertices.Count > 0 then
             let requiredBytes = pathVertices.Count * sizeof<float32>
             let buffer = ensurePathBuffer requiredBytes
-            let data = pathVertices.ToArray()
-            device.WriteBuffer(buffer, data)
+            buffer.Write(Span<float32>.op_Implicit (CollectionsMarshal.AsSpan pathVertices): ReadOnlySpan<float32>)
             uploadBytes <- uploadBytes + int64 requiredBytes
 
         uniformData[0] <- float32 width
@@ -2436,7 +2301,7 @@ type WebGpuUiRenderer
         uniformData[2] <- scale
         uniformData[3] <- (if targetIsSrgb then 1f else 0f)
         uniformData[4] <- (if sceneIsSrgb then 1f else 0f)
-        device.WriteBuffer(globalsBuffer, uniformData)
+        globalsBuffer.Write(ReadOnlySpan(uniformData))
 
         let target = ensureUiTarget ()
         let baseLayer = renderLayer 0 noClips (Some target)
@@ -2447,7 +2312,7 @@ type WebGpuUiRenderer
             baseLayer
             targetView
             true
-            (Vector4(0f, 0f, 0f, 1f))
+            clearColor
             { MinX = 0
               MinY = 0
               MaxX = max 1 surfaceWidth

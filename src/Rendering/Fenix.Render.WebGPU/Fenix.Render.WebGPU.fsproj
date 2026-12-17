@@ -5,12 +5,16 @@
   <ItemGroup>
     <Compile Include="Font.fs" />
     <Compile Include="UiRenderer.fs" />
+    <Compile Include="Offscreen.fs" />
     <Compile Include="CanvasCapture.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />
     <ProjectReference Include="..\Fenix.Render\Fenix.Render.fsproj" />
     <ProjectReference Include="..\..\Gpu\Fenix.Gpu\Fenix.Gpu.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Fenix.Render.Tests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AlvorKit.FreeType.Native" />

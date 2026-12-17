@@ -224,34 +224,28 @@ let render
     : Frame =
     use target =
         gpu.CreateTexture(
-            width,
-            height,
-            TextureFormat.Rgba8Unorm,
-            TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
-            "golden target"
+            TextureSpec.create
+                "golden target"
+                width
+                height
+                TextureFormat.Rgba8Unorm
+                (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
         )
 
-    let mutable descriptor = CommandEncoderDescriptor()
-    let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.DeviceHandle, &descriptor)
+    let encoder = GpuEncoder.Create(gpu, "test frame")
 
     try
         renderer.BeginFrame(scale, width, height, NativePtr.nullPtr<TextureView>)
         paint (renderer :> ICanvas)
         renderer.Finish(encoder, target.View)
 
-        let mutable commands =
-            gpu.Api.CommandEncoderFinish(encoder, NativePtr.nullPtr<CommandBufferDescriptor>)
-
-        try
-            gpu.Api.QueueSubmit(gpu.Queue, 1un, &&commands)
-        finally
-            gpu.Api.CommandBufferRelease commands
+        encoder.Submit()
 
         gpu.Poll true
         gpu.ThrowIfValidationErrors()
 
         { Width = width
           Height = height
-          Pixels = gpu.ReadTexture(target, width * 4) }
+          Pixels = gpu.ReadTexture(target) }
     finally
-        gpu.Api.CommandEncoderRelease encoder
+        (encoder :> System.IDisposable).Dispose()

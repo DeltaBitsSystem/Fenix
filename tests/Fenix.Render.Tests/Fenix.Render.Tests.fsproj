@@ -3,6 +3,9 @@
     <Compile Include="UnitTests.fs" />
     <Compile Include="SvgPathTests.fs" />
     <Compile Include="RenderTests.fs" />
+    <Compile Include="GpuApiTests.fs" />
+    <Compile Include="FontConcurrencyTests.fs" />
+    <Compile Include="CanvasContractTests.fs" />
     <Compile Include="Golden.fs" />
     <Compile Include="GpuRendererTests.fs" />
     <Compile Include="RendererDefectTests.fs" />
@@ -16,8 +19,5 @@
     <ProjectReference Include="..\..\src\Rendering\Fenix.Render.WebGPU\Fenix.Render.WebGPU.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="Silk.NET.WebGPU" />
   </ItemGroup>
 </Project>

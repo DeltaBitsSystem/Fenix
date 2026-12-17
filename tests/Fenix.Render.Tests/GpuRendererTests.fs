@@ -29,30 +29,20 @@ let private tryGpu () =
             printfn "WebGPU is unavailable in this environment: %s" ex.Message
             None
 
-let private submit (gpu: GpuDevice) (encoder: nativeptr<CommandEncoder>) =
-    let mutable commands =
-        gpu.Api.CommandEncoderFinish(encoder, NativePtr.nullPtr<CommandBufferDescriptor>)
-
-    if NativePtr.toNativeInt commands = 0n then
-        failwith "WebGPU could not finish the test command buffer."
-
-    try
-        gpu.Api.QueueSubmit(gpu.Queue, 1un, &&commands)
-    finally
-        gpu.Api.CommandBufferRelease commands
+let private submit (_: GpuDevice) (encoder: GpuEncoder) = encoder.Submit()
 
 let private renderFrame (gpu: GpuDevice) (renderer: WebGpuUiRenderer) width height (paint: ICanvas -> unit) : Target =
     use target =
         gpu.CreateTexture(
-            width,
-            height,
-            TextureFormat.Rgba8Unorm,
-            TextureUsage.RenderAttachment ||| TextureUsage.CopySrc,
-            "test target"
+            TextureSpec.create
+                "test target"
+                width
+                height
+                TextureFormat.Rgba8Unorm
+                (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
         )
 
-    let mutable descriptor = CommandEncoderDescriptor()
-    let encoder = gpu.Api.DeviceCreateCommandEncoder(gpu.DeviceHandle, &descriptor)
+    let encoder = GpuEncoder.Create(gpu, "test frame")
 
     try
         renderer.BeginFrame(1f, width, height, NativePtr.nullPtr<TextureView>)
@@ -64,9 +54,9 @@ let private renderFrame (gpu: GpuDevice) (renderer: WebGpuUiRenderer) width heig
 
         { Width = width
           Height = height
-          Pixels = gpu.ReadTexture(target, width * 4) }
+          Pixels = gpu.ReadTexture(target) }
     finally
-        gpu.Api.CommandEncoderRelease encoder
+        (encoder :> System.IDisposable).Dispose()
 
 let private pixel (target: Target) x y =
     let offset = (y * target.Width + x) * 4

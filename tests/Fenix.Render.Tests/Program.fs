@@ -12,6 +12,9 @@ let main argv =
             [ UnitTests.tests
               SvgPathTests.tests
               RenderTests.tests
+              GpuApiTests.tests
+              FontConcurrencyTests.tests
+              CanvasContractTests.tests
               GpuRendererTests.tests
               RendererDefectTests.tests
               GoldenTests.tests ])

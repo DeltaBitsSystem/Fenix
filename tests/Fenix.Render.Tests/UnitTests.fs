@@ -437,9 +437,10 @@ let tests =
 
                 testCase "Miter joins beyond the limit fall back to bevel" (fun _ ->
                     let options =
-                        { Join = LineJoin.Miter
-                          Cap = LineCap.Butt
-                          MiterLimit = 1.2f }
+                        { PathStrokeOptions.Default with
+                            Join = LineJoin.Miter
+                            Cap = LineCap.Butt
+                            MiterLimit = 1.2f }
 
                     let mesh = PathTessellator.strokeWith options (cornerPath 90f) 10f 0.25f
                     Expect.equal mesh.TriangleCount 5 "bevel fallback"

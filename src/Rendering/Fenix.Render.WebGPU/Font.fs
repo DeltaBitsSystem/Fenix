@@ -107,7 +107,7 @@ module internal FreeType =
     let private LibraryName = "freetype"
 
     [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
-    extern int FT_Init_FreeType(nativeint)
+    extern int FT_Init_FreeType(nativeint& library)
 
     [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
     extern int FT_Done_FreeType(nativeint library)
@@ -117,11 +117,17 @@ module internal FreeType =
         nativeint library,
         [<MarshalAs(UnmanagedType.LPUTF8Str)>] string filepath,
         CLong faceIndex,
-        nativeint face
+        nativeint& face
     )
 
     [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
-    extern int FT_New_Memory_Face(nativeint library, nativeint fileBase, CLong fileSize, CLong faceIndex, nativeint face)
+    extern int FT_New_Memory_Face(
+        nativeint library,
+        nativeint fileBase,
+        CLong fileSize,
+        CLong faceIndex,
+        nativeint& face
+    )
 
     [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
     extern int FT_Done_Face(nativeint face)
@@ -136,7 +142,7 @@ module internal FreeType =
     extern uint32 FT_Get_Char_Index(nativeint face, CULong charCode)
 
     [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
-    extern int FT_Get_Kerning(nativeint face, uint32 leftGlyph, uint32 rightGlyph, uint32 kernMode, nativeint vector)
+    extern int FT_Get_Kerning(nativeint face, uint32 leftGlyph, uint32 rightGlyph, uint32 kernMode, Vector& vector)
 
     [<Literal>]
     let LoadDefault = 0
@@ -153,6 +159,17 @@ module internal FreeType =
     let check code label =
         if code <> 0 then
             failwithf "FreeType %s failed with error %d." label code
+
+    /// Creates one FreeType library. The out parameter is marshalled by reference, so the GC can
+    /// never move the slot FreeType writes into while the call runs on another thread's heap.
+    let createLibrary () =
+        let mutable library = 0n
+        check (FT_Init_FreeType(&library)) "FT_Init_FreeType"
+
+        if library = 0n then
+            failwith "FreeType FT_Init_FreeType returned no library."
+
+        library
 
 /// Fontconfig resolves family names and aliases (Arial -> Liberation Sans, for
 /// example) exactly the way desktop applications expect.
@@ -176,10 +193,10 @@ module internal FontConfig =
     extern void FcDefaultSubstitute(nativeint pattern)
 
     [<DllImport("fontconfig", CallingConvention = CallingConvention.Cdecl)>]
-    extern nativeint FcFontMatch(nativeint config, nativeint pattern, nativeint result)
+    extern nativeint FcFontMatch(nativeint config, nativeint pattern, int& result)
 
     [<DllImport("fontconfig", CallingConvention = CallingConvention.Cdecl)>]
-    extern int FcPatternGetString(nativeint pattern, string name, int index, nativeint value)
+    extern int FcPatternGetString(nativeint pattern, string name, int index, nativeint& value)
 
     [<DllImport("fontconfig", CallingConvention = CallingConvention.Cdecl)>]
     extern void FcPatternDestroy(nativeint pattern)
@@ -209,55 +226,56 @@ module internal FontConfig =
     let SlantItalic = 100
 
     let mutable private initialized = false
+    let private gate = obj ()
 
     let private ensureInitialized () =
         if not initialized then
             if FcInit() <> 0 then
                 initialized <- true
 
+    /// Fontconfig's initialization and default configuration are process-global and not safe to
+    /// race, so every query is serialized. Results are cached per `FontManager`.
     let tryResolve (family: string) (bold: bool) (italic: bool) : string option =
-        try
-            ensureInitialized ()
+        lock gate (fun () ->
+            try
+                ensureInitialized ()
 
-            if not initialized then
-                None
-            else
-                let pattern = FcPatternCreate()
+                if not initialized then
+                    None
+                else
+                    let pattern = FcPatternCreate()
 
-                try
-                    FcPatternAddString(pattern, Family, family) |> ignore
+                    try
+                        FcPatternAddString(pattern, Family, family) |> ignore
 
-                    FcPatternAddInteger(pattern, Weight, (if bold then WeightBold else WeightRegular))
-                    |> ignore
+                        FcPatternAddInteger(pattern, Weight, (if bold then WeightBold else WeightRegular))
+                        |> ignore
 
-                    FcPatternAddInteger(pattern, Slant, (if italic then SlantItalic else SlantRoman))
-                    |> ignore
+                        FcPatternAddInteger(pattern, Slant, (if italic then SlantItalic else SlantRoman))
+                        |> ignore
 
-                    FcConfigSubstitute(0n, pattern, 0) |> ignore
-                    FcDefaultSubstitute pattern
-                    let mutable result = 0
-                    let matched = FcFontMatch(0n, pattern, NativePtr.toNativeInt (&&result))
+                        FcConfigSubstitute(0n, pattern, 0) |> ignore
+                        FcDefaultSubstitute pattern
+                        let mutable result = 0
+                        let matched = FcFontMatch(0n, pattern, &result)
 
-                    if matched = 0n then
-                        None
-                    else
-                        try
-                            let mutable filePointer = 0n
+                        if matched = 0n then
+                            None
+                        else
+                            try
+                                let mutable filePointer = 0n
 
-                            if
-                                FcPatternGetString(matched, File, 0, NativePtr.toNativeInt (&&filePointer)) = 0
-                                && filePointer <> 0n
-                            then
-                                Some(Marshal.PtrToStringUTF8 filePointer)
-                            else
-                                None
-                        finally
-                            FcPatternDestroy matched
-                finally
-                    FcPatternDestroy pattern
-        with
-        | :? DllNotFoundException -> None
-        | :? EntryPointNotFoundException -> None
+                                if FcPatternGetString(matched, File, 0, &filePointer) = 0 && filePointer <> 0n then
+                                    Some(Marshal.PtrToStringUTF8 filePointer)
+                                else
+                                    None
+                            finally
+                                FcPatternDestroy matched
+                    finally
+                        FcPatternDestroy pattern
+            with
+            | :? DllNotFoundException -> None
+            | :? EntryPointNotFoundException -> None)
 
 type internal FontSource =
     | Bundled of resourceName: string
@@ -505,13 +523,7 @@ type internal FontFace
         let mutable vector = Unchecked.defaultof<FreeType.Vector>
 
         if
-            FreeType.FT_Get_Kerning(
-                NativePtr.toNativeInt face,
-                leftGlyph,
-                rightGlyph,
-                FreeType.KerningDefault,
-                NativePtr.toNativeInt (&&vector)
-            ) = 0
+            FreeType.FT_Get_Kerning(NativePtr.toNativeInt face, leftGlyph, rightGlyph, FreeType.KerningDefault, &vector) = 0
         then
             float32 vector.X.Value / 64f
         else
@@ -581,12 +593,10 @@ type internal FontFace
         FreeType.FT_Done_Face(NativePtr.toNativeInt face) |> ignore
         memory |> Option.iter (fun handle -> handle.Free())
 
-/// Resolves and caches FreeType faces for Fenix text styles.
-/// The cache is intentionally owned by one renderer thread.
+/// Resolves and caches FreeType faces for Fenix text styles. Each manager owns one FreeType
+/// library and is used by one renderer thread; managers on different threads are independent.
 type internal FontManager() =
-    let mutable libraryPointer = 0n
-    do FreeType.check (FreeType.FT_Init_FreeType(NativePtr.toNativeInt (&&libraryPointer))) "FT_Init_FreeType"
-    let mutable library = libraryPointer
+    let mutable library = FreeType.createLibrary ()
     let faces = Dictionary<struct (string * int), FontFace>()
     let sources = Dictionary<struct (string * bool * bool), FontSource>()
     let mutable nextId = 1
@@ -616,8 +626,7 @@ type internal FontManager() =
         match faces.TryGetValue key with
         | true, face -> face
         | _ ->
-            let mutable facePointer = NativePtr.nullPtr<FreeType.FaceRec>
-            let faceAddress = NativePtr.toNativeInt (&&facePointer)
+            let mutable faceAddress = 0n
             let mutable memory = None
 
             try
@@ -633,25 +642,32 @@ type internal FontManager() =
                             handle.AddrOfPinnedObject(),
                             CLong(bytes.Length),
                             CLong(0),
-                            faceAddress
+                            &faceAddress
                         ))
                         $"FT_New_Memory_Face({resource})"
                 | SystemFile path ->
-                    FreeType.check (FreeType.FT_New_Face(library, path, CLong(0), faceAddress)) $"FT_New_Face({path})"
+                    FreeType.check (FreeType.FT_New_Face(library, path, CLong(0), &faceAddress)) $"FT_New_Face({path})"
 
-                FreeType.check
-                    (FreeType.FT_Set_Pixel_Sizes(NativePtr.toNativeInt facePointer, 0u, uint32 pixelSize))
-                    "FT_Set_Pixel_Sizes"
+                FreeType.check (FreeType.FT_Set_Pixel_Sizes(faceAddress, 0u, uint32 pixelSize)) "FT_Set_Pixel_Sizes"
 
                 let id = nextId
                 nextId <- nextId + 1
-                let face = new FontFace(id, library, facePointer, float32 pixelSize, memory)
+
+                let face =
+                    new FontFace(
+                        id,
+                        library,
+                        NativePtr.ofNativeInt<FreeType.FaceRec> faceAddress,
+                        float32 pixelSize,
+                        memory
+                    )
+
                 memory <- None
                 faces[key] <- face
                 face
             with _ ->
-                if NativePtr.toNativeInt facePointer <> 0n then
-                    FreeType.FT_Done_Face(NativePtr.toNativeInt facePointer) |> ignore
+                if faceAddress <> 0n then
+                    FreeType.FT_Done_Face faceAddress |> ignore
 
                 memory |> Option.iter (fun handle -> handle.Free())
                 reraise ()
