@@ -77,10 +77,10 @@ let tests =
               Expect.isTrue (closeTo 1f gpu.M44) "homogeneous row keeps one"
           }
 
-          test "column-major upload puts translation in the fourth column" {
-              let data = Array.zeroCreate<float32> 16
-              let gpu = Math.toGpuMatrix (Matrix4x4.CreateTranslation(1f, 2f, 3f))
-              Math.writeColumnMajor data 0 gpu
+          test "GPU upload puts a row-vector translation in the fourth column" {
+              let data = Array.zeroCreate<float32> 20
+              Math.writeGpu data 2 (Matrix4x4.CreateTranslation(1f, 2f, 3f))
+              let data = data[2..17]
               Expect.isTrue (closeTo 1f data[12]) $"data[12] = {data[12]}"
               Expect.isTrue (closeTo 2f data[13]) $"data[13] = {data[13]}"
               Expect.isTrue (closeTo 3f data[14]) $"data[14] = {data[14]}"
@@ -88,6 +88,36 @@ let tests =
               Expect.isTrue (closeTo 1f data[0]) $"data[0] = {data[0]}"
               Expect.isTrue (closeTo 1f data[5]) $"data[5] = {data[5]}"
               Expect.isTrue (closeTo 1f data[10]) $"data[10] = {data[10]}"
+          }
+
+          test "GPU upload matches the column-major layout of the transposed matrix" {
+              let matrix =
+                  Matrix4x4.CreateLookAt(Vector3(3f, 4f, 5f), Vector3.Zero, Vector3.UnitY)
+                  * Matrix4x4.CreatePerspectiveFieldOfView(1f, 1.5f, 0.1f, 100f)
+
+              let data = Array.zeroCreate<float32> 16
+              Math.writeGpu data 0 matrix
+              let column = Math.toGpuMatrix matrix
+
+              let expected =
+                  [| column.M11
+                     column.M21
+                     column.M31
+                     column.M41
+                     column.M12
+                     column.M22
+                     column.M32
+                     column.M42
+                     column.M13
+                     column.M23
+                     column.M33
+                     column.M43
+                     column.M14
+                     column.M24
+                     column.M34
+                     column.M44 |]
+
+              Expect.equal data expected "rows of the row-vector matrix are columns of the GPU matrix"
           } ]
 
 [<EntryPoint>]

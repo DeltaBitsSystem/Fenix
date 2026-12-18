@@ -427,7 +427,7 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
 
     let writeFrameUniforms (scene: Scene) (viewProjection: Matrix4x4) (lightViewProjection: Matrix4x4) =
         let data = frameData
-        Math.writeColumnMajor data 0 (Math.toGpuMatrix viewProjection)
+        Math.writeGpu data 0 viewProjection
         writeColor data 16 scene.Camera.Position 0f
         writeColor data 20 (Vector3.Normalize scene.SunDirection) scene.Ambient
         writeColor data 24 scene.SunColor 1f
@@ -450,7 +450,7 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
         data[53] <- scene.Fog.End
         data[54] <- scene.Fog.Strength
         data[55] <- 0f
-        Math.writeColumnMajor data 56 (Math.toGpuMatrix lightViewProjection)
+        Math.writeGpu data 56 lightViewProjection
 
         match scene.Shadow with
         | Some value ->
@@ -468,7 +468,7 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
         if not (Matrix4x4.Invert(viewProjection, &inverse)) then
             inverse <- Matrix4x4.Identity
 
-        Math.writeColumnMajor data 76 (Math.toGpuMatrix inverse)
+        Math.writeGpu data 76 inverse
         frameUniforms.Write(ReadOnlySpan data)
 
     let writeObjectUniforms (objects: SceneObject[]) =
@@ -480,7 +480,7 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
             let offset = index * objectFloats
             let model = sceneObject.Transform.Matrix
             let normal = Math.normalMatrix model
-            Math.writeColumnMajor data offset (Math.toGpuMatrix model)
+            Math.writeGpu data offset model
             data[offset + 16] <- normal.M11
             data[offset + 17] <- normal.M21
             data[offset + 18] <- normal.M31
@@ -579,12 +579,19 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
         let width = target.Width
         let height = target.Height
         targets.Resize(width, height) |> ignore
-        output.Bind targets.Output
+
+        match targets.Depth with
+        | Some depth -> output.Bind(targets.Output, depth)
+        | None -> output.Bind targets.Output
+
+        let aspect = float32 width / float32 (max 1 height)
+        let camera = scene.Camera
+        output.SetProjection(camera.NearPlane, camera.FarPlane, camera.FieldOfView, aspect)
         ensureFrameGroup scene
         ensureVisibleCapacity scene.Objects.Length
 
         let viewProjection =
-            scene.Camera.ReversedViewProjection(float32 width / float32 (max 1 height))
+            camera.ReversedViewProjection aspect
 
         let light = lightViewProjection scene
         writeFrameUniforms scene viewProjection light

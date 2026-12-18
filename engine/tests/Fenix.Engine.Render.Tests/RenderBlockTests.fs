@@ -64,6 +64,13 @@ struct Caster { depth: vec4<f32> }
     let scale = select(2.0, 1.0, caster.depth.y > 0.5);
     return vec4<f32>(x * scale - 1.0, y * 2.0 - 1.0, caster.depth.x, 1.0);
 }
+
+// The wide cascade sees the same caster at half its depth, so a test can tell which map it hit.
+@vertex fn caster_wide_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((index << 1u) & 2u);
+    let y = f32(index & 2u);
+    return vec4<f32>(x * 2.0 - 1.0, y * 2.0 - 1.0, caster.depth.x * 0.5, 1.0);
+}
 """
 
 let private depths (gpu: GpuDevice) (texture: GpuTexture) =
@@ -223,6 +230,111 @@ let tests =
                   Expect.isGreaterThan glowing 10uy "bloom lights the neighbour")
           }
 
+          test "ambient occlusion darkens a wall beside a nearer box and nothing without depth" {
+              withGpu (fun gpu ->
+                  let size = 16
+
+                  use source =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "ao source"
+                              size
+                              size
+                              SceneTargets.hdrFormat
+                              (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
+                      )
+
+                  source.WriteMip(
+                      0,
+                      ReadOnlySpan(halfBytes (Array.init (size * size * 4) (fun index -> if index % 4 = 3 then 1f else 0.5f)))
+                  )
+
+                  use depth =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "ao depth"
+                              size
+                              size
+                              ReversedDepth.format
+                              (TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding)
+                      )
+
+                  use shader = gpu.CreateShader("caster", casterShader)
+
+                  use layout =
+                      gpu.CreateBindGroupLayout("caster", [| BindGroupLayouts.uniform 0u ShaderStage.Vertex 16UL |])
+
+                  use pipelineLayout = gpu.CreatePipelineLayout("caster", [| layout |])
+
+                  use pipeline =
+                      gpu.CreateRenderPipeline(
+                          RenderPipelineSpec.depthOnly "caster" pipelineLayout shader "caster_vertex" ReversedDepth.opaque
+                      )
+
+                  use wall = gpu.CreateBuffer("wall", BufferUsage.Uniform ||| BufferUsage.CopyDst, 16UL)
+                  use box = gpu.CreateBuffer("box", BufferUsage.Uniform ||| BufferUsage.CopyDst, 16UL)
+                  wall.Write(ReadOnlySpan [| 0.01f; 0f; 0f; 0f |])
+                  box.Write(ReadOnlySpan [| 0.011f; 1f; 0f; 0f |])
+                  use wallGroup = gpu.CreateBindGroup("wall", layout, [| BindGroups.buffer 0u wall |])
+                  use boxGroup = gpu.CreateBindGroup("box", layout, [| BindGroups.buffer 0u box |])
+
+                  do
+                      use encoder = GpuEncoder.Create(gpu, "ao depth")
+
+                      let pass =
+                          encoder.BeginDepthPass(DepthAttachment.clear depth.View ReversedDepth.clear StoreOp.Store)
+
+                      pass.SetPipeline pipeline
+                      pass.SetBindGroup(0, wallGroup)
+                      pass.Draw 3
+                      pass.SetBindGroup(0, boxGroup)
+                      pass.Draw 3
+                      pass.End()
+                      encoder.Submit()
+
+                  use target =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "ao output"
+                              size
+                              size
+                              TextureFormat.Rgba8Unorm
+                              (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
+                      )
+
+                  use pass =
+                      new HdrOutputPass(
+                          gpu,
+                          TextureFormat.Rgba8Unorm,
+                          { HdrOutputSettings.Default with
+                              ToneMapping = ToneMapping.Clamp
+                              Bloom = BloomSettings.Off
+                              AmbientOcclusion =
+                                  { AmbientOcclusionSettings.Default with
+                                      Intensity = 1f
+                                      Radius = 2f } }
+                      )
+
+                  pass.SetProjection(0.1f, 100f, 1.0f, 1f)
+
+                  let render () =
+                      use encoder = GpuEncoder.Create(gpu, "ao output")
+                      pass.Encode(encoder, target.View)
+                      encoder.Submit()
+                      let pixels = gpu.ReadTexture target
+                      let red x = pixels[(2 * size + x) * 4]
+                      red 10, red 15
+
+                  pass.Bind source
+                  let plainBeside, plainAway = render ()
+                  Expect.equal plainBeside plainAway "without depth the image is flat"
+
+                  pass.Bind(source, depth)
+                  let beside, away = render ()
+                  Expect.isLessThan beside (away - 4uy) "the wall beside the box is occluded"
+                  Expect.isTrue (abs (int away - int plainAway) <= 2) "open wall stays lit")
+          }
+
           test "the shadow pass caches static casters and draws dynamic ones on top" {
               withGpu (fun gpu ->
                   use shader = gpu.CreateShader("caster", casterShader)
@@ -288,6 +400,76 @@ let tests =
                       (float cleared[32 * 64 + 56])
                       1.0
                       "without a cache the map clears to far")
+          }
+
+          test "the wide cascade holds static casters apart from the main map" {
+              withGpu (fun gpu ->
+                  use shader = gpu.CreateShader("caster", casterShader)
+
+                  use layout =
+                      gpu.CreateBindGroupLayout("caster", [| BindGroupLayouts.uniform 0u ShaderStage.Vertex 16UL |])
+
+                  use uniform =
+                      gpu.CreateBuffer("caster", BufferUsage.Uniform ||| BufferUsage.CopyDst, 16UL)
+
+                  use group =
+                      gpu.CreateBindGroup("caster", layout, [| BindGroups.buffer 0u uniform |])
+
+                  use shadow =
+                      new DirectionalShadowPass(
+                          gpu,
+                          { DirectionalShadowSettings.Default with
+                              Resolution = 64
+                              DepthBias = 0
+                              SlopeScale = 0f
+                              Wide =
+                                  Some
+                                      { Resolution = 32
+                                        VertexEntry = "caster_wide_vertex" } },
+                          shader,
+                          "caster_vertex",
+                          [||],
+                          [| layout |]
+                      )
+
+                  let draw casters depth =
+                      uniform.Write(ReadOnlySpan [| depth; 0f; 0f; 0f |])
+                      use encoder = GpuEncoder.Create(gpu, "wide shadow test")
+                      let pass = shadow.Begin(encoder, casters)
+                      pass.SetBindGroup(0, group)
+                      pass.Draw 3
+                      pass.End()
+                      encoder.Submit()
+
+                  draw ShadowCasters.Static 0.8f
+                  draw ShadowCasters.WideStatic 0.8f
+                  draw ShadowCasters.Dynamic 1f
+
+                  let wide =
+                      match shadow.WideMap with
+                      | Some map -> depths gpu map
+                      | None -> failtest "a wide cascade was requested"
+
+                  let main = depths gpu shadow.Map
+                  Expect.hasLength wide (32 * 32) "the wide map has its own resolution"
+                  Expect.floatClose Accuracy.low (float wide[16 * 32 + 16]) 0.4 "the wide caster used its own entry"
+                  Expect.floatClose Accuracy.low (float main[32 * 64 + 32]) 0.8 "the main map keeps the static depth"
+
+                  Expect.throwsT<InvalidOperationException>
+                      (fun () ->
+                          use plain =
+                              new DirectionalShadowPass(
+                                  gpu,
+                                  DirectionalShadowSettings.Default,
+                                  shader,
+                                  "caster_vertex",
+                                  [||],
+                                  [| layout |]
+                              )
+
+                          use encoder = GpuEncoder.Create(gpu, "no wide cascade")
+                          plain.Begin(encoder, ShadowCasters.WideStatic) |> ignore)
+                      "a pass without a wide cascade refuses wide casters")
           }
 
           test "the skin palette drives GPU skinning like the CPU reference" {

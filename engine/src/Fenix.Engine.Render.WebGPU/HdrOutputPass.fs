@@ -3,6 +3,7 @@
 namespace Fenix.Engine.Render.WebGPU
 
 open System
+open System.Collections.Generic
 open System.Numerics
 open Fenix.Gpu
 open Microsoft.FSharp.NativeInterop
@@ -61,15 +62,44 @@ type BloomSettings =
         { BloomSettings.Default with
             Enabled = false }
 
+/// Screen-space ambient occlusion reconstructed from a reversed depth buffer (see `ReversedDepth`).
+/// It needs the depth bound with `Bind(scene, depth)` and the camera from `SetProjection`. Scene
+/// pixels whose alpha exceeds 1 are emissive and are not darkened.
+type AmbientOcclusionSettings =
+    {
+        Enabled: bool
+        /// Blend from no occlusion (0) to the full estimate (1).
+        Intensity: float32
+        /// World-space sampling radius.
+        Radius: float32
+    }
+
+    static member Default =
+        { Enabled = true
+          Intensity = 0.75f
+          Radius = 0.5f }
+
+    static member Off =
+        { AmbientOcclusionSettings.Default with
+            Enabled = false }
+
 type HdrOutputSettings =
     { ToneMapping: ToneMapping
       Grade: ColorGrade
-      Bloom: BloomSettings }
+      Bloom: BloomSettings
+      AmbientOcclusion: AmbientOcclusionSettings }
 
     static member Default =
         { ToneMapping = ToneMapping.Aces
           Grade = ColorGrade.Neutral
-          Bloom = BloomSettings.Default }
+          Bloom = BloomSettings.Default
+          AmbientOcclusion = AmbientOcclusionSettings.Off }
+
+[<RequireQualifiedAccess>]
+type internal DepthInput =
+    | None
+    | Single
+    | Multisampled
 
 module internal HdrShaders =
     let fullscreen =
@@ -150,23 +180,126 @@ fn downsample13(uv: vec2<f32>) -> vec3<f32> {
 }
 """
 
-    let output =
-        fullscreen
-        + """
+    let private outputHeader =
+        """
 struct OutputSettings {
     // x: exposure stops, y: bloom intensity, z: vignette, w: tone mapping (0 ACES, 1 Reinhard, 2 clamp)
     params: vec4<f32>,
     // x: saturation, y: contrast, z: bloom enabled, w: encode sRGB in the shader
     grade: vec4<f32>,
-    // xyz: tint
+    // xyz: tint, w: ambient occlusion enabled
     tint: vec4<f32>,
+    // x: occlusion intensity, y: world radius
+    occlusion: vec4<f32>,
+    // x: near, y: far, z: tan(fovY / 2), w: aspect
+    projection: vec4<f32>,
 }
 
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> settings: OutputSettings;
 @group(0) @binding(2) var bloomImage: texture_2d<f32>;
 @group(0) @binding(3) var linearClamp: sampler;
+"""
 
+    let private noOcclusion =
+        """
+fn occlusionFactor(pixel: vec2<i32>, alpha: f32) -> f32 {
+    return 1.0;
+}
+"""
+
+    let private occlusion depthType =
+        $"""
+@group(0) @binding(4) var sceneDepth: {depthType};
+"""
+        + """
+fn linearDepth(pixel: vec2<i32>) -> f32 {
+    let size = vec2<i32>(textureDimensions(sceneDepth));
+    let d = textureLoad(sceneDepth, clamp(pixel, vec2<i32>(0), size - vec2<i32>(1)), 0);
+    let n = settings.projection.x;
+    let f = settings.projection.y;
+    return n * f / (n + d * (f - n));
+}
+
+fn viewPosition(pixel: vec2<i32>, depth: f32) -> vec3<f32> {
+    let size = vec2<f32>(textureDimensions(sceneDepth));
+    let ndc = (vec2<f32>(pixel) + vec2<f32>(0.5)) / size * 2.0 - vec2<f32>(1.0);
+    let t = settings.projection.z;
+    return vec3<f32>(ndc.x * t * settings.projection.w * depth, -ndc.y * t * depth, -depth);
+}
+
+// Rasterised depth is only good to about this share of its distance; a neighbour nearer to the
+// surface than this is precision noise, not an occluder.
+const AO_PLANE_TOLERANCE: f32 = 0.002;
+const AO_CONTACT_FLOOR: f32 = 0.004;
+
+fn surfacePosition(pixel: vec2<i32>) -> vec3<f32> {
+    let at = clamp(pixel, vec2<i32>(0), vec2<i32>(textureDimensions(sceneDepth)) - vec2<i32>(1));
+    return viewPosition(at, linearDepth(at));
+}
+
+// The flatter side stays on this surface at silhouettes and at the screen border.
+fn surfaceTangent(pixel: vec2<i32>, p: vec3<f32>, axis: vec2<i32>) -> vec3<f32> {
+    let forward = surfacePosition(pixel + axis) - p;
+    let backward = p - surfacePosition(pixel - axis);
+    if all(forward == vec3<f32>(0.0)) { return backward; }
+    if all(backward == vec3<f32>(0.0)) { return forward; }
+    return select(backward, forward, abs(forward.z) < abs(backward.z));
+}
+
+// A 12-tap disk projected from a world radius, range-checked so silhouettes do not halo the background.
+fn ambientOcclusion(pixel: vec2<i32>) -> f32 {
+    let raw = textureLoad(sceneDepth, pixel, 0);
+    if raw <= 0.0 { return 1.0; }
+    let depth = linearDepth(pixel);
+    let p = viewPosition(pixel, depth);
+    let across = surfaceTangent(pixel, p, vec2<i32>(2, 0));
+    let down = surfaceTangent(pixel, p, vec2<i32>(0, 2));
+    let normal = normalize(cross(down, across));
+    let tolerance = AO_CONTACT_FLOOR + AO_PLANE_TOLERANCE * depth;
+    let size = vec2<f32>(textureDimensions(sceneDepth));
+    let radius = settings.occlusion.y;
+    let pixelsPerUnit = size.y / (2.0 * settings.projection.z * depth);
+    let screenRadius = clamp(radius * pixelsPerUnit, 2.0, 64.0);
+    // The four pixels of a quad take different quarters of one 48-tap disk; quadAverage joins them.
+    let part = f32((pixel.x & 1) + 2 * (pixel.y & 1));
+    let quad = vec2<f32>(pixel / 2);
+    let noise = fract(52.9829189 * fract(dot(quad, vec2<f32>(0.06711056, 0.00583715))));
+    let rotation = (noise + 0.25 * part) * 6.2831853;
+    var occluded = 0.0;
+    for (var i = 0; i < 12; i += 1) {
+        let fi = f32(i);
+        let angle = fi * 2.3999632 + rotation;
+        let r = screenRadius * sqrt((fi + (part + 0.5) / 4.0) / 12.0);
+        let offset = vec2<i32>(vec2<f32>(cos(angle), sin(angle)) * r);
+        let v = surfacePosition(pixel + offset) - p;
+        let distance = length(v);
+        let range = 1.0 - smoothstep(radius * 0.5, radius * 1.5, distance);
+        let height = dot(normal, v);
+        let above = smoothstep(tolerance, 2.0 * tolerance, height);
+        occluded += max(height / max(distance, 1e-4) - 0.08, 0.0) * range * above;
+    }
+    return clamp(1.0 - occluded / 12.0 * 1.6, 0.0, 1.0);
+}
+
+// Mean over the 2x2 quad from its derivatives; a quad across a silhouette keeps its own values.
+fn quadAverage(pixel: vec2<i32>, value: f32, depth: f32) -> f32 {
+    let towards = vec2<f32>(0.5) - vec2<f32>(pixel & vec2<i32>(1));
+    let row = value + towards.x * dpdxFine(value);
+    let mean = row + towards.y * dpdyFine(row);
+    return select(mean, value, fwidth(depth) > 0.05 * depth);
+}
+
+fn occlusionFactor(pixel: vec2<i32>, alpha: f32) -> f32 {
+    if settings.tint.w < 0.5 { return 1.0; }
+    let ao = quadAverage(pixel, ambientOcclusion(pixel), linearDepth(pixel));
+    let emissive = clamp(alpha - 1.0, 0.0, 1.0);
+    return mix(mix(1.0, ao, settings.occlusion.x), 1.0, emissive);
+}
+"""
+
+    let private outputBody =
+        """
 fn toneMap(x: vec3<f32>) -> vec3<f32> {
     let mode = settings.params.w;
     if mode < 0.5 {
@@ -185,9 +318,10 @@ fn encodeSrgb(linear: vec3<f32>) -> vec3<f32> {
 }
 
 @fragment fn fsOutput(in: FullscreenOut) -> @location(0) vec4<f32> {
-    let size = vec2<f32>(textureDimensions(scene));
-    let pixel = vec2<i32>(in.uv * size);
-    var x = max(textureLoad(scene, pixel, 0).rgb, vec3<f32>(0.0)) * exp2(settings.params.x);
+    let pixel = vec2<i32>(in.position.xy);
+    let loaded = textureLoad(scene, pixel, 0);
+    let radiance = max(loaded.rgb, vec3<f32>(0.0)) * occlusionFactor(pixel, loaded.a);
+    var x = radiance * exp2(settings.params.x);
     if settings.grade.z > 0.5 {
         x += textureSampleLevel(bloomImage, linearClamp, in.uv, 0.0).rgb * settings.params.y;
     }
@@ -205,17 +339,26 @@ fn encodeSrgb(linear: vec3<f32>) -> vec3<f32> {
 }
 """
 
-/// Bloom, grade, tone mapping and display encoding from a scene-linear HDR texture to an output
-/// target. `Bind` the single-sample HDR source (for example `RenderTargets.Output`) after each
-/// resize, then `Encode` once per frame. The output target must match the source size. On a
+    let output (depth: DepthInput) =
+        let occlusionSource =
+            match depth with
+            | DepthInput.None -> noOcclusion
+            | DepthInput.Single -> occlusion "texture_depth_2d"
+            | DepthInput.Multisampled -> occlusion "texture_depth_multisampled_2d"
+
+        fullscreen + outputHeader + occlusionSource + outputBody
+
+/// Bloom, ambient occlusion, grade, tone mapping and display encoding from a scene-linear HDR
+/// texture to an output target. `Bind` the single-sample HDR source (for example
+/// `RenderTargets.Output`), and the depth buffer when ambient occlusion is wanted, after each
+/// resize; then `Encode` once per frame. The output target must match the source size. On a
 /// non-sRGB output format the shader applies the sRGB curve itself.
 [<Sealed>]
 type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutputSettings) =
     let bloomStepFloats = 8
-    let outputFloats = 12
+    let outputFloats = 20
     let owner = new GpuOwner()
     let bloomShader = owner.Own(gpu.CreateShader("hdr bloom", HdrShaders.bloom))
-    let outputShader = owner.Own(gpu.CreateShader("hdr output", HdrShaders.output))
 
     let sampler =
         owner.Own(
@@ -236,22 +379,8 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             )
         )
 
-    let outputLayout =
-        owner.Own(
-            gpu.CreateBindGroupLayout(
-                "hdr output",
-                [| BindGroupLayouts.unfilterableTexture2d 0u ShaderStage.Fragment
-                   BindGroupLayouts.uniform 1u ShaderStage.Fragment (uint64 (outputFloats * 4))
-                   BindGroupLayouts.texture2d 2u ShaderStage.Fragment
-                   BindGroupLayouts.sampler 3u ShaderStage.Fragment |]
-            )
-        )
-
     let bloomPipelineLayout =
         owner.Own(gpu.CreatePipelineLayout("hdr bloom", [| bloomLayout |]))
-
-    let outputPipelineLayout =
-        owner.Own(gpu.CreatePipelineLayout("hdr output", [| outputLayout |]))
 
     let fullscreenPipeline label layout shader entry format blend =
         owner.Own(
@@ -288,8 +417,41 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             SceneTargets.hdrFormat
             ColorBlend.Additive
 
-    let outputPipeline =
-        fullscreenPipeline "hdr output" outputPipelineLayout outputShader "fsOutput" outputFormat ColorBlend.Replace
+    let outputVariants =
+        Dictionary<DepthInput, struct (GpuBindGroupLayout * GpuRenderPipeline)>()
+
+    let outputVariant (depth: DepthInput) =
+        match outputVariants.TryGetValue depth with
+        | true, variant -> variant
+        | _ ->
+            let depthEntries =
+                match depth with
+                | DepthInput.None -> [||]
+                | DepthInput.Single -> [| BindGroupLayouts.depthTexture 4u ShaderStage.Fragment |]
+                | DepthInput.Multisampled -> [| BindGroupLayouts.depthMultisampled 4u ShaderStage.Fragment |]
+
+            let layout =
+                owner.Own(
+                    gpu.CreateBindGroupLayout(
+                        "hdr output",
+                        Array.append
+                            [| BindGroupLayouts.unfilterableTexture2d 0u ShaderStage.Fragment
+                               BindGroupLayouts.uniform 1u ShaderStage.Fragment (uint64 (outputFloats * 4))
+                               BindGroupLayouts.texture2d 2u ShaderStage.Fragment
+                               BindGroupLayouts.sampler 3u ShaderStage.Fragment |]
+                            depthEntries
+                    )
+                )
+
+            let pipelineLayout = owner.Own(gpu.CreatePipelineLayout("hdr output", [| layout |]))
+            let shader = owner.Own(gpu.CreateShader("hdr output", HdrShaders.output depth))
+
+            let pipeline =
+                fullscreenPipeline "hdr output" pipelineLayout shader "fsOutput" outputFormat ColorBlend.Replace
+
+            let variant = struct (layout, pipeline)
+            outputVariants[depth] <- variant
+            variant
 
     let outputUniform =
         owner.Own(
@@ -300,9 +462,16 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             )
         )
 
+    let outputValues = Array.zeroCreate<float32> outputFloats
     let encodeSrgb = not (TextureFormats.isSrgb outputFormat)
     let mutable settings = initial
     let mutable source: GpuTexture option = None
+    let mutable depthSource: GpuTexture option = None
+    let mutable outputPipeline: GpuRenderPipeline option = None
+    let mutable near = 0.1f
+    let mutable far = 1000f
+    let mutable tanHalfFov = 0.5f
+    let mutable aspect = 1f
     let mutable bloomSizes: struct (int * int)[] = [||]
     let bloomTextures = ResizeArray<GpuTexture>()
     let downUniforms = ResizeArray<GpuBuffer>()
@@ -334,6 +503,7 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
 
     let writeOutputSettings () =
         let grade = settings.Grade
+        let occlusion = settings.AmbientOcclusion
 
         let toneMapping =
             match settings.ToneMapping with
@@ -343,21 +513,29 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
 
         let bloomOn = settings.Bloom.Enabled && settings.Bloom.Intensity > 0f
 
-        outputUniform.Write(
-            ReadOnlySpan
-                [| grade.ExposureStops
-                   settings.Bloom.Intensity
-                   grade.Vignette
-                   toneMapping
-                   grade.Saturation
-                   grade.Contrast
-                   (if bloomOn then 1f else 0f)
-                   (if encodeSrgb then 1f else 0f)
-                   grade.Tint.X
-                   grade.Tint.Y
-                   grade.Tint.Z
-                   0f |]
-        )
+        let occlusionOn =
+            occlusion.Enabled && occlusion.Intensity > 0f && depthSource.IsSome
+
+        let values = outputValues
+        values[0] <- grade.ExposureStops
+        values[1] <- settings.Bloom.Intensity
+        values[2] <- grade.Vignette
+        values[3] <- toneMapping
+        values[4] <- grade.Saturation
+        values[5] <- grade.Contrast
+        values[6] <- if bloomOn then 1f else 0f
+        values[7] <- if encodeSrgb then 1f else 0f
+        values[8] <- grade.Tint.X
+        values[9] <- grade.Tint.Y
+        values[10] <- grade.Tint.Z
+        values[11] <- if occlusionOn then 1f else 0f
+        values[12] <- occlusion.Intensity
+        values[13] <- occlusion.Radius
+        values[16] <- near
+        values[17] <- far
+        values[18] <- tanHalfFov
+        values[19] <- aspect
+        outputUniform.Write(ReadOnlySpan values)
 
     let writeBloomSteps () =
         let bloom = settings.Bloom
@@ -390,7 +568,7 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
                 upUniforms[index]
                     .Write(ReadOnlySpan [| 0f; 0f; 0f; bloom.Spread; 1f / float32 width; 1f / float32 height; 0f; 0f |])
 
-    let buildChain (scene: GpuTexture) =
+    let buildChain (scene: GpuTexture) (depth: GpuTexture option) =
         releaseChain ()
         let count = mips ()
 
@@ -441,20 +619,44 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
                 )
             )
 
+        let depthInput, depthEntries =
+            match depth with
+            | None -> DepthInput.None, [||]
+            | Some texture when texture.Samples > 1 -> DepthInput.Multisampled, [| BindGroups.texture 4u texture |]
+            | Some texture -> DepthInput.Single, [| BindGroups.texture 4u texture |]
+
+        let struct (layout, pipeline) = outputVariant depthInput
+        outputPipeline <- Some pipeline
+
         outputGroup <-
             Some(
                 gpu.CreateBindGroup(
                     "hdr output",
-                    outputLayout,
-                    [| BindGroups.texture 0u scene
-                       BindGroups.buffer 1u outputUniform
-                       BindGroups.texture 2u bloomTextures[0]
-                       BindGroups.sampler 3u sampler |]
+                    layout,
+                    Array.append
+                        [| BindGroups.texture 0u scene
+                           BindGroups.buffer 1u outputUniform
+                           BindGroups.texture 2u bloomTextures[0]
+                           BindGroups.sampler 3u sampler |]
+                        depthEntries
                 )
             )
 
         source <- Some scene
+        depthSource <- depth
         writeBloomSteps ()
+        writeOutputSettings ()
+
+    let sameTexture (current: GpuTexture option) (next: GpuTexture option) =
+        match current, next with
+        | Some a, Some b -> obj.ReferenceEquals(a, b)
+        | None, None -> true
+        | _ -> false
+
+    let bind (scene: GpuTexture) (depth: GpuTexture option) =
+        match source with
+        | Some current when obj.ReferenceEquals(current, scene) && sameTexture depthSource depth -> ()
+        | _ -> buildChain scene depth
 
     let ensureLive () =
         if disposed then
@@ -476,16 +678,44 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             writeOutputSettings ()
 
             match source with
-            | Some scene when rebuild -> buildChain scene
+            | Some scene when rebuild -> buildChain scene depthSource
             | _ -> writeBloomSteps ()
 
     /// Points the pass at the HDR source. Rebuilds the bloom chain only when the texture changed.
     member _.Bind(scene: GpuTexture) =
         ensureLive ()
+        bind scene None
 
-        match source with
-        | Some current when obj.ReferenceEquals(current, scene) -> ()
-        | _ -> buildChain scene
+    /// Points the pass at the HDR source and its reversed depth buffer (single or multisampled),
+    /// which ambient occlusion reads.
+    member _.Bind(scene: GpuTexture, depth: GpuTexture) =
+        ensureLive ()
+        bind scene (Some depth)
+
+    /// The camera ambient occlusion reconstructs view positions with. Writes only on change.
+    member _.SetProjection(nearPlane: float32, farPlane: float32, fieldOfViewY: float32, aspectRatio: float32) =
+        ensureLive ()
+        let tangent = MathF.Tan(fieldOfViewY * 0.5f)
+
+        if
+            Single.IsFinite nearPlane
+            && Single.IsFinite farPlane
+            && Single.IsFinite tangent
+            && Single.IsFinite aspectRatio
+            && nearPlane > 0f
+            && farPlane > nearPlane
+            && tangent > 0f
+            && aspectRatio > 0f
+            && (nearPlane <> near
+                || farPlane <> far
+                || tangent <> tanHalfFov
+                || aspectRatio <> aspect)
+        then
+            near <- nearPlane
+            far <- farPlane
+            tanHalfFov <- tangent
+            aspect <- aspectRatio
+            writeOutputSettings ()
 
     /// Records the bloom chain: prefilter and downsample, then additive tent upsample.
     member _.EncodeBloom(encoder: GpuEncoder) =
@@ -525,12 +755,12 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
     member _.Draw(pass: RenderPass) =
         ensureLive ()
 
-        match outputGroup with
-        | Some group ->
-            pass.SetPipeline outputPipeline
+        match outputGroup, outputPipeline with
+        | Some group, Some pipeline ->
+            pass.SetPipeline pipeline
             pass.SetBindGroup(0, group)
             pass.Draw 3
-        | None -> invalidOp "Bind an HDR source before drawing the output."
+        | _ -> invalidOp "Bind an HDR source before drawing the output."
 
     /// Bloom plus one output pass into `target`.
     member this.Encode(encoder: GpuEncoder, target: nativeptr<TextureView>) =

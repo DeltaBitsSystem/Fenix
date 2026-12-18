@@ -5,6 +5,15 @@ open System.Numerics
 open Fenix.Gpu
 open Silk.NET.WebGPU
 
+/// A second, wider and coarser map for static casters only, sampled where the main map ends. It
+/// keeps distant geometry shadowed without spreading the main map's texels over a larger area.
+type WideShadowCascade =
+    {
+        Resolution: int
+        /// Vertex entry of the caster shader that projects with the wide light view-projection.
+        VertexEntry: string
+    }
+
 type DirectionalShadowSettings =
     {
         Resolution: int
@@ -14,13 +23,15 @@ type DirectionalShadowSettings =
         SlopeScale: float32
         /// Keep static casters in a cached map that each frame copies instead of re-rasterizing.
         CacheStatic: bool
+        Wide: WideShadowCascade option
     }
 
     static member Default =
         { Resolution = 2048
           DepthBias = 2
           SlopeScale = 2f
-          CacheStatic = true }
+          CacheStatic = true
+          Wide = None }
 
 /// Which casters a shadow pass draws.
 [<RequireQualifiedAccess>]
@@ -29,6 +40,8 @@ type ShadowCasters =
     | Static
     /// Geometry drawn every frame on top of the restored static depth.
     | Dynamic
+    /// Static geometry for the wide cascade: drawn once with the static casters, never per frame.
+    | WideStatic
 
 [<RequireQualifiedAccess>]
 module DirectionalLight =
@@ -64,9 +77,10 @@ module DirectionalLight =
         matrix.M42 <- matrix.M42 + (MathF.Round y - y) / half
         matrix
 
-/// A directional shadow map with an optional static cache. Casters render with the caller's shader
-/// and bind group layouts; receivers bind `ReceiverGroup` (binding 0: `texture_depth_2d`, binding 1:
-/// `sampler_comparison` with `LessEqual`). Caster attachments and receiver bindings are separate, so
+/// A directional shadow map with an optional static cache and an optional wide static cascade.
+/// Casters render with the caller's shader and bind group layouts; receivers bind `ReceiverGroup`
+/// (binding 0: `texture_depth_2d`, binding 1: `sampler_comparison` with `LessEqual`, binding 2: the
+/// wide cascade's `texture_depth_2d` when `Wide` is set). Caster attachments and receiver bindings are separate, so
 /// the map is never sampled while it is written.
 [<Sealed>]
 type DirectionalShadowPass
@@ -112,12 +126,32 @@ type DirectionalShadowPass
     let sampler =
         owner.Own(gpu.CreateSampler("shadow comparison", SamplerSpec.comparison))
 
+    let wideMap =
+        settings.Wide
+        |> Option.map (fun wide ->
+            let size = max 16 wide.Resolution
+
+            owner.Own(
+                gpu.CreateTexture(
+                    TextureSpec.create
+                        "shadow wide cascade"
+                        size
+                        size
+                        TextureFormat.Depth32float
+                        (TextureUsage.RenderAttachment
+                         ||| TextureUsage.TextureBinding
+                         ||| TextureUsage.CopySrc)
+                )
+            ))
+
     let receiverLayout =
         owner.Own(
             gpu.CreateBindGroupLayout(
                 "shadow receiver",
                 [| BindGroupLayouts.depthTexture 0u ShaderStage.Fragment
-                   BindGroupLayouts.comparisonSampler 1u ShaderStage.Fragment |]
+                   BindGroupLayouts.comparisonSampler 1u ShaderStage.Fragment
+                   if wideMap.IsSome then
+                       BindGroupLayouts.depthTexture 2u ShaderStage.Fragment |]
             )
         )
 
@@ -126,26 +160,36 @@ type DirectionalShadowPass
             gpu.CreateBindGroup(
                 "shadow receiver",
                 receiverLayout,
-                [| BindGroups.texture 0u map; BindGroups.sampler 1u sampler |]
+                [| BindGroups.texture 0u map
+                   BindGroups.sampler 1u sampler
+                   match wideMap with
+                   | Some wide -> BindGroups.texture 2u wide
+                   | None -> () |]
             )
         )
 
     let pipelineLayout =
         owner.Own(gpu.CreatePipelineLayout("shadow caster", casterLayouts))
 
-    let pipeline =
+    let casterPipeline label entry =
         owner.Own(
             gpu.CreateRenderPipeline(
                 RenderPipelineSpec.depthOnly
-                    "shadow caster"
+                    label
                     pipelineLayout
                     shader
-                    vertexEntry
+                    entry
                     (DepthStencilSpec.depth TextureFormat.Depth32float true CompareFunction.Less
                      |> DepthStencilSpec.withBias settings.DepthBias settings.SlopeScale)
                 |> RenderPipelineSpec.withVertexBuffers vertexBuffers
             )
         )
+
+    let pipeline = casterPipeline "shadow caster" vertexEntry
+
+    let widePipeline =
+        settings.Wide
+        |> Option.map (fun wide -> casterPipeline "shadow wide caster" wide.VertexEntry)
 
     let mutable staticReady = false
     let mutable disposed = false
@@ -158,6 +202,7 @@ type DirectionalShadowPass
     member _.Resolution = resolution
     member _.TexelSize = 1f / float32 resolution
     member _.Map = map
+    member _.WideMap = wideMap
     member _.ReceiverLayout = receiverLayout
     member _.ReceiverGroup = receiverGroup
     member _.Pipeline = pipeline
@@ -170,23 +215,34 @@ type DirectionalShadowPass
 
     /// Begins a caster pass with the pipeline set. `Static` clears and fills the cache; `Dynamic`
     /// restores the cache into the map (or clears it when there is no cache) and draws on top.
-    /// The caller binds its groups, draws and calls `End`.
+    /// `WideStatic` clears and fills the wide cascade. The caller binds its groups, draws and calls `End`.
     member _.Begin(encoder: GpuEncoder, casters: ShadowCasters) : RenderPass =
         ensureLive ()
 
-        let pass =
-            match casters, cache with
-            | ShadowCasters.Static, Some cached ->
-                staticReady <- true
-                encoder.BeginDepthPass(DepthAttachment.clear cached.View 1f StoreOp.Store)
-            | ShadowCasters.Static, None -> invalidOp "Static shadow casters need CacheStatic = true."
-            | ShadowCasters.Dynamic, Some cached when staticReady ->
-                encoder.CopyTexture(cached, map)
-                encoder.BeginDepthPass(DepthAttachment.load map.View StoreOp.Store)
-            | ShadowCasters.Dynamic, _ -> encoder.BeginDepthPass(DepthAttachment.clear map.View 1f StoreOp.Store)
+        match casters, cache, wideMap, widePipeline with
+        | ShadowCasters.Static, Some cached, _, _ ->
+            staticReady <- true
 
-        pass.SetPipeline pipeline
-        pass
+            let pass =
+                encoder.BeginDepthPass(DepthAttachment.clear cached.View 1f StoreOp.Store)
+
+            pass.SetPipeline pipeline
+            pass
+        | ShadowCasters.Static, None, _, _ -> invalidOp "Static shadow casters need CacheStatic = true."
+        | ShadowCasters.Dynamic, Some cached, _, _ when staticReady ->
+            encoder.CopyTexture(cached, map)
+            let pass = encoder.BeginDepthPass(DepthAttachment.load map.View StoreOp.Store)
+            pass.SetPipeline pipeline
+            pass
+        | ShadowCasters.Dynamic, _, _, _ ->
+            let pass = encoder.BeginDepthPass(DepthAttachment.clear map.View 1f StoreOp.Store)
+            pass.SetPipeline pipeline
+            pass
+        | ShadowCasters.WideStatic, _, Some wide, Some widePass ->
+            let pass = encoder.BeginDepthPass(DepthAttachment.clear wide.View 1f StoreOp.Store)
+            pass.SetPipeline widePass
+            pass
+        | ShadowCasters.WideStatic, _, _, _ -> invalidOp "Wide shadow casters need a Wide cascade in the settings."
 
     interface IDisposable with
         member _.Dispose() =

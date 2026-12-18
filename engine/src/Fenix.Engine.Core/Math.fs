@@ -18,29 +18,29 @@ module Math =
             let t = clamp01 ((value - edge0) / (edge1 - edge0))
             t * t * (3f - 2f * t)
 
-    /// Column-vector equivalent of a System.Numerics row-vector matrix.
-    /// WebGPU expects column-vector math, so this is what the camera and model
-    /// matrices are converted to before upload.
+    /// Column-vector equivalent of a System.Numerics row-vector matrix, for CPU math that mirrors a
+    /// shader. Uploads do not need it: see `writeGpu`.
     let toGpuMatrix (matrix: Matrix4x4) = Matrix4x4.Transpose matrix
 
-    /// Writes a column-vector matrix in the column-major layout WGSL expects.
-    /// Pass the result of `toGpuMatrix`, not the original row-vector matrix.
-    let writeColumnMajor (data: float32[]) (offset: int) (matrix: Matrix4x4) =
+    /// Writes a System.Numerics row-vector matrix into a WGSL `mat4x4<f32>` slot. Its rows in order
+    /// are exactly the column-major layout of the transposed (column-vector) matrix, so no transpose
+    /// is computed and nothing is allocated.
+    let writeGpu (data: float32[]) (offset: int) (matrix: Matrix4x4) =
         data[offset] <- matrix.M11
-        data[offset + 1] <- matrix.M21
-        data[offset + 2] <- matrix.M31
-        data[offset + 3] <- matrix.M41
-        data[offset + 4] <- matrix.M12
+        data[offset + 1] <- matrix.M12
+        data[offset + 2] <- matrix.M13
+        data[offset + 3] <- matrix.M14
+        data[offset + 4] <- matrix.M21
         data[offset + 5] <- matrix.M22
-        data[offset + 6] <- matrix.M32
-        data[offset + 7] <- matrix.M42
-        data[offset + 8] <- matrix.M13
-        data[offset + 9] <- matrix.M23
+        data[offset + 6] <- matrix.M23
+        data[offset + 7] <- matrix.M24
+        data[offset + 8] <- matrix.M31
+        data[offset + 9] <- matrix.M32
         data[offset + 10] <- matrix.M33
-        data[offset + 11] <- matrix.M43
-        data[offset + 12] <- matrix.M14
-        data[offset + 13] <- matrix.M24
-        data[offset + 14] <- matrix.M34
+        data[offset + 11] <- matrix.M34
+        data[offset + 12] <- matrix.M41
+        data[offset + 13] <- matrix.M42
+        data[offset + 14] <- matrix.M43
         data[offset + 15] <- matrix.M44
 
     let upperLeft3x3Rows (matrix: Matrix4x4) =
