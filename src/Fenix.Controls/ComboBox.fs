@@ -214,16 +214,13 @@ module ComboBox =
                 ts
             )
 
-            let arrowX = result.Rect.X + result.Rect.Width - 20f
-            let arrowTs = { ts with Size = 12f }
-            let arrowMetrics = mt "v" arrowTs
-
-            canvas.DrawText(
-                "v",
-                { X = arrowX
-                  Y = TextLayout.centeredBaseline result.Rect arrowMetrics },
-                arrowTs
-            )
+            let cx = result.Rect.X + result.Rect.Width - 14f
+            let cy = result.Rect.Y + result.Rect.Height * 0.5f
+            let pb = PathBuilder()
+            pb.MoveTo { X = cx - 4f; Y = cy - 2f }
+            pb.LineTo { X = cx; Y = cy + 2.5f }
+            pb.LineTo { X = cx + 4f; Y = cy - 2f }
+            canvas.DrawPath(pb.Build(), None, Some { Width = 1.6f; Color = ts.Color })
 
             if isOpen then
                 for i = 0 to items.Length - 1 do

@@ -439,17 +439,14 @@ let tests =
                     Width = 200f
                     Height = 32f }
 
-              Expect.equal (render elem rect) [ "Alpha"; "v" ] "Closed combo should render its label"
+              Expect.equal (render elem rect) [ "Alpha" ] "Closed combo should render its label"
 
               pointerDown elem 10f 10f
 
-              Expect.equal
-                  (render elem rect)
-                  [ "Alpha"; "v"; "Alpha"; "Beta"; "Gamma" ]
-                  "Open combo should render all items"
+              Expect.equal (render elem rect) [ "Alpha"; "Alpha"; "Beta"; "Gamma" ] "Open combo should render all items"
 
               pointerUp elem 10f 74f
-              Expect.equal (render elem rect) [ "Beta"; "v" ] "Selected label should update after selection"
+              Expect.equal (render elem rect) [ "Beta" ] "Selected label should update after selection"
           }
 
           test "ComboBox advertises the text cursor" {
