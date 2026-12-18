@@ -5,8 +5,8 @@
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 
-  <!-- Core libraries treat unused bindings as errors (FS1182). -->
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Fenix.Core' Or '$(MSBuildProjectName)' == 'Fenix.Gpu' Or '$(MSBuildProjectName)' == 'Fenix.Render' Or '$(MSBuildProjectName)' == 'Fenix.Render.WebGPU'">
+  <!-- Every library treats unused bindings as errors (FS1182): an unused parameter is a contract nobody honours. -->
+  <PropertyGroup>
     <OtherFlags>$(OtherFlags) --warnon:1182</OtherFlags>
   </PropertyGroup>
 

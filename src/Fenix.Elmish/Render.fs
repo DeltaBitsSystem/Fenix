@@ -115,7 +115,6 @@ module Render =
         (clearColor: Color)
         (theme: 'model -> Theme)
         (mapInputToMsg: InputEvent -> 'msg option)
-        (view: 'model -> ('msg -> unit) -> Element)
         (onLookupReady: ElementRectLookup -> unit)
         (program: Program<'model, 'msg, Element>)
         =
@@ -1401,10 +1400,9 @@ module Render =
         (clearColor: Color)
         (theme: 'model -> Theme)
         (mapInputToMsg: InputEvent -> 'msg option)
-        (view: 'model -> ('msg -> unit) -> Element)
         (program: Program<'model, 'msg, Element>)
         : IDisposable =
-        attachInteractive window presenter clearColor theme mapInputToMsg view ignore program
+        attachInteractive window presenter clearColor theme mapInputToMsg ignore program
 
     let attach
         (window: IWindow)
@@ -1412,10 +1410,9 @@ module Render =
         (clearColor: Color)
         (theme: Theme)
         (mapInputToMsg: InputEvent -> 'msg option)
-        (view: 'model -> ('msg -> unit) -> Element)
         (program: Program<'model, 'msg, Element>)
         : IDisposable =
-        attachWithTheme window presenter clearColor (fun _ -> theme) mapInputToMsg view program
+        attachWithTheme window presenter clearColor (fun _ -> theme) mapInputToMsg program
 
     let runWithLookup
         (window: IWindow)
@@ -1438,7 +1435,7 @@ module Render =
             | Error message -> Logger.error LogArea.Render (obj ()) ("Inspection failed: " + message)
         | None ->
             use _session =
-                attachInteractive window presenter clearColor theme mapInputToMsg view onLookupReady program
+                attachInteractive window presenter clearColor theme mapInputToMsg onLookupReady program
 
             window.Scheduler.Run()
 

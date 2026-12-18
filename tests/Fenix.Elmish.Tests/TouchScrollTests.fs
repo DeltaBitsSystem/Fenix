@@ -81,7 +81,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun msg model -> model + msg) view
 
               let session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
 
               Expect.isTrue window.Scheduler.Pending "Attach requests an initial frame without blocking"
               (window :> IWindow).Scheduler.Run()
@@ -101,7 +101,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 
               use _session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
               Expect.equal presenter.BeginFrameCount 1 "Initial frame rendered"
@@ -128,7 +128,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 
               use _session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
               let firstRect = canvas.Rects |> List.last
@@ -174,7 +174,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun msg model -> model + msg) view
 
               use _session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
 
@@ -214,7 +214,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 
               use _session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
               let initialFrames = presenter.BeginFrameCount
@@ -262,7 +262,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 
               use _session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
 
@@ -301,7 +301,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 
               use _session =
-                  Render.attach window presenter Color.Black theme (fun _ -> None) view program
+                  Render.attach window presenter Color.Black theme (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
 
@@ -336,7 +336,7 @@ let tests =
               let program = Program.mkSimple (fun () -> "") (fun next _ -> next) view
 
               use _session =
-                  Render.attach window presenter Color.Black theme (fun _ -> None) view program
+                  Render.attach window presenter Color.Black theme (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
 
@@ -375,7 +375,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 
               use _session =
-                  Render.attach window presenter Color.Black theme (fun _ -> None) view program
+                  Render.attach window presenter Color.Black theme (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
 

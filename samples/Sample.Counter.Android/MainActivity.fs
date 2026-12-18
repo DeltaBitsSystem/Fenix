@@ -140,7 +140,6 @@ type MainActivity() =
                 Themes.dark.Background
                 (fun (model: App.Model) -> model.Theme)
                 (fun _ -> None)
-                App.view
                 program
 
         { new IDisposable with
