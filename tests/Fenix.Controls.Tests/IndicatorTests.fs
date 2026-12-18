@@ -166,6 +166,21 @@ let tests =
                     Expect.equal button.Semantics.Name (Some "plus") "icon name as accessible name"
                     let result = layoutOf button
                     Expect.isGreaterThan result.Rect.Width 16f "sized by content and padding"
+                }
+                test "an icon-only button smaller than its padding keeps the glyph centered" {
+                    let button =
+                        IconButton.createIconOnly
+                            "Next"
+                            Icons.chevronRight
+                            [ Props.width 16f; Props.height 16f; Props.fontSize 13f ]
+
+                    let result = layoutOf button
+                    let icon = result.Children[0]
+                    let center (r: Rect) = r.X + r.Width / 2f, r.Y + r.Height / 2f
+                    let bx, by = center result.Rect
+                    let ix, iy = center icon.Rect
+                    Expect.floatClose Accuracy.medium (float ix) (float bx) "horizontally centered"
+                    Expect.floatClose Accuracy.medium (float iy) (float by) "vertically centered"
                 } ]
           testList
               "LevelMeter"

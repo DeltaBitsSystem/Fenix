@@ -34,6 +34,24 @@ let tests =
               Expect.floatClose Accuracy.medium (float result.Children.[1].Rect.X) 100.0 "Child 2 X"
           }
 
+          test "Justify.Center and Align.Center center a child larger than the box on both sides" {
+              let child =
+                  elem "c" [||] |> width (Px 15f) |> height (Px 15f) |> shrink 0f |> alignCenter
+
+              let container =
+                  row 0f [| child |]
+                  |> width (Px 16f)
+                  |> height (Px 16f)
+                  |> padding 8f
+                  |> justifyCenter
+
+              let result = LayoutCompute.compute { Width = 100f; Height = 100f } container
+              let rect = result.Children.[0].Rect
+
+              Expect.floatClose Accuracy.medium (float (rect.X + rect.Width / 2f)) 8.0 "centered across"
+              Expect.floatClose Accuracy.medium (float (rect.Y + rect.Height / 2f)) 8.0 "centered down"
+          }
+
           test "Justify.End aligns to right" {
               let c1 = elem "c1" [||] |> width (Px 50f) |> height (Px 50f)
               let c2 = elem "c2" [||] |> width (Px 50f) |> height (Px 50f)

@@ -196,7 +196,7 @@ let rec private positionLine
                     p)
 
             | Justify.Center ->
-                let offset = max 0f ((mainRect isRow contentRect - totalMain - totalGap) / 2f)
+                let offset = (mainRect isRow contentRect - totalMain - totalGap) / 2f
                 let mutable pos = offset
 
                 slotMainSizes
@@ -261,7 +261,7 @@ let rec private positionLine
             let crossPos =
                 match align with
                 | Align.Start -> 0f
-                | Align.Center -> max 0f ((crossSpace - childCross - marginCross) / 2f)
+                | Align.Center -> (crossSpace - childCross - marginCross) / 2f
                 | Align.End -> max 0f (crossSpace - childCross - marginCross)
                 | Align.Stretch -> 0f
 
