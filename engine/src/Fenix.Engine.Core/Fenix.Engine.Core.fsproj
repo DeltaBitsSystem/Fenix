@@ -16,5 +16,7 @@
     <Compile Include="Meshes.fs" />
     <Compile Include="FramePlan.fs" />
     <Compile Include="Skeleton.fs" />
+    <Compile Include="Inertializer.fs" />
+    <Compile Include="MotionIndex.fs" />
   </ItemGroup>
 </Project>
