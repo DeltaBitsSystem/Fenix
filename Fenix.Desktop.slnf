@@ -29,6 +29,12 @@
       "tests/Fenix.Elmish.Tests/Fenix.Elmish.Tests.fsproj",
       "tests/Fenix.Controls.Tests/Fenix.Controls.Tests.fsproj",
       "tests/Fenix.Platform.Tests/Fenix.Platform.Tests.fsproj",
+      "tests/Fenix.Render.Tests/Fenix.Render.Tests.fsproj",
+      "engine/src/Fenix.Engine.Core/Fenix.Engine.Core.fsproj",
+      "engine/src/Fenix.Engine.Render.WebGPU/Fenix.Engine.Render.WebGPU.fsproj",
+      "engine/tests/Fenix.Engine.Core.Tests/Fenix.Engine.Core.Tests.fsproj",
+      "engine/tests/Fenix.Engine.Render.Tests/Fenix.Engine.Render.Tests.fsproj",
+      "engine/samples/Sample.Scene3D/Sample.Scene3D.fsproj",
       "benchmarks/Fenix.Benchmarks/Fenix.Benchmarks.fsproj"
     ]
   }

@@ -246,7 +246,9 @@ let tests =
 
                   source.WriteMip(
                       0,
-                      ReadOnlySpan(halfBytes (Array.init (size * size * 4) (fun index -> if index % 4 = 3 then 1f else 0.5f)))
+                      ReadOnlySpan(
+                          halfBytes (Array.init (size * size * 4) (fun index -> if index % 4 = 3 then 1f else 0.5f))
+                      )
                   )
 
                   use depth =
@@ -268,10 +270,17 @@ let tests =
 
                   use pipeline =
                       gpu.CreateRenderPipeline(
-                          RenderPipelineSpec.depthOnly "caster" pipelineLayout shader "caster_vertex" ReversedDepth.opaque
+                          RenderPipelineSpec.depthOnly
+                              "caster"
+                              pipelineLayout
+                              shader
+                              "caster_vertex"
+                              ReversedDepth.opaque
                       )
 
-                  use wall = gpu.CreateBuffer("wall", BufferUsage.Uniform ||| BufferUsage.CopyDst, 16UL)
+                  use wall =
+                      gpu.CreateBuffer("wall", BufferUsage.Uniform ||| BufferUsage.CopyDst, 16UL)
+
                   use box = gpu.CreateBuffer("box", BufferUsage.Uniform ||| BufferUsage.CopyDst, 16UL)
                   wall.Write(ReadOnlySpan [| 0.01f; 0f; 0f; 0f |])
                   box.Write(ReadOnlySpan [| 0.011f; 1f; 0f; 0f |])

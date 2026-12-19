@@ -1969,11 +1969,7 @@ type WebGpuUiRenderer
         let mutable preparedDepth = 0
         let activeClips: PathBatch option[] = Array.copy inherited
 
-        let layerClearColor =
-            if layer.Options.IsNone then
-                clearColor
-            else
-                Vector4.Zero
+        let layerClearColor = if layer.Options.IsNone then clearColor else Vector4.Zero
 
         let quadBatches = ResizeArray<QuadBatch>()
         let pathBatches = ResizeArray<PathBatch>()

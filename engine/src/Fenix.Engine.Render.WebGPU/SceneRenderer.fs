@@ -590,8 +590,7 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
         ensureFrameGroup scene
         ensureVisibleCapacity scene.Objects.Length
 
-        let viewProjection =
-            camera.ReversedViewProjection aspect
+        let viewProjection = camera.ReversedViewProjection aspect
 
         let light = lightViewProjection scene
         writeFrameUniforms scene viewProjection light

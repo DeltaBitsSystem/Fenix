@@ -97,6 +97,7 @@ jobs:
           test -n "$icd"
           export VK_ICD_FILENAMES="$icd"
           dotnet run --project tests/Fenix.Render.Tests --no-build -c Debug
+          dotnet run --project engine/tests/Fenix.Engine.Render.Tests --no-build -c Debug
           dotnet run --project engine/samples/Sample.Scene3D --no-build -c Debug -- --capture /tmp/scene3d.png --time 0.5
 
       - name: Upload golden failures
