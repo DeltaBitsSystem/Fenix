@@ -20,6 +20,18 @@ No Electron. No XAML. No CSS. No JavaScript runtime.
 
 ## Showcase
 
+### Built with Fenix — FootballEngine
+
+[FootballEngine](https://github.com/DeltaBitsSystem/FootballEngine) is a football management game written in F# on Fenix. Every screen of the game is a Fenix Elmish app, and the 3D match viewer draws its stadium, crowd and players with `Fenix.Engine.Render.WebGPU` on the same device and frame as the UI.
+
+![FootballEngine — a generated stadium and its crowd, rendered by Fenix](docs/screenshots/footballengine-stadium.webp)
+
+| Tactics | Your desk |
+|---|---|
+| ![FootballEngine tactics screen](docs/screenshots/footballengine-tactics.webp) | ![FootballEngine today screen](docs/screenshots/footballengine-today.webp) |
+
+![FootballEngine — players in the box, seen through the goal net](docs/screenshots/footballengine-detail.webp)
+
 ### Real-Time Telemetry & Live Theming — `Sample.Pulse`
 
 Custom WebGPU Bezier charts, radial GPU gauges, segmented meters, live search filtering, and instant Dark/Light + accent re-theming — built with `Fenix.Desktop` in a single F# file.
@@ -56,7 +68,7 @@ dotnet run --project src/Fenix.IDE
 
 ### Shared-Device 3D Engine + HUD — `engine/samples`
 
-3D WGSL scenes and 2D Fenix HUDs share a single `GpuDevice`, command encoder, and frame submission with zero copies between passes.
+3D WGSL scenes and 2D Fenix HUDs share a single `GpuDevice`, command encoder, and frame submission with zero copies between passes. `Fenix.Engine.Core` holds GPU-free building blocks for simulations and animation: fixed-step clocks, SIMD math, a 2D spatial grid, scene culling, skeletons, an inertializer and a motion index. `Fenix.Engine.Render.WebGPU` adds the scene renderer, skinning, reversed depth, a directional shadow pass and HDR output.
 
 | 3D Scene + Frame Telemetry (`Sample.Scene3D`) |
 |---|
@@ -235,7 +247,7 @@ Fenix.Elmish                            MVU runtime (Cmd, Sub, Focus, TouchScrol
 Fenix.Designer                          Visual canvas, property inspector, DesignRuntime, F# code generator
 Fenix.IDE                               Self-hosted Fenix Studio, FCS semantic tools, PTY terminal, CLI/JSON commands
 Fenix.Ai                                BYOK provider plumbing and validated agent task loop
-engine/                                 GPU-free engine core + shared-device WebGPU 3D renderer
+engine/                                 GPU-free engine core (sim, animation, culling) + shared-device WebGPU 3D renderer (shadows, HDR)
 ```
 
 **Core boundary rules:**
