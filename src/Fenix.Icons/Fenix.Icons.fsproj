@@ -3,7 +3,7 @@
     <OutputType>Library</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="MdiIcons.fs" />
+    <Compile Include="TablerIcons.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fenix.Core\Fenix.Core.fsproj" />
@@ -12,6 +12,6 @@
     <ProjectReference Include="..\Fenix.Controls\Fenix.Controls.fsproj" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="LICENSE-MDI.txt" Pack="true" PackagePath="licenses\" />
+    <None Include="LICENSE-TABLER.txt" Pack="true" PackagePath="licenses\" />
   </ItemGroup>
 </Project>

@@ -13,6 +13,13 @@ change. The repository tag `baseline-2026-10` marks the git baseline reset
 
 Entries summarize the git history by area. Short commit IDs are in parentheses.
 
+### Icons
+
+- `Fenix.Icons` is generated from Tabler Icons 3.60.0 (MIT) by
+  `scripts/generate-icons.fsx` instead of Material Design Icons. The glyphs are
+  line icons drawn the way `Icon.ofSvg` strokes; `IconKind` cases are the Tabler
+  names in PascalCase, and `tryGlyph` takes Tabler names.
+
 ### Platform
 
 - Added the v2 platform and presentation projects to the solutions (`6d7815e`).

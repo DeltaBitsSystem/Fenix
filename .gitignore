@@ -22,3 +22,6 @@ BenchmarkDotNet.Artifacts/
 .DS_Store
 Thumbs.db
 .claude/worktrees/
+
+# Downloaded sources of generated code (scripts/generate-icons.fsx)
+artifacts/

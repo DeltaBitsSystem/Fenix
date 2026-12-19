@@ -68,7 +68,7 @@ when the feed has a pack newer than the project's last restore.
 | Package | Contents |
 |---|---|
 | `Fenix.Controls` | Reusable UI controls |
-| `Fenix.Icons` | Apache 2.0 Material Design icon glyphs and `Icon.draw` |
+| `Fenix.Icons` | MIT Tabler line icon glyphs and `Icon.draw` |
 | `Fenix.Desktop` | `App.run`, scenes, offscreen snapshots and visual checks ([devtools.md](devtools.md)); depends on Elmish, SDL3 platform and the WebGPU/SDL presenter |
 | `Fenix.Core`, `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Elmish` | Modular toolkit layers (adopt what you need) |
 | `Fenix.Render`, `Fenix.Render.WebGPU`, `Fenix.Gpu` | Renderer contract, WebGPU canvas with embedded fonts, GPU context |

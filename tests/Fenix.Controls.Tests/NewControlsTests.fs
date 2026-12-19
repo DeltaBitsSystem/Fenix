@@ -289,12 +289,12 @@ let tests =
                     Expect.equal button.Semantics.Name (Some "Add item") "accessible name is the tooltip"
                     Expect.equal button.Key None "no forced key: identity follows position"
                 }
-                test "MdiIcons resolves names and draws a glyph" {
-                    match Fenix.Icons.Icons.tryGlyph "home" with
-                    | Some glyph -> Expect.equal glyph.IconName "mdi-home" "by mdi name"
+                test "Fenix.Icons resolves Tabler names and draws a glyph" {
+                    match Fenix.Icons.Icons.tryGlyph "Home" with
+                    | Some glyph -> Expect.equal glyph.IconName "home" "by Tabler name, any case"
                     | None -> failtest "home resolves"
 
-                    Expect.isSome (Fenix.Icons.Icons.tryGlyph "mdi-check-circle") "prefixed name"
+                    Expect.isSome (Fenix.Icons.Icons.tryGlyph "star-filled") "filled glyph"
                     Expect.isNone (Fenix.Icons.Icons.tryGlyph "not-an-icon") "unknown name"
 
                     Expect.isTrue (not Fenix.Icons.Icons.allKinds.IsEmpty) "curated kinds exist"
@@ -302,7 +302,12 @@ let tests =
                     let canvas, _ =
                         paint (Fenix.Icons.Icons.view Fenix.Icons.IconKind.Home [ width 24f; height 24f ])
 
-                    match canvas.Paths with
+                    Expect.isNonEmpty canvas.Paths "a line icon paints its strokes"
+
+                    let filled, _ =
+                        paint (Fenix.Icons.Icons.view Fenix.Icons.IconKind.StarFilled [ width 24f; height 24f ])
+
+                    match filled.Paths with
                     | [ _, Some _, None ] -> ()
                     | other -> failtestf "filled icon path expected, got %A" other
                 } ]

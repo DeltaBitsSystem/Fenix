@@ -162,16 +162,19 @@ starts the subtree's view state fresh, keeping it restarts nothing.
 ## Icons and icon-only buttons
 
 `Icons` in `Fenix.Controls` is a small set of original line icons.
-`Fenix.Icons` adds a curated Material Design Icons subset (Apache-2.0 path
-data, licence in `src/Fenix.Icons/LICENSE-MDI.txt`, regenerated with
-`scripts/generate-icons.py`):
+`Fenix.Icons` adds a curated set of Tabler Icons (MIT, licence in
+`src/Fenix.Icons/LICENSE-TABLER.txt`). They are 2-unit line glyphs on a 24-unit
+grid with round caps, the way `Icon.ofSvg` strokes, plus a few `Filled` cases.
+Each `IconKind` case is the Tabler name in PascalCase, so tabler.io finds it.
+To add one, list its Tabler name in `scripts/generate-icons.fsx` and run
+`dotnet fsi scripts/generate-icons.fsx`.
 
 ```fsharp
 open Fenix.Icons
 
 Icons.view IconKind.Home [ width 20f ]
-Icons.draw canvas bounds color IconKind.CheckCircle
-Icons.tryGlyph "magnify"          // by MDI name, "mdi-" prefix optional
+Icons.draw canvas bounds color IconKind.CircleCheckFilled
+Icons.tryGlyph "circle-check"     // by Tabler name; "-filled" for filled glyphs
 ```
 
 An icon-only button must say what it does:
