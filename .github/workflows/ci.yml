@@ -147,7 +147,7 @@ jobs:
             local name=$1
             local project=$2
             xvfb-run -a --server-args="-screen 0 1280x1024x24" \
-              env SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 \
+              env SDL_VIDEODRIVER=x11 LIBGL_ALWAYS_SOFTWARE=1 FENIX_LOG=info:Render \
               scripts/ci-smoke.sh \
                 --timeout 45 \
                 --pattern "First frame rendered successfully" \
