@@ -22,6 +22,7 @@
     <Compile Include="Flag.fs" />
     <Compile Include="Toggle.fs" />
     <Compile Include="LevelMeter.fs" />
+    <Compile Include="LineChart.fs" />
     <Compile Include="ProgressBar.fs" />
     <Compile Include="Chip.fs" />
     <Compile Include="Expander.fs" />

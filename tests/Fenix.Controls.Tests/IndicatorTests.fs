@@ -220,4 +220,87 @@ let tests =
                     Expect.equal meter.Semantics.Value (Some "100%") "clamped"
                     Expect.equal (LevelMeter.fromDecibels -60f -30f) 0.5f "decibels"
                     Expect.equal (LevelMeter.fromDecibels -60f nanf) 0f "nan is silence"
+                } ]
+          testList
+              "LineChart"
+              [ let accentLines (canvas: RecordingCanvas) =
+                    canvas.Ops
+                    |> List.choose (fun op ->
+                        match op with
+                        | OpLine(a, b, stroke) when stroke.Color = theme.Accent.Primary -> Some(a, b)
+                        | _ -> None)
+
+                test "joins consecutive values and breaks at a gap" {
+                    let full =
+                        paint (LineChart.create "points" [ 1.0; 3.0; 2.0; 5.0 ] [ Props.width 300f ])
+
+                    Expect.equal (accentLines full).Length 3 "three segments for four values"
+
+                    let gapped =
+                        paint (
+                            LineChart.createWith
+                                LineChartStyle.Default
+                                [ { Name = "gap"
+                                    Values = [ Some 1.0; None; Some 2.0; Some 4.0 ]
+                                    Color = None } ]
+                                [ Props.width 300f ]
+                        )
+
+                    Expect.equal (accentLines gapped).Length 1 "only the pair on either side of no gap is joined"
+                }
+
+                test "a higher value sits higher, unless the scale is inverted" {
+                    let ys style =
+                        let canvas =
+                            paint (
+                                LineChart.createWith
+                                    style
+                                    [ { Name = "rank"
+                                        Values = [ Some 1.0; Some 10.0 ]
+                                        Color = None } ]
+                                    [ Props.width 300f ]
+                            )
+
+                        let a, b = (accentLines canvas).Head
+                        a.Y, b.Y
+
+                    let firstY, secondY = ys LineChartStyle.Default
+                    Expect.isLessThan secondY firstY "10 is drawn above 1"
+
+                    let firstY, secondY =
+                        ys
+                            { LineChartStyle.Default with
+                                Invert = true }
+
+                    Expect.isLessThan firstY secondY "inverted, 1 is drawn above 10"
+                }
+
+                test "labels that would overlap are skipped" {
+                    let labels = [ for season in 2000..2040 -> string season ]
+
+                    let canvas =
+                        paint (
+                            LineChart.createWith
+                                { LineChartStyle.Default with
+                                    Labels = labels }
+                                [ { Name = "long"
+                                    Values = labels |> List.map (fun _ -> Some 1.0)
+                                    Color = None } ]
+                                [ Props.width 300f ]
+                        )
+
+                    let drawn = canvas.Texts |> List.filter (fun t -> List.contains t labels)
+                    Expect.isLessThan drawn.Length labels.Length "a narrow chart draws fewer labels"
+                    Expect.contains drawn "2000" "the first label is drawn"
+                }
+
+                test "an equal series still gets a range" {
+                    let low, high =
+                        LineChart.range
+                            LineChartStyle.Default
+                            [ { Name = "flat"
+                                Values = [ Some 2.0; Some 2.0 ]
+                                Color = None } ]
+
+                    Expect.isLessThan low high "the range is widened"
                 } ] ]
