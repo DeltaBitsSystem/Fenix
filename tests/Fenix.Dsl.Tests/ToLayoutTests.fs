@@ -12,7 +12,58 @@ open Fenix.Dsl.ToLayout
 let tests =
     testList
         "ToLayout"
-        [ test "wrapped text in a grow child measures at its final width" {
+        [ test "a fill sibling in a column takes the leftover space without squeezing content-sized rows" {
+              let measureText (txt: string) (ts: TextStyle) =
+                  { Width = float32 txt.Length * 7f
+                    Height = ts.Size * 1.25f
+                    Baseline = ts.Size }
+
+              let style size = { TextStyle.Default with Size = size }
+
+              let header =
+                  vstack
+                      [ gap 10f ]
+                      [ text "TITLE" [ textStyle (style 30f) ]
+                        vstack [ width 46f; height 3f ] []
+                        text "subtitle" [ textStyle (style 13f) ] ]
+
+              let root =
+                  vstack
+                      [ widthFill; heightFill; padding 34f; gap 20f ]
+                      [ header
+                        vstack [ widthFill; heightFill ] []
+                        text "footer" [ textStyle (style 11f) ] ]
+
+              let result =
+                  toLayoutNode measureText root
+                  |> LayoutCompute.compute { Width = 1280f; Height = 720f }
+
+              let headerRect = result.Children.[0].Rect
+              let bar = result.Children.[0].Children.[1].Rect
+              let spacer = result.Children.[1].Rect
+              let footer = result.Children.[2].Rect
+
+              Expect.floatClose
+                  Accuracy.medium
+                  (float headerRect.Height)
+                  (37.5 + 10.0 + 3.0 + 10.0 + 16.25)
+                  "the header keeps its content height"
+
+              Expect.equal bar.Height 3f "the explicit bar keeps its height"
+
+              Expect.floatClose
+                  Accuracy.medium
+                  (float (spacer.Y + spacer.Height + 20f))
+                  (float footer.Y)
+                  "the spacer ends where the footer starts"
+
+              Expect.floatClose
+                  Accuracy.medium
+                  (float (footer.Y + footer.Height))
+                  (720.0 - 34.0)
+                  "the footer sits at the bottom"
+          }
+          test "wrapped text in a grow child measures at its final width" {
               let measureText (txt: string) (ts: TextStyle) =
                   { Width = float32 txt.Length * 8f
                     Height = ts.Size * 1.2f

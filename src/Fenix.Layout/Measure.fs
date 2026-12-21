@@ -206,7 +206,13 @@ type private SpaceMode =
     | Grow
     | Shrink
 
-let private redistributeSpace (pairs: (LayoutNode * MeasureResult)[]) (space: float32) isRow (mode: SpaceMode) =
+let private redistributeSpace
+    (pairs: (LayoutNode * MeasureResult)[])
+    (space: float32)
+    isRow
+    (mode: SpaceMode)
+    (contentFloor: LayoutNode -> float32)
+    =
     let isGrow = mode = Grow
 
     if
@@ -226,6 +232,10 @@ let private redistributeSpace (pairs: (LayoutNode * MeasureResult)[]) (space: fl
         let getBound = if isGrow then mainMax isRow else shrinkFloor isRow
         let defaultBound = if isGrow then infinityf else 0f
 
+        let boundOf (c: LayoutNode) =
+            let declared = Option.defaultValue defaultBound (getBound c.Layout)
+            if isGrow then declared else max declared (contentFloor c)
+
         let rec loop
             (todo: (LayoutNode * MeasureResult)[])
             (spaceLeft: float32)
@@ -243,7 +253,7 @@ let private redistributeSpace (pairs: (LayoutNode * MeasureResult)[]) (space: fl
                     |> Array.map (fun (c, r) ->
                         let share = spaceLeft * (getWeight c / weightTotal)
                         let currentMain = mainSize isRow r.DesiredSize
-                        let bound = Option.defaultValue defaultBound (getBound c.Layout)
+                        let bound = boundOf c
 
                         let newMain, consumed =
                             if isGrow then
@@ -263,7 +273,7 @@ let private redistributeSpace (pairs: (LayoutNode * MeasureResult)[]) (space: fl
                     results
                     |> Array.partition (fun (c, r) ->
                         let currentMain = mainSize isRow r.DesiredSize
-                        let bound = Option.defaultValue defaultBound (getBound c.Layout)
+                        let bound = boundOf c
 
                         if isGrow then
                             currentMain >= bound
@@ -286,10 +296,32 @@ let private redistributeSpace (pairs: (LayoutNode * MeasureResult)[]) (space: fl
         loop weighted space unweighted |> Array.sortBy (fun (c, _) -> originalOrder.[c])
 
 let private applyGrow (pairs: (LayoutNode * MeasureResult)[]) (remaining: float32) isRow =
-    redistributeSpace pairs remaining isRow Grow
+    redistributeSpace pairs remaining isRow Grow (fun _ -> 0f)
 
+/// In a column, a child whose height comes from its content keeps that height when siblings overflow, as CSS's
+/// `min-height: auto` does: otherwise a `Fill` sibling squeezes fixed chrome until its text overlaps. Rows keep
+/// shrinking below content so wrapping text can reflow narrower; scroll containers exist to be smaller than their
+/// content.
 let private applyShrink (pairs: (LayoutNode * MeasureResult)[]) (overflow: float32) isRow =
-    redistributeSpace pairs overflow isRow Shrink
+    let contentFloors =
+        System.Collections.Generic.Dictionary<LayoutNode, float32>(HashIdentity.Reference)
+
+    if not isRow then
+        for c, r in pairs do
+            let automatic =
+                match mainDim isRow c.Layout, c.Layout.Basis with
+                | (None | Some Auto), None -> true
+                | _ -> false
+
+            if automatic && c.Layout.Overflow <> Overflow.Scroll then
+                contentFloors[c] <- mainSize isRow r.DesiredSize
+
+    let floor (c: LayoutNode) =
+        match contentFloors.TryGetValue c with
+        | true, value -> value
+        | _ -> 0f
+
+    redistributeSpace pairs overflow isRow Shrink floor
 
 /// A growing scroll container is there to take the space its siblings leave. Starting it from
 /// zero instead of its content keeps a long list from squeezing the fixed chrome around it.
