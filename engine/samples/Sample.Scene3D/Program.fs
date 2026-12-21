@@ -82,7 +82,11 @@ let private capture (width: int) (height: int) (elapsed: TimeSpan) (path: string
 
     gpu.Poll true
     let pixels = gpu.ReadTexture(target)
-    Png.write path width height pixels
+
+    IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(IO.Path.GetFullPath path))
+    |> ignore
+
+    IO.File.WriteAllBytes(path, Png.encode width height pixels)
     printfn "captured %s (%dx%d, t=%.2fs)" path width height elapsed.TotalSeconds
 
 let private runWindow () =

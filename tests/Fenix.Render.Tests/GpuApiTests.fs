@@ -197,6 +197,113 @@ let tests =
                       "a short upload is rejected")
           }
 
+          test "the pass timer reports GPU time per named pass without blocking" {
+              withGpu (fun gpu ->
+                  match GpuPassTimer.TryCreate(gpu, 4) with
+                  | None -> Tests.skiptest "The adapter has no timestamp queries."
+                  | Some timer ->
+                      use timer = timer
+
+                      Expect.isTrue
+                          (timer.NanosecondsPerTick > 0.01 && timer.NanosecondsPerTick < 1000.0)
+                          $"a plausible tick period, got {timer.NanosecondsPerTick} ns"
+
+                      let count = 1 <<< 20
+                      use values = StorageBuffer<float32>.Create(gpu, "timed values", count)
+
+                      use layout =
+                          gpu.CreateBindGroupLayout(
+                              "timed layout",
+                              [| BindGroupLayouts.storage 0u ShaderStage.Compute false |]
+                          )
+
+                      use pipelineLayout = gpu.CreatePipelineLayout("timed pipeline layout", [| layout |])
+                      use shader = gpu.CreateShader("timed double", doubleShader)
+
+                      use pipeline =
+                          gpu.CreateComputePipeline
+                              { Label = "timed double"
+                                Layout = pipelineLayout
+                                Shader = shader
+                                Entry = "main" }
+
+                      use group = gpu.CreateBindGroup("timed values", layout, [| values.Binding 0u |])
+                      let mutable frames = 0
+
+                      while timer.Latest("double").IsNone && frames < 200 do
+                          timer.BeginFrame()
+                          use encoder = GpuEncoder.Create(gpu, "timed frame")
+
+                          let explicitPass = encoder.BeginComputePass(timer.Pass "double")
+                          explicitPass.SetPipeline pipeline
+                          explicitPass.SetBindGroup(0, group)
+                          explicitPass.DispatchCovering(count, 64)
+                          explicitPass.End()
+                          encoder.TimeAs(timer, "double")
+                          let scopedPass = encoder.BeginComputePass()
+                          scopedPass.SetPipeline pipeline
+                          scopedPass.SetBindGroup(0, group)
+                          scopedPass.DispatchCovering(count, 64)
+                          scopedPass.End()
+                          encoder.StopTiming()
+                          let untimed = encoder.BeginComputePass()
+                          untimed.End()
+                          timer.Resolve encoder
+                          encoder.Submit()
+                          gpu.Poll true
+                          frames <- frames + 1
+
+                      let ms = timer.Latest "double"
+                      Expect.isSome ms "a result arrives within a few frames"
+                      Expect.isTrue (ms.Value > 0.0 && ms.Value < 1000.0) $"a plausible duration, got {ms.Value} ms"
+
+                      Expect.equal
+                          timer.LatestTotal
+                          ms
+                          "the explicit and the scoped pass sum under one name; the pass after StopTiming is untimed"
+
+                      Expect.isNone (timer.Latest "missing") "an unrecorded name has no time")
+          }
+
+          test "frame timings average per pass in first-seen order" {
+              let frame index cpu gpu =
+                  { FrameIndex = index
+                    Width = 10
+                    Height = 10
+                    FrameIntervalMs = 20.0
+                    CpuFrameMs = cpu
+                    GpuTotalMs = gpu
+                    Passes =
+                      [| { Name = "main"
+                           GpuMs = gpu
+                           CpuMs = cpu }
+                         { Name = "hud"
+                           GpuMs = None
+                           CpuMs = 1.0 } |] }
+
+              let average =
+                  FrameTiming.average [| frame 0L 2.0 (Some 4.0); frame 1L 4.0 None |]
+                  |> Option.get
+
+              Expect.equal average.Fps 50.0 "fps from the mean interval"
+              Expect.equal average.CpuFrameMs 3.0 "mean CPU time"
+              Expect.equal average.GpuTotalMs (Some 4.0) "GPU means only frames that were timed"
+              Expect.equal (average.Passes |> Array.map _.Name) [| "main"; "hud" |] "first-seen order"
+              Expect.equal average.Passes[1].GpuMs None "an untimed pass stays untimed"
+              Expect.isNone (FrameTiming.average [||]) "no frames, no average"
+          }
+
+          test "the frame-rate meter reads after two frames and restarts after a stall" {
+              let meter = FrameRateMeter()
+              Expect.isNone (meter.Presented 0.0) "the first frame has no interval"
+              Expect.equal (meter.Presented 10.0) (Some 10.0) "the interval since the previous frame"
+              Expect.isNone meter.Reading "one interval is not a reading yet"
+              meter.Presented 20.0 |> ignore
+              Expect.equal meter.Reading (Some(100.0, 10.0)) "two intervals give a reading"
+              meter.Presented 5000.0 |> ignore
+              Expect.isNone meter.Reading "a stall restarts the reading"
+          }
+
           test "disposal untracks resources" {
               withGpu (fun gpu ->
                   let before = gpu.ResourceCount

@@ -4,7 +4,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="Png.fs" />
     <Compile Include="Demo.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

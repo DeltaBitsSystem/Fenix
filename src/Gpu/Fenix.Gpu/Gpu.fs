@@ -918,6 +918,15 @@ type GpuDevice
         required.Limits <- supported.Limits
         descriptor.RequiredLimits <- &&required
 
+        let mutable timestampFeature = FeatureName.TimestampQuery
+
+        let hasTimestamps: bool =
+            api.AdapterHasFeature(adapterPointer, FeatureName.TimestampQuery)
+
+        if hasTimestamps then
+            descriptor.RequiredFeatureCount <- 1un
+            descriptor.RequiredFeatures <- &&timestampFeature
+
         api.AdapterRequestDevice(adapterPointer, &descriptor, deviceCallbackPtr, Native.nullVoid)
 
         if Native.isNull devicePointer then

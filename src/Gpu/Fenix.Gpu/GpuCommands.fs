@@ -168,12 +168,22 @@ type ComputePass internal (api: WebGPU, handle: nativeptr<ComputePassEncoder>) =
         api.ComputePassEncoderEnd handle
         api.ComputePassEncoderRelease handle
 
+/// Hands out timestamp query indices for named passes; `GpuPassTimer` is the implementation.
+type IPassTimestampSource =
+    abstract Pass: name: string -> PassTimestamps voption
+
 /// A command encoder. An owned encoder is created with `GpuEncoder.Create` and submitted with
 /// `Submit`; a borrowed one wraps the presenter's frame encoder and is submitted by the presenter.
 [<Sealed>]
 type GpuEncoder private (gpu: GpuDevice, handle: nativeptr<CommandEncoder>, owned: bool) =
     let api = gpu.Api
     let mutable live = true
+    let mutable timing: struct (IPassTimestampSource * string) voption = ValueNone
+
+    let scoped () =
+        match timing with
+        | ValueSome(struct (source, name)) -> source.Pass name
+        | ValueNone -> ValueNone
 
     let ensureLive () =
         if not live then
@@ -196,7 +206,20 @@ type GpuEncoder private (gpu: GpuDevice, handle: nativeptr<CommandEncoder>, owne
     member _.Device = gpu
     member _.Handle = handle
 
-    member _.BeginRenderPass(colors: ColorAttachment[], depth: DepthAttachment voption) =
+    /// Times every pass begun until `StopTiming` under `name`, including passes that library code begins on this
+    /// encoder; several passes under one name report their sum.
+    member _.TimeAs(source: IPassTimestampSource, name: string) =
+        timing <- ValueSome(struct (source, name))
+
+    member _.StopTiming() = timing <- ValueNone
+
+    member this.BeginRenderPass(colors: ColorAttachment[], depth: DepthAttachment voption) =
+        this.BeginRenderPass(colors, depth, scoped ())
+
+    /// `timestamps` records the GPU start and end of the pass into a `GpuPassTimer` query set.
+    member _.BeginRenderPass
+        (colors: ColorAttachment[], depth: DepthAttachment voption, timestamps: PassTimestamps voption)
+        =
         ensureLive ()
 
         let attachments =
@@ -251,6 +274,16 @@ type GpuEncoder private (gpu: GpuDevice, handle: nativeptr<CommandEncoder>, owne
             descriptor.DepthStencilAttachment <- &&depthAttachment
         | ValueNone -> ()
 
+        let mutable timestampWrites = RenderPassTimestampWrites()
+
+        match timestamps with
+        | ValueSome writes ->
+            timestampWrites.QuerySet <- writes.QuerySet
+            timestampWrites.BeginningOfPassWriteIndex <- writes.Begin
+            timestampWrites.EndOfPassWriteIndex <- writes.End
+            descriptor.TimestampWrites <- &&timestampWrites
+        | ValueNone -> ()
+
         let pass = api.CommandEncoderBeginRenderPass(handle, &descriptor)
 
         if Native.isNull pass then
@@ -265,9 +298,21 @@ type GpuEncoder private (gpu: GpuDevice, handle: nativeptr<CommandEncoder>, owne
     member this.BeginDepthPass(depth: DepthAttachment) =
         this.BeginRenderPass([||], ValueSome depth)
 
-    member _.BeginComputePass() =
+    member this.BeginComputePass() = this.BeginComputePass(scoped ())
+
+    member _.BeginComputePass(timestamps: PassTimestamps voption) =
         ensureLive ()
         let mutable descriptor = ComputePassDescriptor()
+        let mutable timestampWrites = ComputePassTimestampWrites()
+
+        match timestamps with
+        | ValueSome writes ->
+            timestampWrites.QuerySet <- writes.QuerySet
+            timestampWrites.BeginningOfPassWriteIndex <- writes.Begin
+            timestampWrites.EndOfPassWriteIndex <- writes.End
+            descriptor.TimestampWrites <- &&timestampWrites
+        | ValueNone -> ()
+
         let pass = api.CommandEncoderBeginComputePass(handle, &descriptor)
 
         if Native.isNull pass then

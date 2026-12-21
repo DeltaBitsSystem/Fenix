@@ -10,8 +10,10 @@
     <Compile Include="GpuBindings.fs" />
     <Compile Include="GpuPipelines.fs" />
     <Compile Include="Gpu.fs" />
+    <Compile Include="ShaderLibrary.fs" />
     <Compile Include="GpuCommands.fs" />
     <Compile Include="GpuCompute.fs" />
+    <Compile Include="GpuTiming.fs" />
     <Compile Include="RenderTargets.fs" />
   </ItemGroup>
   <ItemGroup>

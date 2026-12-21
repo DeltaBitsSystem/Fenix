@@ -13,6 +13,20 @@ change. The repository tag `baseline-2026-10` marks the git baseline reset
 
 Entries summarize the git history by area. Short commit IDs are in parentheses.
 
+### Engine
+
+- `GpuPassTimer` measures GPU time per pass with timestamp queries and
+  asynchronous readback; `FrameTiming`, `FrameTimingWindow` and
+  `FrameRateMeter` report frames (ADR-0025).
+- `ShaderLibrary` composes WGSL modules with `#import`, typed constants and
+  source-mapped compiler errors; `UniformLayout` derives uniform offsets and
+  the WGSL struct from one description.
+- `AssetFile.readVerified` and the `ChunkFile` container read assets with
+  `AssetError` results.
+- `Cloth`: allocation-free Verlet cloth with swept-sphere and cylinder
+  colliders.
+- `Sample.Scene3D` writes captures through `Fenix.Render.Png`.
+
 ### Design system
 
 - Themes derive from a `ThemePalette` through `Theme.fromPalette`; recipes go

@@ -26,6 +26,8 @@ let tests =
           FramePlanTests.tests
           SkeletonTests.tests
           SimPrimitivesTests.tests
+          AssetTests.tests
+          ClothTests.tests
           test "cube has 24 vertices and 12 triangles" {
               Expect.equal Meshes.cube.Vertices.Length 24 "one quad per face"
               Expect.equal Meshes.cube.Indices.Length 36 "two triangles per face"

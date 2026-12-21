@@ -272,6 +272,13 @@ src/
 - `src/Rendering/Fenix.Render.WebGPU/UiRenderer.fs` — WebGPU canvas
 - `src/Rendering/Fenix.Render.WebGPU/Font.fs` — packaged FreeType and embedded fonts
 - `src/Gpu/Fenix.Gpu/Gpu.fs` — shared GPU context and resource ownership
+- `src/Gpu/Fenix.Gpu/GpuTiming.fs` — `GpuPassTimer` (per-pass GPU time, asynchronous readback) and frame timing reports
+- `src/Gpu/Fenix.Gpu/ShaderLibrary.fs` — WGSL modules with `#import`, typed constants, source-mapped errors; `UniformLayout`
+
+### Engine
+- `engine/src/Fenix.Engine.Core/` — GPU-free engine core: scene, culling, `FramePlan`, skeleton, motion index, inertializer, RNG, SIMD, `Cloth`, `AssetFile` and `ChunkFile`
+- `engine/src/Fenix.Engine.Render.WebGPU/` — `SceneRenderer` (reference renderer), `DirectionalShadowPass`, `HdrOutputPass`, `ReversedDepth`
+- FootballEngine's `FootballEngine.Match3D` is the reference consumer; a capability it needs and others could use belongs here, not in the game
 - `src/Platform/Fenix.Platform/Contracts.fs` — IWindow, IApplicationHost, IFrameScheduler, IDispatcher, services
 - `src/Platform/Fenix.Platform.Sdl/SdlWindow.fs` — SDL3 IWindow (under completion in P1)
 - `src/Presentation/Fenix.Presentation/IPresenter.fs` — window-to-canvas bridge contract

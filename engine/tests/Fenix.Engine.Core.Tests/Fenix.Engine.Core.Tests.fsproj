@@ -10,6 +10,8 @@
     <Compile Include="SkeletonTests.fs" />
     <Compile Include="AnimationPrimitivesTests.fs" />
     <Compile Include="SimPrimitivesTests.fs" />
+    <Compile Include="AssetTests.fs" />
+    <Compile Include="ClothTests.fs" />
     <Compile Include="SceneTests.fs" />
   </ItemGroup>
   <ItemGroup>

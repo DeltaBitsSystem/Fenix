@@ -656,3 +656,35 @@
   theme switch reaches every control. Typed reads of `Element.Extra` go through
   `ElementExtra`; replacing the extension bag with typed fields is deferred
   until a concrete bug or measurement justifies the churn.
+
+## ADR-0025 — Engine services proven by FootballEngine move into Fenix
+
+- Context: FootballEngine's 3D viewer is built on `Fenix.Gpu` primitives rather
+  than on `SceneRenderer`. It kept generic pieces of its own: frame pacing with
+  no GPU timing, WGSL assembled by string concatenation and text substitution,
+  a hand-kept uniform offset table checked by parsing WGSL in a test, per-format
+  binary readers that throw, and a goal-net cloth solver mixed with goal
+  geometry.
+- Decision:
+  1. `Fenix.Gpu` measures GPU time per pass with timestamp queries
+     (`GpuPassTimer`). Readback is asynchronous over a ring of slots and never
+     blocks a frame. The tick period is calibrated against the CPU clock,
+     because the bundled runtime exposes none. `FrameTiming`,
+     `FrameTimingWindow` and `FrameRateMeter` carry the per-frame report.
+  2. `ShaderLibrary` composes named WGSL modules with `#import`. It passes
+     F# values as typed `const` declarations and maps compiler locations back
+     to the module and line. `UniformLayout` computes uniform offsets from
+     WGSL's layout rules and generates the WGSL struct from the same
+     description.
+  3. `Fenix.Engine.Core` reads assets through `AssetFile.readVerified` and
+     `ChunkFile`, a versioned, checksummed, 16-byte-aligned chunk container.
+     Failures are `AssetError` values.
+  4. `Cloth` is a general position-based Verlet solver with swept-sphere and
+     upright-cylinder colliders that allocates nothing per step; consumers keep
+     only their topology and forces.
+- Consequences: renderer budgets can be stated in measured GPU milliseconds.
+  Shader and uniform mismatches fail at composition or construction instead of
+  rendering garbage. `SceneRenderer` stays the reference renderer for samples;
+  a frame graph that allocates transient targets is deferred until GPU timings
+  show it is needed.
+

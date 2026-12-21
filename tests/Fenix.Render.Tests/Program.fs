@@ -13,6 +13,7 @@ let main argv =
               SvgPathTests.tests
               RenderTests.tests
               GpuApiTests.tests
+              ShaderLibraryTests.tests
               FontConcurrencyTests.tests
               CanvasContractTests.tests
               GpuRendererTests.tests

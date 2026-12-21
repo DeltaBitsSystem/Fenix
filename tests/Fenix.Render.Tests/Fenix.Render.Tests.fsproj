@@ -4,6 +4,7 @@
     <Compile Include="SvgPathTests.fs" />
     <Compile Include="RenderTests.fs" />
     <Compile Include="GpuApiTests.fs" />
+    <Compile Include="ShaderLibraryTests.fs" />
     <Compile Include="FontConcurrencyTests.fs" />
     <Compile Include="CanvasContractTests.fs" />
     <Compile Include="Golden.fs" />

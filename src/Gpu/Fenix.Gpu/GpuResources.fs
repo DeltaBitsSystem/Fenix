@@ -307,3 +307,10 @@ type GpuOwner() =
         member _.Dispose() =
             while releases.Count > 0 do
                 releases.Pop().Dispose()
+
+/// Query indices one pass writes its GPU start and end timestamps to; handed out by `GpuPassTimer`.
+[<Struct>]
+type PassTimestamps =
+    { QuerySet: nativeptr<QuerySet>
+      Begin: uint32
+      End: uint32 }

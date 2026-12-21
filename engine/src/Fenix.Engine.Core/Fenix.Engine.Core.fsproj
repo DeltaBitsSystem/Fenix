@@ -11,6 +11,8 @@
     <Compile Include="FixedStep.fs" />
     <Compile Include="SpatialGrid2D.fs" />
     <Compile Include="Buffers.fs" />
+    <Compile Include="Assets.fs" />
+    <Compile Include="Cloth.fs" />
     <Compile Include="Scene.fs" />
     <Compile Include="SceneCulling.fs" />
     <Compile Include="Meshes.fs" />
