@@ -160,6 +160,9 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 ### Theme system
 
 - `Fenix.Dsl/Types.fs` defines the single `Theme` record. `ThemeCatalog.fs` exposes `Themes.dark`, `Themes.light`, `Themes.withAccent`, `Themes.withDensity` and `Themes.resolve`.
+- A theme is built in two steps: a `ThemePalette` (base colours and font families) and `Theme.fromPalette`, which derives every control style. `ThemeRecipe.palette` derives a palette from a few OKLCH parameters; an app with its own brand fills a `ThemePalette`, calls `Theme.fromPalette` and overrides the record fields it wants different.
+- Semantic colours go through `Tone` (`Neutral`, `Accent`, `Info`, `Success`, `Warning`, `Danger`, `Highlight`) and `Tone.color theme tone`; the `textTone` prop colours text by tone. Buttons pick a `ButtonVariant` (`Primary`, `Secondary`, `Ghost`, `Danger`) styled by `theme.Buttons`.
+- Controls read the injected theme (`DrawContext.Theme`, `element.Theme`, `Props.themed`); no control takes a `theme` argument or forces a `Key` from its label. Display building blocks live in `Fenix.Controls/Surfaces.fs` (`Card`, `Panel`, `Stat`, `KeyValue`, `EmptyState`, `Banner`, `PageHeader`, `SectionHeader`, `Divider`, `Label`) and `Chip.fs` (`Chip`, `Badge`); apps compose these instead of redrawing them.
 - A theme is a value, not CSS or a package. Color tokens, typography, metrics, chrome and component styles live in one record; component states are explicit fields, not a cascade.
 - `Paint` and controls read `theme.*`; do not add visual colors, radii or control sizes outside the theme. `ToLayout` reads `ThemeMetrics` for default control sizes.
 - `Render.runWithTheme` takes the theme from the model; `Render.injectTheme` applies `explicit > inherited > default`.
@@ -230,6 +233,8 @@ src/
 
 ### Controls
 - `src/Fenix.Controls/TextInput.fs` — text input (caret, selection and clipboard land in P2)
+- `src/Fenix.Controls/Icon.fs` — `Icon.view` and `Button` (variants, toggle, icon-only with required tooltip)
+- `src/Fenix.Controls/Surfaces.fs` — design-system blocks (Card, Panel, Stat, Banner, headers, labels)
 - `src/Fenix.Controls/Slider.fs` — horizontal slider with track/fill/thumb (drag lands in P2)
 - `src/Fenix.Controls/TabControl.fs` — tab headers + active tab painting
 - `src/Fenix.Controls/DataGrid.fs` — headers, rows, columns, cell rendering
