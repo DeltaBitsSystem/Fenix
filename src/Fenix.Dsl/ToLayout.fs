@@ -44,7 +44,7 @@ module ToLayout =
         | _ -> 0
 
     let rec toLayoutNode (measureText: string -> TextStyle -> TextMetrics) (element: Element) : LayoutNode =
-        let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+        let theme = element.Theme |> Option.defaultValue Theme.Default
 
         let textStyle =
             match element.Kind with
@@ -102,7 +102,7 @@ module ToLayout =
                     if hasCustomPad then
                         element.Style.Padding
                     else
-                        theme.Button.Padding
+                        (theme.Buttons.For(ButtonVariant.ofElement element)).Padding
 
                 let padStyle = { element.Style with Padding = pad }
 
@@ -118,13 +118,23 @@ module ToLayout =
                         Height =
                             element.Style.Height
                             |> Option.orElse (
-                                Some(Dim.Px(max theme.Button.MinHeight (size.Height + pad.Top + pad.Bottom)))
+                                Some(
+                                    Dim.Px(
+                                        max
+                                            (theme.Buttons.For(ButtonVariant.ofElement element)).MinHeight
+                                            (size.Height + pad.Top + pad.Bottom)
+                                    )
+                                )
                             )
                         Justify = Justify.Center
                         Align = Align.Center }
                 | _ ->
                     { padStyle with
-                        Height = element.Style.Height |> Option.orElse (Some(Dim.Px theme.Button.MinHeight))
+                        Height =
+                            element.Style.Height
+                            |> Option.orElse (
+                                Some(Dim.Px (theme.Buttons.For(ButtonVariant.ofElement element)).MinHeight)
+                            )
                         Justify = Justify.Center
                         Align = Align.Center }
             | TextInput ->

@@ -12,7 +12,7 @@ open Fenix.Dsl
 open Fenix.Dsl.Leaves
 open Fenix.Dsl.Props
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 let titleStyle =
     { toTextStyle theme.Text.Primary with
@@ -150,7 +150,6 @@ let taskRow (task: Task) (dispatch: Msg -> unit) : Element =
           width 540f
           height 48f ]
         [ Checkbox.create
-              theme
               task.Done
               (sprintf "%s  ·  %s  ·  %.0fh" task.Text (priorityLabel task.Priority) task.Effort)
               [ key (sprintf "task-%d" task.Id); width 470f; height 40f; textStyle bodyStyle ]
@@ -173,7 +172,6 @@ let taskPage (model: Model) (dispatch: Msg -> unit) : Element =
 
 let overviewPage (model: Model) (dispatch: Msg -> unit) : Element =
     ListView.create
-        theme
         (model.Tasks
          |> List.map (fun task -> sprintf "%s  ·  %s  ·  %.0fh" task.Text (priorityLabel task.Priority) task.Effort))
         (model.SelectedTask |> Option.defaultValue -1)
@@ -242,7 +240,6 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
           hstack
               [ gap 10f; padding 8f; align Align.Center; width 560f; height 56f ]
               [ TextInput.create
-                    theme
                     model.InputText
                     "Add a new task..."
                     [ key "task-input"
@@ -253,9 +250,9 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
                     (fun text -> dispatch (SetInputText text))
 
                 ComboBox.create
-                    theme
-                    priorityLabels
-                    model.Priority
+                    (ComboBox.indexed priorityLabels)
+                    (Some model.Priority)
+                    ""
                     [ key "task-priority"; width 130f; height 40f ]
                     (fun index -> dispatch (SetPriority index))
 
@@ -274,12 +271,11 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
           hstack
               [ gap 12f; padding 8f; align Align.Center; width 560f; height 48f ]
               [ text "Effort" [ textStyle mutedStyle; width 60f; height 28f; align Align.Center ]
-                Slider.create theme model.Effort 1f 8f [ key "task-effort"; width 380f; height 32f ] (fun value ->
+                Slider.create model.Effort 1f 8f [ key "task-effort"; width 380f; height 32f ] (fun value ->
                     dispatch (SetEffort value))
                 text (sprintf "%.1f h" model.Effort) [ textStyle bodyStyle; width 80f; height 28f; align Align.Center ] ]
 
           TabControl.create
-              theme
               [ "Tasks", taskPage model dispatch
                 "Overview", overviewPage model dispatch
                 "Details", detailsPage model dispatch ]

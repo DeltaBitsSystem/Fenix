@@ -14,7 +14,6 @@ module Dialog =
 
     let private createWith
         (compact: bool)
-        (theme: ExtendedTheme)
         (title: string)
         (isOpen: bool)
         (props: Prop list)
@@ -24,7 +23,6 @@ module Dialog =
         let baseElem =
             { Element.Default with
                 Kind = Dialog
-                Key = Some "dialog"
                 Style =
                     { LayoutProps.Default with
                         Direction = Direction.Row
@@ -34,37 +32,34 @@ module Dialog =
                         Height = Some Dim.Fill } }
 
         let configured = List.fold (fun e p -> p e) baseElem props
-        let rootKey = configured.Key |> Option.defaultValue "dialog"
-        let surfaceKey = rootKey + ".surface"
 
         let titleElement =
             text
                 title
-                [ key (surfaceKey + ".title")
-                  textStyle
-                      { (toTextStyle theme.Text.Primary) with
-                          Color = theme.Dialog.TitleText
-                          Bold = true }
+                [ themed (fun theme ->
+                      [ textStyle
+                            { (toTextStyle theme.Text.Primary) with
+                                Color = theme.Dialog.TitleText
+                                Bold = true } ])
                   grow 1f ]
 
         let closeButton =
             button
                 "x"
-                [ key (surfaceKey + ".close")
-                  width 24f
+                [ width 24f
                   height 24f
-                  background { Color = theme.Danger }
-                  textStyle
-                      { (toTextStyle theme.Text.Primary) with
-                          Size = 14f
-                          Color = theme.Text.OnAccent.Color }
+                  themed (fun theme ->
+                      [ background { Color = theme.Danger }
+                        textStyle
+                            { (toTextStyle theme.Text.Primary) with
+                                Size = 14f
+                                Color = theme.Text.OnAccent.Color } ])
                   onFocus (fun () -> ())
                   onClick onClose ]
 
         let header =
             { Element.Default with
                 Kind = Box
-                Key = Some(surfaceKey + ".header")
                 Style =
                     { LayoutProps.Default with
                         Direction = Direction.Row
@@ -75,13 +70,12 @@ module Dialog =
                               Top = 0f
                               Right = 8f
                               Bottom = 0f } }
-                Background = Some { Color = theme.Dialog.TitleBackground }
                 Children = [ titleElement; closeButton ] }
+            |> themed (fun theme -> [ background { Color = theme.Dialog.TitleBackground } ])
 
         let contentBox =
             { Element.Default with
                 Kind = Box
-                Key = Some(surfaceKey + ".content")
                 Style =
                     { LayoutProps.Default with
                         Direction = Direction.Column
@@ -92,8 +86,6 @@ module Dialog =
         let surface =
             { Element.Default with
                 Kind = Box
-                Key = Some surfaceKey
-                Theme = Some theme
                 Style =
                     { LayoutProps.Default with
                         Direction = Direction.Column
@@ -103,13 +95,13 @@ module Dialog =
                         MaxHeight = Some(if compact then 360f else 560f)
                         Margin = Edges.Uniform(if compact then 24f else 48f)
                         Overflow = Overflow.Hidden }
-                Background = Some { Color = theme.Dialog.Surface }
-                Border =
-                    Some
-                        { Width = theme.BorderWidth
-                          Color = theme.Dialog.Border }
-                CornerRadius = Some theme.Dialog.Radius
                 Children = [ header; contentBox ] }
+            |> themed (fun theme ->
+                [ background { Color = theme.Dialog.Surface }
+                  border
+                      { Width = theme.BorderWidth
+                        Color = theme.Dialog.Border }
+                  cornerRadius theme.Dialog.Radius ])
 
         let renderCallback
             (canvas: ICanvas)
@@ -117,6 +109,8 @@ module Dialog =
             (result: LayoutResult)
             (measureText: string -> TextStyle -> TextMetrics)
             =
+            let theme = element.Theme |> Option.defaultValue Theme.Default
+
             if isOpen then
                 canvas.DrawRect(result.Rect, Some { Color = theme.Dialog.Scrim }, None)
 
@@ -142,7 +136,6 @@ module Dialog =
         { configured with
             Style = style
             Extra = extra
-            Theme = Some theme
             Children = [ surface ]
             RenderCallback = Some renderCallback
             OnClick = None
@@ -156,22 +149,14 @@ module Dialog =
                 Name = Some title
                 Hidden = not isOpen }
 
-    let create
-        (theme: ExtendedTheme)
-        (title: string)
-        (isOpen: bool)
-        (props: Prop list)
-        (onClose: unit -> unit)
-        (content: Element)
-        : Element =
-        createWith false theme title isOpen props onClose content
+    let create (title: string) (isOpen: bool) (props: Prop list) (onClose: unit -> unit) (content: Element) : Element =
+        createWith false title isOpen props onClose content
 
     let createCompact
-        (theme: ExtendedTheme)
         (title: string)
         (isOpen: bool)
         (props: Prop list)
         (onClose: unit -> unit)
         (content: Element)
         : Element =
-        createWith true theme title isOpen props onClose content
+        createWith true title isOpen props onClose content

@@ -8,7 +8,7 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Elmish
 
-let private theme = ExtendedTheme.Default
+let private theme = Theme.Default
 
 let private measure (text: string) (style: TextStyle) : TextMetrics =
     { Width = float32 text.Length * style.Size * 0.6f
@@ -74,7 +74,6 @@ let private toolBarItem id label isChecked =
 
 let private grid () =
     DataGrid.create
-        theme
         [ { Header = "Name"
             Width = 120f
             accessor = fun row -> string row }
@@ -86,28 +85,25 @@ let private grid () =
 
 let private stockControls: (string * Element) list =
     [ "button", button "Save" [ onClick ignore ]
-      "textbox", TextInput.create theme "hello" "Name" [] ignore
-      "checkbox", Checkbox.create theme true "Agree" [] ignore
-      "radio", RadioButton.create theme false "Option" [] ignore
-      "slider", Slider.create theme 3f 0f 10f [] ignore
-      "combobox", ComboBox.create theme [ "a"; "b" ] 1 [] ignore
-      "tabs", TabControl.create theme [ "One", text "1" []; "Two", text "2" [] ] 0 [] ignore
-      "list", ListView.create theme [ "x"; "y" ] 0 [] ignore
+      "textbox", TextInput.create "hello" "Name" [] ignore
+      "checkbox", Checkbox.create true "Agree" [] ignore
+      "radio", RadioButton.create false "Option" [] ignore
+      "slider", Slider.create 3f 0f 10f [] ignore
+      "combobox", ComboBox.create (ComboBox.indexed [ "a"; "b" ]) (Some 1) "" [] ignore
+      "tabs", TabControl.create [ "One", text "1" []; "Two", text "2" [] ] 0 [] ignore
+      "list", ListView.create [ "x"; "y" ] 0 [] ignore
       "tree",
       TreeView.create
-          theme
           [ { Label = "root"
               Children = [ { Label = "leaf"; Children = [] } ] } ]
           (Set.ofList [ "root" ])
           []
           ignore
       "grid", grid ()
-      "menu item", Menu.menuItem theme "File" [] ignore
-      "toolbar",
-      ToolBar.create theme [ toolBarItem "save" "Save" None; toolBarItem "bold" "Bold" (Some true) ] [] ignore
+      "menu item", Menu.menuItem "File" [] ignore
+      "toolbar", ToolBar.create [ toolBarItem "save" "Save" None; toolBarItem "bold" "Bold" (Some true) ] [] ignore
       "document tabs",
       DocumentTabs.create
-          theme
           [ { Id = "a"
               Title = "A.fs"
               IsDirty = true
@@ -125,10 +121,10 @@ let private form () =
     vstack
         [ key "form" ]
         [ text "Sign in" []
-          TextInput.create theme "" "Email" [ required true; accessibleDescription "Work address" ] ignore
-          TextInput.create theme "secret" "Password" [ masked true; invalid true ] ignore
-          Checkbox.create theme true "Remember me" [] ignore
-          Slider.create theme 3f 0f 10f [ key "volume"; accessibleName "Volume" ] ignore
+          TextInput.create "" "Email" [ required true; accessibleDescription "Work address" ] ignore
+          TextInput.create "secret" "Password" [ masked true; invalid true ] ignore
+          Checkbox.create true "Remember me" [] ignore
+          Slider.create 3f 0f 10f [ key "volume"; accessibleName "Volume" ] ignore
           button "Submit" [ onClick ignore; enabled false ]
           vstack [] [ text "" [] ] ]
 
@@ -204,7 +200,7 @@ let tests =
                   SemanticTree.flatten (semanticsOf (form ())) |> List.map (fun node -> node.Id)
 
               Expect.contains ids "volume" "Explicit key"
-              Expect.contains ids "cb.Remember me" "Control key"
+              Expect.isFalse (List.contains "cb.Remember me" ids) "Checkbox id follows tree position, not its label"
               Expect.contains ids "n.0" "Path fallback for unkeyed nodes"
               Expect.equal ids (List.distinct ids) "Ids are unique"
           }

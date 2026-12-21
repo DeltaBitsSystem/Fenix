@@ -183,7 +183,7 @@ module TextArea =
             (mt: string -> TextStyle -> TextMetrics)
             =
             let rt = runtime ()
-            let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let paddingLeft = theme.Input.Padding.Left
             let paddingTop = theme.Input.Padding.Top
             let paddingRight = theme.Input.Padding.Right

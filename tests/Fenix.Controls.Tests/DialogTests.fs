@@ -10,7 +10,7 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Platform
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 let noModifiers: KeyModifiers =
     { Ctrl = false
@@ -83,7 +83,7 @@ let rec private resultFor (element: Element) (rect: Rect) =
       Children = children }
 
 let private openDialog (onClose: unit -> unit) =
-    Dialog.create theme "Confirm" true [] onClose (button "Ok" [ key "dialog.ok"; onClick ignore ])
+    Dialog.create "Confirm" true [] onClose (button "Ok" [ key "dialog.ok"; onClick ignore ])
 
 let tests =
     testList
@@ -103,7 +103,7 @@ let tests =
           }
 
           test "closed dialog marks itself closed and not modal" {
-              let elem = Dialog.create theme "T" false [] ignore Element.Default
+              let elem = Dialog.create "T" false [] ignore Element.Default
 
               let stored =
                   elem.Extra.TryFind("controls.dialogOpen") |> Option.map (fun v -> v :?> bool)
@@ -119,13 +119,13 @@ let tests =
 
           test "dialog content is nested under a surface" {
               let content = button "Ok" [ key "dialog.ok" ]
-              let elem = Dialog.create theme "T" true [] ignore content
+              let elem = Dialog.create "T" true [] ignore content
               Expect.hasLength elem.Children 1 "The dialog has one surface child"
               let surface = elem.Children.Head
-              Expect.equal surface.Key (Some "dialog.surface") "The surface key derives from the dialog key"
+              Expect.isNone surface.Key "The surface follows tree position"
               Expect.hasLength surface.Children 2 "The surface has a header and a content box"
               let contentBox = surface.Children.[1]
-              Expect.equal contentBox.Key (Some "dialog.surface.content") "The content box key is stable"
+              Expect.isNone contentBox.Key "The content box follows tree position"
               Expect.equal contentBox.Children.Head.Key (Some "dialog.ok") "User content keeps its key"
           }
 
@@ -140,7 +140,7 @@ let tests =
           }
 
           test "closed dialog has no hit area" {
-              let elem = Dialog.create theme "T" false [] ignore Element.Default
+              let elem = Dialog.create "T" false [] ignore Element.Default
               Expect.equal elem.Style.Width (Some(Dim.Px 0f)) "Closed dialogs collapse horizontally"
               Expect.equal elem.Style.Height (Some(Dim.Px 0f)) "Closed dialogs collapse vertically"
           }
@@ -190,7 +190,7 @@ let tests =
           }
 
           test "closed dialog paints nothing" {
-              let elem = Dialog.create theme "T" false [] ignore Element.Default
+              let elem = Dialog.create "T" false [] ignore Element.Default
               let canvas = RecordingCanvas()
 
               let result =

@@ -17,7 +17,7 @@ module ThemeUtils =
     let applyTextAdjust (element: Element) : Element =
         match element.Extra.TryFind ElementKeys.TextAdjust with
         | Some(:? (Theme -> TextStyle -> TextStyle) as adjust) ->
-            let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+            let theme = element.Theme |> Option.defaultValue Theme.Default
 
             let baseStyle =
                 element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
@@ -33,7 +33,7 @@ module ThemeUtils =
         let element =
             match element.Extra.TryFind ElementKeys.Themed with
             | Some(:? (Theme -> Element -> Element) as themed) ->
-                let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+                let theme = element.Theme |> Option.defaultValue Theme.Default
 
                 themed
                     theme

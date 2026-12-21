@@ -194,8 +194,7 @@ module DataGrid =
         | Some value -> Some(value :?> int)
         | None -> None
 
-    let create (theme: ExtendedTheme) (columns: DataColumn list) (rows: obj list) (props: Prop list) : Element =
-        let scrollbarWidth = theme.Scrollbar.Width
+    let create (columns: DataColumn list) (rows: obj list) (props: Prop list) : Element =
         let elem = { Element.Default with Kind = DataGrid }
 
         let elem = List.fold (fun e p -> p e) elem props
@@ -299,6 +298,8 @@ module DataGrid =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
+            let theme = element.Theme |> Option.defaultValue Theme.Default
+            let scrollbarWidth = theme.Scrollbar.Width
             renderedRect <- Some result.Rect
             let rect = result.Rect
             let widths = (session ()).Widths
@@ -562,7 +563,6 @@ module DataGrid =
 
         { elem with
             Extra = extra
-            Theme = Some theme
             RenderCallback = Some renderCallback
             OnClick =
                 if enabled then

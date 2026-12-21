@@ -9,7 +9,7 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Platform
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 type private CanvasCall = RoundedRect of Rect * FillStyle option
 
@@ -100,12 +100,12 @@ let tests =
     testList
         "Slider"
         [ test "Slider.create returns Element with Kind = Slider" {
-              let elem = Slider.create theme 0.5f 0f 1f [] ignore
+              let elem = Slider.create 0.5f 0f 1f [] ignore
               Expect.equal elem.Kind Slider "Kind should be Slider"
           }
 
           test "Slider.create stores sliderValue in Extra" {
-              let elem = Slider.create theme 0.75f 0f 1f [] ignore
+              let elem = Slider.create 0.75f 0f 1f [] ignore
 
               let stored =
                   elem.Extra.TryFind("controls.sliderValue")
@@ -115,7 +115,7 @@ let tests =
           }
 
           test "Slider.create clamps the initial value into the range" {
-              let elem = Slider.create theme 150f 0f 100f [] ignore
+              let elem = Slider.create 150f 0f 100f [] ignore
 
               let stored =
                   elem.Extra.TryFind("controls.sliderValue")
@@ -125,30 +125,30 @@ let tests =
           }
 
           test "Slider.create applies props" {
-              let elem = Slider.create theme 0.5f 0f 1f [ width 300f ] ignore
+              let elem = Slider.create 0.5f 0f 1f [ width 300f ] ignore
               Expect.equal elem.Style.Width (Some(Dim.Px 300f)) "Width prop should be applied"
           }
 
-          test "Slider.create sets Theme" {
-              let elem = Slider.create theme 0.5f 0f 1f [] ignore
-              Expect.isSome elem.Theme "Theme should be set"
+          test "Slider.create leaves the theme to the tree" {
+              let elem = Slider.create 0.5f 0f 1f [] ignore
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
-          test "Slider.create uses a stable key independent of the value" {
-              let first = Slider.create theme 0.3f 0f 1f [] ignore
-              let second = Slider.create theme 0.8f 0f 1f [] ignore
+          test "Slider.create leaves the key to tree position" {
+              let first = Slider.create 0.3f 0f 1f [] ignore
+              let second = Slider.create 0.8f 0f 1f [] ignore
 
-              Expect.equal first.Key (Some "slider") "Default key should be stable"
+              Expect.isNone first.Key "Default key follows tree position"
               Expect.equal second.Key first.Key "Key must not include the value"
           }
 
           test "Slider.create lets the key prop override the default key" {
-              let elem = Slider.create theme 0.3f 0f 1f [ key "volume" ] ignore
+              let elem = Slider.create 0.3f 0f 1f [ key "volume" ] ignore
               Expect.equal elem.Key (Some "volume") "Key prop should win"
           }
 
           test "Slider.create wires pointer, keyboard and focus handlers" {
-              let elem = Slider.create theme 0.5f 0f 1f [] ignore
+              let elem = Slider.create 0.5f 0f 1f [] ignore
               Expect.isSome elem.OnPointerDown "OnPointerDown should be set"
               Expect.isSome elem.OnPointerMove "OnPointerMove should be set"
               Expect.isSome elem.OnPointerUp "OnPointerUp should be set"
@@ -206,7 +206,7 @@ let tests =
 
           test "Slider.OnPointerDown maps the pointer x to a value" {
               let values = ResizeArray<float32>()
-              let elem = Slider.create theme 0f 0f 100f [ width 200f ] (fun v -> values.Add v)
+              let elem = Slider.create 0f 0f 100f [ width 200f ] (fun v -> values.Add v)
 
               pointerDown elem 100f
               Expect.equal (List.ofSeq values) [ 50f ] "Press at the middle should emit 50"
@@ -214,7 +214,7 @@ let tests =
 
           test "Slider drag updates the value on move and release without duplicates" {
               let values = ResizeArray<float32>()
-              let elem = Slider.create theme 0f 0f 100f [ width 200f ] (fun v -> values.Add v)
+              let elem = Slider.create 0f 0f 100f [ width 200f ] (fun v -> values.Add v)
 
               pointerDown elem 50f
               pointerMove elem 100f
@@ -226,7 +226,7 @@ let tests =
 
           test "Slider drag clamps pointer positions outside the track" {
               let values = ResizeArray<float32>()
-              let elem = Slider.create theme 50f 0f 100f [ width 200f ] (fun v -> values.Add v)
+              let elem = Slider.create 50f 0f 100f [ width 200f ] (fun v -> values.Add v)
 
               pointerDown elem -100f
               pointerMove elem 500f
@@ -236,7 +236,7 @@ let tests =
 
           test "Slider pointer press on the current value does not emit" {
               let values = ResizeArray<float32>()
-              let elem = Slider.create theme 50f 0f 100f [ width 200f ] (fun v -> values.Add v)
+              let elem = Slider.create 50f 0f 100f [ width 200f ] (fun v -> values.Add v)
 
               pointerDown elem 100f
               pointerUp elem 100f
@@ -246,7 +246,7 @@ let tests =
 
           test "Slider pointer release commits the final position" {
               let values = ResizeArray<float32>()
-              let elem = Slider.create theme 0f 0f 100f [ width 200f ] (fun v -> values.Add v)
+              let elem = Slider.create 0f 0f 100f [ width 200f ] (fun v -> values.Add v)
 
               pointerDown elem 50f
               pointerUp elem 150f
@@ -256,7 +256,7 @@ let tests =
 
           test "Slider keyboard arrows, Home and End update the value" {
               let values = ResizeArray<float32>()
-              let elem = Slider.create theme 50f 0f 100f [ width 200f ] (fun v -> values.Add v)
+              let elem = Slider.create 50f 0f 100f [ width 200f ] (fun v -> values.Add v)
 
               elem.OnKeyDown.Value ArrowRight noModifiers
               elem.OnKeyDown.Value Home noModifiers
@@ -268,7 +268,7 @@ let tests =
 
           test "Slider keyboard at the boundary does not emit" {
               let values = ResizeArray<float32>()
-              let elem = Slider.create theme 100f 0f 100f [ width 200f ] (fun v -> values.Add v)
+              let elem = Slider.create 100f 0f 100f [ width 200f ] (fun v -> values.Add v)
 
               elem.OnKeyDown.Value ArrowRight noModifiers
               elem.OnKeyDown.Value End noModifiers
@@ -280,7 +280,7 @@ let tests =
               let values = ResizeArray<float32>()
 
               let elem =
-                  Slider.create theme 50f 0f 100f [ width 200f; disabled ] (fun v -> values.Add v)
+                  Slider.create 50f 0f 100f [ width 200f; disabled ] (fun v -> values.Add v)
 
               pointerDown elem 200f
               pointerMove elem 150f
@@ -298,14 +298,14 @@ let tests =
               let values = ResizeArray<float32>()
 
               let elem =
-                  Slider.create theme 0f 0f 100f [ width 200f; onValueChanged (fun v -> values.Add v) ] ignore
+                  Slider.create 0f 0f 100f [ width 200f; onValueChanged (fun v -> values.Add v) ] ignore
 
               pointerDown elem 100f
               Expect.equal (List.ofSeq values) [ 50f ] "onValueChanged should receive the new value"
           }
 
           test "Slider advertises the hand cursor" {
-              let elem = Slider.create theme 0.5f 0f 1f [] ignore
+              let elem = Slider.create 0.5f 0f 1f [] ignore
 
               let cursor =
                   elem.Extra.TryFind ElementKeys.Cursor
@@ -315,7 +315,7 @@ let tests =
           }
 
           test "Slider hover accents the fill and thumb" {
-              let elem = Slider.create theme 0.5f 0f 1f [ width 200f; hovered ] ignore
+              let elem = Slider.create 0.5f 0f 1f [ width 200f; hovered ] ignore
               let fills = render elem
               Expect.equal fills.Length 3 "The slider paints track, fill and thumb"
 
@@ -325,7 +325,7 @@ let tests =
           }
 
           test "Slider pressed uses the interactive pressed colors" {
-              let elem = Slider.create theme 0.5f 0f 1f [ width 200f; pressed ] ignore
+              let elem = Slider.create 0.5f 0f 1f [ width 200f; pressed ] ignore
               let fills = render elem
               Expect.equal (List.item 0 fills) theme.Interactive.PressedBackground "Press uses the pressed track"
               Expect.equal (List.item 1 fills) theme.Accent.Hover "Press uses the accent hover fill"
@@ -333,7 +333,7 @@ let tests =
           }
 
           test "disabled Slider paints muted track, fill and thumb" {
-              let elem = Slider.create theme 0.5f 0f 1f [ width 200f; disabled ] ignore
+              let elem = Slider.create 0.5f 0f 1f [ width 200f; disabled ] ignore
               let fills = render elem
               Expect.equal (List.item 0 fills) theme.Slider.DisabledTrack "Disabled track is muted"
               Expect.equal (List.item 1 fills) theme.Slider.DisabledFill "Disabled fill is muted"

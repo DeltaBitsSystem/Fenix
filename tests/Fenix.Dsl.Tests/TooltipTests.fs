@@ -70,7 +70,7 @@ let tests =
                       Text = Some "Explorador"
                       Anchor = point 190f 95f }
 
-              Tooltip.paint ExtendedTheme.Default canvas viewport state
+              Tooltip.paint Theme.Default canvas viewport state
 
               match List.rev calls.Value with
               | RecordedCall.DrawRoundedRect(rect, _, _, _) :: RecordedCall.DrawText _ :: _ ->

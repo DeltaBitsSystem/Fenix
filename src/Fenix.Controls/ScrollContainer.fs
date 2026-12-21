@@ -93,7 +93,7 @@ module ScrollContainer =
         | Some(:? float32 as value) -> value
         | _ -> 0f
 
-    let create (theme: ExtendedTheme) (props: Prop list) (children: Element list) : Element =
+    let create (props: Prop list) (children: Element list) : Element =
         let baseElem =
             { Element.Default with
                 Kind = ScrollContainer
@@ -190,6 +190,7 @@ module ScrollContainer =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let rect = result.Rect
             renderedRect <- Some rect
             let contentWidth, contentHeight = paintedContentExtent rect result
@@ -260,7 +261,6 @@ module ScrollContainer =
                 extra
                     .Add(ElementKeys.StateBinder, ControlState.bindOf cell)
                     .Add(ElementKeys.ScrollOffset, box scrollOffset)
-            Theme = Some theme
             RenderCallback = Some renderCallback
             OnScroll = Some handleScroll
             OnPointerDown = Some beginScrollbar

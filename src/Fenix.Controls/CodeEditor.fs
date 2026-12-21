@@ -410,7 +410,7 @@ module CodeEditor =
                 UndoStack = currentText :: state.UndoStack
                 RedoStack = [] }
 
-    let getTokenColor (theme: ExtendedTheme) (kind: FSharpTokenKind) =
+    let getTokenColor (theme: Theme) (kind: FSharpTokenKind) =
         match kind with
         | Keyword -> theme.Syntax.Keyword
         | StringLiteral -> theme.Syntax.StringLiteral
@@ -669,7 +669,6 @@ module CodeEditor =
                   Height = thumbHeight }
 
     let createConfigured
-        (theme: ExtendedTheme)
         fontSize
         (state: CodeEditorState)
         (onChanged: CodeEditorState -> unit)
@@ -680,57 +679,58 @@ module CodeEditor =
         let fontSize = max 10f (min 24f fontSize)
         let lineH = fontSize + 8f
         let lineNumberWidth = 48f
-        let scrollbarWidth = theme.Scrollbar.Width
 
-        let monoStyle: TextStyle =
+        let monoStyleOf (theme: Theme) : TextStyle =
             { FontFamily = theme.Typography.MonoFamily
               Size = fontSize
               Color = theme.Text.Primary.Color
               Bold = false
               Italic = false }
 
-        let lineNumberStyle: TextStyle =
+        let lineNumberStyleOf (theme: Theme) : TextStyle =
             { FontFamily = theme.Typography.MonoFamily
               Size = 12f
               Color = theme.Editor.LineNumber
               Bold = false
               Italic = false }
 
-        let runs = ResizeArray<TextRun>()
+        let runsOf (theme: Theme) : TextRun[] =
+            let monoStyle = monoStyleOf theme
+            let runs = ResizeArray<TextRun>()
 
-        for idx = 0 to lines.Length - 1 do
-            if idx > 0 then
-                runs.Add({ Text = "\n"; Style = monoStyle })
+            for idx = 0 to lines.Length - 1 do
+                if idx > 0 then
+                    runs.Add({ Text = "\n"; Style = monoStyle })
 
-            let tokens = if idx < lineTokens.Length then lineTokens.[idx] else [||]
+                let tokens = if idx < lineTokens.Length then lineTokens.[idx] else [||]
 
-            if tokens.Length = 0 then
-                runs.Add(
-                    { Text = " "
-                      Style =
-                        { monoStyle with
-                            Color = theme.Text.Secondary.Color } }
-                )
-            else
-                for token in tokens do
+                if tokens.Length = 0 then
                     runs.Add(
-                        { Text = token.Text
+                        { Text = " "
                           Style =
                             { monoStyle with
-                                Color = getTokenColor theme token.Kind
-                                Bold = (token.Kind = Keyword)
-                                Italic = (token.Kind = Comment) } }
+                                Color = theme.Text.Secondary.Color } }
                     )
+                else
+                    for token in tokens do
+                        runs.Add(
+                            { Text = token.Text
+                              Style =
+                                { monoStyle with
+                                    Color = getTokenColor theme token.Kind
+                                    Bold = (token.Kind = Keyword)
+                                    Italic = (token.Kind = Comment) } }
+                        )
 
-        let data =
-            { Runs = runs.ToArray()
-              LineHeight = lineH
-              ShowLineNumbers = true
-              LineNumberColor = theme.Editor.LineNumber
-              LineNumberWidth = lineNumberWidth
-              CurrentLine = state.Cursor.Line
-              CurrentLineHighlight = theme.Editor.CurrentLine
-              Wrap = false }
+            runs.ToArray()
+
+        let runsProp (runs: TextRun[]) : Prop =
+            fun (element: Element) ->
+                { element with
+                    TextBlockData =
+                        Some
+                            { (element.TextBlockData |> Option.defaultValue TextBlockData.Default) with
+                                Runs = runs } }
 
         let mutable renderedRect: Rect option = None
         let mutable charWidth = 8f
@@ -743,6 +743,10 @@ module CodeEditor =
             (mt: string -> TextStyle -> TextMetrics)
             =
             let rect = result.Rect
+            let theme = element.Theme |> Option.defaultValue Theme.Default
+            let monoStyle = monoStyleOf theme
+            let lineNumberStyle = lineNumberStyleOf theme
+            let scrollbarWidth = theme.Scrollbar.Width
             let padding = element.Style.Padding
             let contentX = rect.X + padding.Left
             let contentY = rect.Y + padding.Top
@@ -813,7 +817,7 @@ module CodeEditor =
                           Y = top
                           Width = contentWidth
                           Height = lineH },
-                        Some { Color = data.CurrentLineHighlight },
+                        Some { Color = theme.Editor.CurrentLine },
                         None
                     )
 
@@ -939,19 +943,22 @@ module CodeEditor =
         let baseElement =
             vstack
                 ([ key "codeEditor"
-                   background { Color = theme.Background }
-                   border
-                       { Width = theme.BorderWidth
-                         Color = theme.Border.Default }
-                   cornerRadius theme.CornerRadius
+                   themed (fun theme ->
+                       [ background { Color = theme.Background }
+                         border
+                             { Width = theme.BorderWidth
+                               Color = theme.Border.Default }
+                         cornerRadius theme.CornerRadius ])
                    padding 4f
                    overflow Overflow.Scroll ]
                  @ props)
                 [ textBlock
-                      (Array.toList data.Runs)
+                      []
                       [ Props.lineHeight lineH
-                        withLineNumbers theme.Syntax.LineNumber lineNumberWidth
-                        currentLine state.Cursor.Line theme.Syntax.CurrentLine ] ]
+                        themed (fun theme ->
+                            [ runsProp (runsOf theme)
+                              withLineNumbers theme.Syntax.LineNumber lineNumberWidth
+                              currentLine state.Cursor.Line theme.Syntax.CurrentLine ]) ] ]
 
         let padding = baseElement.Style.Padding
         let clickKey = baseElement.Key |> Option.defaultValue "codeEditor"
@@ -1087,4 +1094,4 @@ module CodeEditor =
             RenderCallback = Some renderCallback }
 
     let create state onChanged props =
-        createConfigured ExtendedTheme.Default 14f state onChanged props
+        createConfigured 14f state onChanged props

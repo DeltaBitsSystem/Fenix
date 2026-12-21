@@ -238,10 +238,15 @@ module Icons =
           clock
           activity ]
 
-/// Buttons with an icon and/or a label. Children take the button's text
-/// props (`foreground`, `fontSize`, `bold`, ...) and otherwise the theme's
-/// button foreground, so icon and label always match.
-module IconButton =
+/// A button painted in a theme button variant, with an optional icon before its label. The label
+/// takes text props (`fontSize`, `bold`, ...); colours come from the variant. Identity follows the
+/// position in the tree unless the caller passes `key`.
+module Button =
+    let private isEnabled (element: Element) =
+        match element.Extra.TryFind "controls.isEnabled" with
+        | Some(:? bool as enabled) -> enabled
+        | _ -> true
+
     let private inheritText (parent: Element) (child: Element) =
         let child =
             match parent.TextStyle with
@@ -255,29 +260,39 @@ module IconButton =
                     Extra = child.Extra.Add(ElementKeys.TextAdjust, adjust) }
             | None -> child
 
-        let ghost = parent.Extra.ContainsKey ElementKeys.Ghost
+        let variant = ButtonVariant.ofElement parent
+        let enabled = isEnabled parent
 
         child
         |> Props.themed (fun theme ->
             [ fun element ->
-                  match element.TextStyle with
-                  | Some _ -> element
-                  | None ->
-                      let control = if ghost then theme.GhostButton else theme.Button
+                  let control = theme.Buttons.For variant
 
-                      { element with
-                          TextStyle =
-                              Some
-                                  { toTextStyle theme.Text.Primary with
-                                      Color = control.Normal.Foreground } } ])
+                  let foreground =
+                      if enabled then
+                          control.Normal.Foreground
+                      else
+                          control.Disabled.Foreground
+
+                  let style =
+                      element.TextStyle
+                      |> Option.defaultValue
+                          { toTextStyle theme.Text.Primary with
+                              Size = 13f
+                              Bold = true }
+
+                  let style =
+                      if parent.TextStyle.IsSome && enabled then
+                          style
+                      else
+                          { style with Color = foreground }
+
+                  { element with TextStyle = Some style } ])
 
     /// `glyph` before `label`; either may be omitted (`None`, `""`).
-    let create (glyph: IconGlyph option) (label: string) (props: Prop list) : Element =
+    let create (variant: ButtonVariant) (glyph: IconGlyph option) (label: string) (props: Prop list) : Element =
         let element =
-            Leaves.button
-                label
-                ([ Props.key ("button." + label + (glyph |> Option.map _.IconName |> Option.defaultValue "")) ]
-                 @ props)
+            Leaves.button label ([ Props.variant variant; Props.shrink 0f ] @ props)
 
         let iconSize =
             match element.TextStyle with
@@ -286,10 +301,10 @@ module IconButton =
 
         let children =
             [ match glyph with
-              | Some glyph -> Icon.view glyph [ Props.width iconSize; Props.height iconSize ]
+              | Some glyph -> Icon.view glyph [ Props.width iconSize; Props.height iconSize; Props.shrink 0f ]
               | None -> ()
               if label <> "" then
-                  Leaves.text label [] ]
+                  Leaves.text label [ Props.textMaxLines 1 ] ]
             |> List.map (inheritText element)
 
         { element with
@@ -310,20 +325,43 @@ module IconButton =
                             glyph |> Option.map _.IconName |> Option.defaultValue ""
                     ) }
 
-    /// An icon-only button. The tooltip is required (and becomes the accessible name),
-    /// so an icon never ships without a discoverable meaning. No key is forced: identity
-    /// follows the element's position in the tree unless the caller passes `key`.
-    let createIconOnly (tooltip: string) (glyph: IconGlyph) (props: Prop list) : Element =
+    let primary (label: string) (props: Prop list) =
+        create ButtonVariant.Primary None label props
+
+    let secondary (label: string) (props: Prop list) =
+        create ButtonVariant.Secondary None label props
+
+    let ghost (label: string) (props: Prop list) =
+        create ButtonVariant.Ghost None label props
+
+    let danger (label: string) (props: Prop list) =
+        create ButtonVariant.Danger None label props
+
+    /// One option of a filter or mode row: primary while active, secondary otherwise.
+    let toggle (active: bool) (label: string) (props: Prop list) : Element =
+        create
+            (if active then
+                 ButtonVariant.Primary
+             else
+                 ButtonVariant.Secondary)
+            None
+            label
+            props
+        |> fun element ->
+            { element with
+                Semantics =
+                    { element.Semantics with
+                        Selected = Some active } }
+
+    /// An icon-only ghost button. The tooltip is required (and becomes the accessible name),
+    /// so an icon never ships without a discoverable meaning.
+    let icon (tooltip: string) (glyph: IconGlyph) (props: Prop list) : Element =
         if tooltip.Trim() = "" then
             invalidArg "tooltip" "An icon-only button needs a tooltip."
 
-        let hasExplicitKey =
-            (List.fold (fun element prop -> prop element) Element.Default props).Key.IsSome
-
-        let button =
-            create (Some glyph) "" ([ Props.tooltip tooltip; Props.accessibleName tooltip ] @ props)
-
-        if hasExplicitKey then
-            button
-        else
-            { button with Key = None }
+        create
+            ButtonVariant.Ghost
+            (Some glyph)
+            ""
+            ([ Props.tooltip tooltip; Props.accessibleName tooltip; Props.padding 0f ]
+             @ props)

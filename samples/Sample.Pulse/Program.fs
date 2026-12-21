@@ -791,13 +791,13 @@ let view model dispatch =
               hstack
                   [ gap 10f; align Align.Center ]
                   [ TextInput.create
-                        theme
                         model.Search
                         "Filter services or targets..."
                         [ key "pulse.search"; width 240f; height 34f ]
                         (SetSearch >> dispatch)
-                    IconButton.create (Some Icons.refresh) "Sync" [ ghost; height 34f ]
-                    IconButton.create
+                    Button.create ButtonVariant.Ghost (Some Icons.refresh) "Sync" [ height 34f ]
+                    Button.create
+                        ButtonVariant.Secondary
                         (Some Icons.upload)
                         "Deploy"
                         [ height 34f
@@ -917,7 +917,6 @@ let view model dispatch =
                               (sprintf "Cap %.0f%%" (model.AlertThreshold * 100f))
                               [ fontSize 11f; mono; textColor _.Muted ]
                           Slider.create
-                              theme
                               model.AlertThreshold
                               0.5f
                               0.95f

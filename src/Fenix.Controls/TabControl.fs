@@ -51,7 +51,6 @@ module TabControl =
     let tabKey (controlKey: string) (index: int) = controlKey + ".tab." + string index
 
     let create
-        (theme: ExtendedTheme)
         (tabs: (string * Element) list)
         (activeIndex: int)
         (props: Prop list)
@@ -62,8 +61,7 @@ module TabControl =
                 Kind = TabControl
                 Style =
                     { LayoutProps.Default with
-                        Direction = Direction.Column }
-                Key = Some "tabs" }
+                        Direction = Direction.Column } }
 
         let elem = List.fold (fun e p -> p e) elem props
 
@@ -76,7 +74,6 @@ module TabControl =
                                 Top = elem.Style.Padding.Top + tabHeight } } }
 
         let extra = elem.Extra.Add(Keys.activeTabIndex, box activeIndex)
-        let controlKey = elem.Key |> Option.defaultValue "tabs"
         let mutable renderedRect: Rect option = None
         let mutable pendingIndex: int option = None
 
@@ -86,7 +83,7 @@ module TabControl =
             |> Option.map snd
             |> Option.map (fun page ->
                 { page with
-                    Key = page.Key |> Option.orElse (Some(tabKey controlKey index))
+                    Key = page.Key |> Option.orElse (elem.Key |> Option.map (fun key -> tabKey key index))
                     Style =
                         { page.Style with
                             Grow = if page.Style.Grow <= 0f then 1f else page.Style.Grow } })
@@ -103,6 +100,7 @@ module TabControl =
             (mt: string -> TextStyle -> TextMetrics)
             =
             renderedRect <- Some result.Rect
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
             let tabCount = tabs.Length
 
@@ -155,7 +153,6 @@ module TabControl =
         { elem with
             Children = children
             Extra = extra
-            Theme = Some theme
             RenderCallback = Some renderCallback
             OnClick = Some handleClick
             OnPointerDown = Some handlePointerDown

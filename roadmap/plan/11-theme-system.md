@@ -27,7 +27,6 @@ CSS, parser de temas, archivos externos, Global Themes, icon theme spec, decorac
 - `ThemeDialog`, `ThemeScrollbar`, `ThemeTable`, `ThemeSyntax`, `ThemeDiff`, `ThemeOutput`, `ThemeIcons`, `ThemeFocus`
 - `Theme` con todos los tokens y componentes; `Theme.Default = Themes.dark`
 - `ThemeSettings = { Variant; Accent; Density }`
-- Alias `ExtendedTheme = Theme`
 
 `Fenix.Dsl/ThemeCatalog.fs`:
 

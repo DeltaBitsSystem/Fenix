@@ -371,10 +371,33 @@ module Props =
             { e with
                 Extra = e.Extra.Add(ElementKeys.TextWrap, box v) }
 
-    let ghost: Prop =
+    /// Which theme button style a button paints with; `Secondary` when unset.
+    let variant (value: ButtonVariant) : Prop =
         fun e ->
             { e with
-                Extra = e.Extra.Add(ElementKeys.Ghost, box true) }
+                Extra = e.Extra.Add(ElementKeys.ButtonVariant, box value) }
+
+    /// Disables the element and explains why in its tooltip and accessible description.
+    let disabledBecause (reason: string) : Prop =
+        fun e ->
+            let disabled =
+                { e with
+                    Extra = e.Extra.Add("controls.isEnabled", box false) }
+
+            if System.String.IsNullOrWhiteSpace reason then
+                disabled
+            else
+                { disabled with
+                    Extra = disabled.Extra.Add(ElementKeys.Tooltip, box reason)
+                    Semantics =
+                        { disabled.Semantics with
+                            Description = Some reason } }
+
+    /// Upper-cases the element's text.
+    let uppercase: Prop =
+        fun e ->
+            { e with
+                Text = e.Text |> Option.map _.ToUpperInvariant() }
 
     let private adjustText (adjust: Theme -> TextStyle -> TextStyle) : Prop =
         fun e ->
@@ -403,6 +426,12 @@ module Props =
         adjustText (fun theme style ->
             { style with
                 Color = (role theme.Text).Color })
+
+    /// Text in a semantic tone of the theme (success, danger, ...).
+    let textTone (tone: Tone) : Prop =
+        adjustText (fun theme style ->
+            { style with
+                Color = Tone.color theme tone })
 
     let foreground (color: Color) : Prop =
         adjustText (fun _ style -> { style with Color = color })
@@ -562,7 +591,7 @@ module Props =
     let onCompositionEnded (v: unit -> unit) : Prop =
         fun e -> { e with OnCompositionEnded = Some v }
 
-    let theme (t: ExtendedTheme) : Prop = fun e -> { e with Theme = Some t }
+    let theme (t: Theme) : Prop = fun e -> { e with Theme = Some t }
     let gradient (g: LinearGradient) : Prop = fun e -> { e with Gradient = Some g }
     let shadow (s: Shadow) : Prop = fun e -> { e with Shadow = Some s }
 

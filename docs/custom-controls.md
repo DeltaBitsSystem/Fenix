@@ -65,9 +65,13 @@ Make your own from SVG path data (all commands, arcs included):
 let bolt = Icon.ofSvg "bolt" [ "M13 2L4 14h7l-1 8 9-12h-7Z" ]
 ```
 
-`IconButton.create (Some Icons.copy) "Copy" [ ghost ]` makes a button with an
-icon and a label (either can be omitted). Text props on the button
-(`foreground`, `fontSize`) apply to both.
+`Button.create ButtonVariant.Ghost (Some Icons.copy) "Copy" []` makes a button
+with an icon and a label (either can be omitted). The variant (`Primary`,
+`Secondary`, `Ghost`, `Danger`) picks colours from `theme.Buttons`;
+`Button.primary label props` and friends are the short forms, and
+`Button.toggle active label props` is one option of a filter row. Text props on
+the button (`fontSize`, `bold`) apply to both; `disabledBecause reason`
+disables it and explains why in the tooltip.
 
 Invalid data fails when the icon is defined, not when it is painted.
 `SvgPath.parse` gives you the `Path` directly for custom drawings.
@@ -100,15 +104,16 @@ Control.create value props onChanged   // theme read from the injected tree
 The controls that follow this convention today are the whole newer set:
 `ProgressBar`, `Meter`, `TextArea`, `NumberInput`/`createInt`/`createFromText`,
 `Expander` (and `Expander.keyed`), `Choice<'T>`, `Chip`, `Badge`, `Flag`,
-`LevelMeter`, `Toggle` and `TextInput.createInContext`.
+`LevelMeter` and `Toggle`.
 
-Older controls (`TextInput.create`, `ComboBox.create`, `Slider.create`,
-`ScrollContainer.create`, `Checkbox.create`, …) still take the theme first.
-They keep working unchanged; the migration is mechanical — drop the theme
-argument and use the `…InContext` form where one exists. The one removed
-signature is the old `PropertyInputs.NumberInput.createWith` (theme, text,
-placeholder, min, max): use `NumberInput.createFromText` instead, which also
-adds the step and shows invalid state.
+The older controls (`TextInput.create`, `Slider.create`, `TabControl.create`,
+`TreeView.create`, `ListView.create`, `RadioButton.create`, `Dialog.create`,
+`SearchPanel.create`, `DocumentTabs.create`, `CodeEditor.create`) follow it
+too: they take no theme argument, theme-dependent props go through
+`Props.themed`, and render callbacks read `element.Theme`. The old
+`PropertyInputs.NumberInput.createWith` (theme, text, placeholder, min, max)
+is gone: use `NumberInput.createFromText` instead, which also adds the step
+and shows invalid state.
 
 Keys follow the same rule: a new control never derives its key from a label
 or a fixed string. When you do not pass `key`, identity follows the element's
@@ -151,11 +156,17 @@ starts the subtree's view state fresh, keeping it restarts nothing.
 - `Expander.create header body props`: disclosure whose open state is view
   state; `Expander.keyed key initiallyOpen …` when it must survive moves,
   `Expander.controlled isOpen onToggle …` when the model owns it.
-- `Choice.create items selected placeholder props onChanged`: `(label, value)`
+- `ComboBox.create items selected placeholder props onChanged`: `(label, value)`
   pairs, a placeholder when nothing is selected, and ellipsis truncation of
-  the closed box.
-- `Chip.create label props` / `Badge.create label props`: pills sized to
-  their content, vertically centred, casing left to the caller.
+  the closed box. `ComboBox.indexed labels` pairs labels with their index.
+- `Chip.create label props` / `Badge.create tone label props`: pills sized to
+  their content, casing left to the caller. `Badge.color`, `Badge.solid` and
+  `Badge.count` cover arbitrary colours, filled badges and unread counts.
+- `Surfaces.fs` holds the screen building blocks: `Card`, `Panel` (titled, or
+  `withHeader`), `Stat` (`view`/`tile` of a `StatSpec`), `KeyValue.row`,
+  `EmptyState` (and `loading`), `Banner`, `PageHeader`, `SectionHeader`,
+  `Divider` and `Label` text roles. Their theme defaults apply only where the
+  caller set nothing.
 - `Flag.create "es" props`: a bundled ISO flag image (never an emoji glyph),
   aspect-locked; an unknown code draws a labelled placeholder.
 
@@ -178,7 +189,7 @@ Icons.tryGlyph "circle-check"     // by Tabler name; "-filled" for filled glyphs
 ```
 
 An icon-only button must say what it does:
-`IconButton.createIconOnly "Add item" glyph props` takes the tooltip as a
+`Button.icon "Add item" glyph props` takes the tooltip as a
 required argument (blank is rejected) and uses it as the accessible name.
 
 ## Opens at the top of a view file

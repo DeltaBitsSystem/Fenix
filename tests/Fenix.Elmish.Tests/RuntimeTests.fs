@@ -38,7 +38,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal viewCalls 1 "View should be called once initially"
               Expect.equal presenter.BeginFrameCount 1 "Presenter should begin one frame"
@@ -90,7 +90,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> Some 1) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> Some 1) view program
 
               Expect.equal lastModel 1 "Model should be updated"
               Expect.equal viewCalls 2 "View should be recomputed on the second frame"
@@ -113,7 +113,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> Some 1) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> Some 1) view program
 
               Expect.equal viewCalls 1 "Model unchanged, view should not be recomputed"
               Expect.equal presenter.BeginFrameCount 1 "No extra frame should be requested"
@@ -135,7 +135,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal viewCalls 1 "Unmapped event should not dispatch"
               Expect.equal presenter.BeginFrameCount 1 "Unmapped event should not request frames"
@@ -163,7 +163,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> Some 1) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> Some 1) view program
 
               Expect.equal lastModel 2 "Both messages should be applied"
               Expect.equal presenter.BeginFrameCount 2 "Two invalidations should coalesce into one frame"
@@ -184,7 +184,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               let frame = presenter.FrameInfos |> List.head
               Expect.equal frame.Metrics.PixelSize { Width = 800; Height = 600 } "Presenter gets pixel metrics"
@@ -217,7 +217,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal presenter.BeginFrameCount 2 "Metrics change should request a frame"
 
@@ -266,7 +266,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal firstClicks 0 "Pointer motion must not dispatch clicks"
               Expect.equal secondClicks 1 "Press plus release should dispatch exactly one click"
@@ -320,7 +320,7 @@ let tests =
                       Some 0
                   | _ -> None
 
-              Render.run window presenter Color.Black ExtendedTheme.Default mapInput view program
+              Render.run window presenter Color.Black Theme.Default mapInput view program
 
               Expect.isTrue focused "Tab should focus the editor"
               Expect.equal textChanges [ "x" ] "Committed text reaches OnTextChanged"
@@ -356,7 +356,7 @@ let tests =
 
                   None
 
-              Render.run window presenter Color.Black ExtendedTheme.Default mapInput view program
+              Render.run window presenter Color.Black Theme.Default mapInput view program
 
               let clipboard = (window :> IWindow).Clipboard
               let text = clipboard.GetText System.Threading.CancellationToken.None
@@ -426,7 +426,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal presenter.BeginFrameCount 1 "Presenter should be asked to begin"
               Expect.equal presenter.EndFrameCount 0 "Rejected frames must not end"
@@ -446,7 +446,7 @@ let tests =
 
               let failure =
                   try
-                      Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+                      Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
                       None
                   with ex ->
@@ -474,7 +474,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> Some 1) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> Some 1) view program
 
               window.PublishInput(keyEvent KeyA noModifiers)
               (window :> IWindow).RequestFrame()
@@ -514,9 +514,9 @@ let tests =
               use presenterAWithInput =
                   new FakePresenter(onEndFrame = once (fun () -> windowA.PublishInput(keyEvent KeyA noModifiers)))
 
-              Render.run windowA presenterAWithInput Color.Black ExtendedTheme.Default (fun _ -> Some 1) viewA programA
+              Render.run windowA presenterAWithInput Color.Black Theme.Default (fun _ -> Some 1) viewA programA
 
-              Render.run windowB presenterB Color.Black ExtendedTheme.Default (fun _ -> Some 1) viewB programB
+              Render.run windowB presenterB Color.Black Theme.Default (fun _ -> Some 1) viewB programB
 
               Expect.equal modelA 1 "Window A applies its own input"
               Expect.equal presenterAWithInput.BeginFrameCount 2 "Window A renders its update"
@@ -551,7 +551,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal clicks 0 "Secondary press must not click"
               Expect.isTrue focused "Secondary press should still focus"
@@ -593,7 +593,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal firstEnters 1 "First element entered once"
               Expect.equal firstLeaves 1 "First element left once"
@@ -622,7 +622,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal scrollDeltas [ 4f; 2.5f ] "Vertical then horizontal deltas reach the scroll handler"
           }
@@ -668,7 +668,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
               app.Drain()
 
               Expect.equal
@@ -712,7 +712,7 @@ let tests =
 
                   None
 
-              Render.run window presenter Color.Black ExtendedTheme.Default mapInput view program
+              Render.run window presenter Color.Black Theme.Default mapInput view program
 
               Expect.equal seenKeys [ KeyC; Tab ] "Unhandled shortcut still reaches OnKeyDown"
               Expect.equal mapped [ KeyC; Tab ] "Unhandled shortcut still reaches the mapper"
@@ -754,7 +754,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal compositions [ "に" ] "Composition updates reach the focused element"
               Expect.equal ended 1 "Composition end reaches the focused element"
@@ -801,7 +801,7 @@ let tests =
                   | Key keyEvent when keyEvent.Key = KeyA -> Some 1
                   | _ -> None
 
-              Render.run window presenter Color.Black ExtendedTheme.Default mapInput view program
+              Render.run window presenter Color.Black Theme.Default mapInput view program
 
               Expect.equal clicks 1 "Click fires once"
               Expect.equal enters 1 "Focus enters exactly once"
@@ -846,7 +846,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal downs [ { X = 5f; Y = 5f } ] "Press reports the pointer position"
               Expect.equal moves [ { X = 200f; Y = 200f } ] "Moves reach the captured element outside its bounds"
@@ -882,7 +882,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal
                   presenter.BeginFrameCount
@@ -913,7 +913,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal window.CursorService.Cursor Cursor.ResizeHorizontal "Hover sets the element cursor"
           }
@@ -946,7 +946,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal
                   (List.head snapshots)
@@ -976,7 +976,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal
                   (List.head snapshots)
@@ -1011,7 +1011,7 @@ let tests =
                       []
                       [ focusableButton "Outside" "outside"
                         Dialog.create
-                            ExtendedTheme.Default
+
                             "T"
                             true
                             []
@@ -1021,7 +1021,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal focused [ "inside.b"; "inside.a" ] "Tab moves between dialog buttons"
               Expect.isFalse (List.contains "outside" focused) "Focus never escapes the modal"
@@ -1042,7 +1042,7 @@ let tests =
 
               let view (_: int) (_: int -> unit) =
                   Dialog.create
-                      ExtendedTheme.Default
+
                       "T"
                       true
                       []
@@ -1052,7 +1052,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (_: int) model -> model, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.isTrue closed "Escape closes the dialog; other keys do not"
           }
@@ -1112,7 +1112,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal dropped [ "shirt-9" ] "Only the drag past the threshold drops, and only a matching payload"
               Expect.equal clicks 3 "Every press on the source still clicks"
@@ -1197,7 +1197,7 @@ let tests =
               let program =
                   Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal started 3 "Start fires for cancel drag, missed drag, and keyboard drag"
               Expect.equal ended [ false; false; true ] "Escape and miss end false; keyboard drop ends true"
@@ -1242,7 +1242,7 @@ let tests =
                   window
                   presenter
                   Color.Black
-                  (fun _ -> ExtendedTheme.Default)
+                  (fun _ -> Theme.Default)
                   (fun _ -> None)
                   view
                   (fun lookup -> lookupOpt <- Some lookup)
@@ -1306,7 +1306,7 @@ let tests =
                   window
                   presenter
                   Color.Black
-                  (fun _ -> ExtendedTheme.Default)
+                  (fun _ -> Theme.Default)
                   (fun _ -> None)
                   view
                   (fun lookup -> lookupOpt <- Some lookup)

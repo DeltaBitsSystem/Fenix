@@ -6,7 +6,7 @@ open Fenix.Layout
 open Fenix.Dsl
 open Fenix.Dsl.Props
 
-let private theme = ExtendedTheme.Default
+let private theme = Theme.Default
 
 let private styled (props: Prop list) =
     let element =

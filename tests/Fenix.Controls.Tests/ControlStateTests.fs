@@ -5,10 +5,10 @@ open Fenix.Dsl
 open Fenix.Dsl.Props
 open Fenix.Controls
 
-let private theme = ExtendedTheme.Default
+let private theme = Theme.Default
 
 let private input (log: ResizeArray<string>) =
-    TextInput.create theme "" "Search" [] (fun value -> log.Add value)
+    TextInput.create "" "Search" [] (fun value -> log.Add value)
 
 let private form (children: Element list) =
     { Element.Default with
@@ -58,7 +58,7 @@ let tests =
 
           test "explicit key wins and unkeyed controls fall back to the tree path" {
               let tree =
-                  form [ TextInput.create theme "" "a" [ key "named" ] ignore; input (ResizeArray()) ]
+                  form [ TextInput.create "" "a" [ key "named" ] ignore; input (ResizeArray()) ]
                   |> ControlState.resolve (ControlStateStore())
 
               Expect.equal tree.Children.[0].Key (Some "named") "Explicit key is kept"
@@ -90,7 +90,7 @@ let tests =
                   let count = frame % 5
 
                   let children =
-                      [ for i in 0..count -> TextInput.create theme "" "p" [ key (sprintf "k%d.%d" frame i) ] ignore ]
+                      [ for i in 0..count -> TextInput.create "" "p" [ key (sprintf "k%d.%d" frame i) ] ignore ]
 
                   let resolved = form children |> ControlState.resolve store
                   resolved.Children |> List.iter (fun child -> typeInto child "x")

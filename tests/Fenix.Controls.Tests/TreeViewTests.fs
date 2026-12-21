@@ -9,7 +9,7 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Platform
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 type CanvasCall =
     | DrawnText of string * Point
@@ -109,15 +109,14 @@ let tests =
         "TreeView"
         [ test "TreeView.create returns Element with Kind = TreeView" {
               let nodes = [ { Label = "Root"; Children = [] } ]
-              let elem = TreeView.create theme nodes Set.empty [] ignore
+              let elem = TreeView.create nodes Set.empty [] ignore
               Expect.equal elem.Kind TreeView "Kind should be TreeView"
           }
 
           test "TreeView.create stores expandedNodes in Extra" {
               let expanded = set [ "Root" ]
 
-              let elem =
-                  TreeView.create theme [ { Label = "Root"; Children = [] } ] expanded [] ignore
+              let elem = TreeView.create [ { Label = "Root"; Children = [] } ] expanded [] ignore
 
               let stored =
                   elem.Extra.TryFind("controls.expandedNodes")
@@ -127,23 +126,23 @@ let tests =
           }
 
           test "TreeView.create with empty nodes" {
-              let elem = TreeView.create theme [] Set.empty [] ignore
+              let elem = TreeView.create [] Set.empty [] ignore
               Expect.equal elem.Kind TreeView "Kind should be TreeView with empty nodes"
           }
 
           test "TreeView.create applies props" {
-              let elem = TreeView.create theme [] Set.empty [ width 250f ] ignore
+              let elem = TreeView.create [] Set.empty [ width 250f ] ignore
               Expect.equal elem.Style.Width (Some(Dim.Px 250f)) "Width prop should be applied"
           }
 
-          test "TreeView.create sets Theme" {
-              let elem = TreeView.create theme [] Set.empty [] ignore
-              Expect.isSome elem.Theme "Theme should be set"
+          test "TreeView.create leaves the theme to the tree" {
+              let elem = TreeView.create [] Set.empty [] ignore
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
-          test "TreeView.create sets Key" {
-              let elem = TreeView.create theme [] Set.empty [] ignore
-              Expect.equal elem.Key (Some "treeview") "Key should be treeview"
+          test "TreeView.create leaves the key to tree position" {
+              let elem = TreeView.create [] Set.empty [] ignore
+              Expect.isNone elem.Key "Key follows tree position"
           }
 
           test "TreeView.create with nested nodes" {
@@ -151,7 +150,7 @@ let tests =
                   [ { Label = "Parent"
                       Children = [ { Label = "Child1"; Children = [] }; { Label = "Child2"; Children = [] } ] } ]
 
-              let elem = TreeView.create theme nodes (set [ "Parent" ]) [] ignore
+              let elem = TreeView.create nodes (set [ "Parent" ]) [] ignore
               Expect.equal elem.Kind TreeView "Kind should be TreeView"
           }
 
@@ -239,7 +238,7 @@ let tests =
                   [ { Label = "Root"
                       Children = [ { Label = "Child"; Children = [] } ] } ]
 
-              let elem = TreeView.create theme nodes Set.empty [] (fun label -> calls.Add label)
+              let elem = TreeView.create nodes Set.empty [] (fun label -> calls.Add label)
               render elem area |> ignore
               pointerDown elem 5f 15f
 
@@ -255,8 +254,7 @@ let tests =
                   [ { Label = "Root"
                       Children = [ { Label = "Child"; Children = [] } ] } ]
 
-              let elem =
-                  TreeView.create theme nodes (set [ "Root" ]) [] (fun label -> calls.Add label)
+              let elem = TreeView.create nodes (set [ "Root" ]) [] (fun label -> calls.Add label)
 
               render elem area |> ignore
               pointerDown elem 5f 15f
@@ -274,12 +272,7 @@ let tests =
                       Children = [ { Label = "Child"; Children = [] } ] } ]
 
               let elem =
-                  TreeView.create
-                      theme
-                      nodes
-                      (set [ "Root" ])
-                      [ TreeView.onSelect (fun label -> selected.Add label) ]
-                      ignore
+                  TreeView.create nodes (set [ "Root" ]) [ TreeView.onSelect (fun label -> selected.Add label) ] ignore
 
               render elem area |> ignore
               pointerDown elem 100f 15f
@@ -297,12 +290,7 @@ let tests =
                       Children = [ { Label = "Child"; Children = [] } ] } ]
 
               let elem =
-                  TreeView.create
-                      theme
-                      nodes
-                      (set [ "Root" ])
-                      [ TreeView.onSelect (fun label -> selected.Add label) ]
-                      ignore
+                  TreeView.create nodes (set [ "Root" ]) [ TreeView.onSelect (fun label -> selected.Add label) ] ignore
 
               render elem area |> ignore
               pointerDown elem 100f (8f + TreeView.rowHeight + 4f)
@@ -315,7 +303,7 @@ let tests =
               let nodes = [ { Label = "Root"; Children = [] } ]
 
               let elem =
-                  TreeView.create theme nodes Set.empty [ TreeView.onSelect (fun label -> selected.Add label) ] ignore
+                  TreeView.create nodes Set.empty [ TreeView.onSelect (fun label -> selected.Add label) ] ignore
 
               render elem area |> ignore
               pointerDown elem 100f 15f
@@ -328,7 +316,7 @@ let tests =
               let nodes = [ { Label = "Root"; Children = [] } ]
 
               let elem =
-                  TreeView.create theme nodes Set.empty [ TreeView.selected (Some "Root") ] ignore
+                  TreeView.create nodes Set.empty [ TreeView.selected (Some "Root") ] ignore
 
               let rects = render elem area |> selectionRects
               Expect.hasLength rects 1 "The seeded selection should paint"
@@ -339,8 +327,8 @@ let tests =
                   [ { Label = "Root"
                       Children = [ { Label = "Child"; Children = [] } ] } ]
 
-              let collapsed = TreeView.create theme nodes Set.empty [] ignore
-              let expanded = TreeView.create theme nodes (set [ "Root" ]) [] ignore
+              let collapsed = TreeView.create nodes Set.empty [] ignore
+              let expanded = TreeView.create nodes (set [ "Root" ]) [] ignore
 
               Expect.hasLength (render collapsed area |> guideLines) 0 "A collapsed root needs no guide"
               Expect.hasLength (render expanded area |> guideLines) 1 "A child row should paint one guide"
@@ -355,12 +343,8 @@ let tests =
                       Children = [ { Label = "Child"; Children = [] } ] } ]
 
               let elem =
-                  TreeView.create
-                      theme
-                      nodes
-                      Set.empty
-                      [ TreeView.onSelect (fun label -> selected.Add label) ]
-                      (fun label -> toggled.Add label)
+                  TreeView.create nodes Set.empty [ TreeView.onSelect (fun label -> selected.Add label) ] (fun label ->
+                      toggled.Add label)
 
               render elem area |> ignore
               elem.OnKeyDown.Value ArrowDown noModifiers
@@ -381,7 +365,6 @@ let tests =
 
               let elem =
                   TreeView.create
-                      theme
                       nodes
                       Set.empty
                       [ TreeView.onSelect (fun label -> selected.Add label); disabled ]
@@ -398,7 +381,7 @@ let tests =
           }
 
           test "TreeView key prop overrides the stable default" {
-              let elem = TreeView.create theme [] Set.empty [ key "explorer" ] ignore
+              let elem = TreeView.create [] Set.empty [ key "explorer" ] ignore
 
               Expect.equal elem.Key (Some "explorer") "The key prop should win"
           } ]

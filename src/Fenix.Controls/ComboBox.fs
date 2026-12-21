@@ -86,6 +86,21 @@ module ComboBox =
             | End when isOpen -> MoveHighlight(itemCount - 1)
             | _ -> NoAction
 
+    /// The longest prefix of `text` that fits `maxWidth`, suffixed with "..." when
+    /// truncated.
+    let fitText (measure: string -> TextStyle -> TextMetrics) (style: TextStyle) (maxWidth: float32) (text: string) =
+        if maxWidth <= 0f || text = "" then
+            ""
+        elif (measure text style).Width <= maxWidth then
+            text
+        else
+            let mutable count = text.Length
+
+            while count > 0 && (measure (text.Substring(0, count) + "...") style).Width > maxWidth do
+                count <- count - 1
+
+            text.Substring(0, count) + "..."
+
     let private isEnabled (element: Element) =
         match element.Extra.TryFind "controls.isEnabled" with
         | Some(:? bool as enabled) -> enabled
@@ -101,28 +116,35 @@ module ComboBox =
         | Some(Dim.Px value) when value > 0f -> value
         | _ -> fallback
 
-    let private defaultRect (element: Element) =
-        { X = 0f
-          Y = 0f
-          Width = dimensionOr 100f element.Style.Width
-          Height = dimensionOr 32f element.Style.Height }
+    /// Pairs each label with its index, for callers that track the selection by position.
+    let indexed (labels: string list) =
+        labels |> List.mapi (fun index label -> label, index)
 
+    /// A drop-down choice over `(label, value)` pairs. While closed it shows the selected label,
+    /// or `placeholder` when nothing is selected, truncated with an ellipsis to the available
+    /// width; open it shows every label, clickable and reachable with the arrow keys.
     let create
-        (theme: ExtendedTheme)
-        (items: string list)
-        (selectedIndex: int)
+        (items: (string * 'T) list)
+        (selected: 'T option)
+        (placeholder: string)
         (props: Prop list)
-        (onChanged: int -> unit)
+        (onChanged: 'T -> unit)
         : Element =
+        let labels = items |> List.map fst
+
+        let selectedIndex =
+            selected
+            |> Option.bind (fun value ->
+                items
+                |> List.tryFindIndex (fun (_, candidate) -> Unchecked.equals candidate value))
+            |> Option.defaultValue -1
+
         let mutable isOpen = false
         let mutable highlighted = -1
         let mutable displayIndex = selectedIndex
         let mutable renderedRect: Rect option = None
 
-        let elem =
-            { Element.Default with
-                Kind = ComboBox
-                Key = Some "combo" }
+        let elem = { Element.Default with Kind = ComboBox }
 
         let elem = List.fold (fun e p -> p e) elem props
 
@@ -135,10 +157,15 @@ module ComboBox =
             if stateful.ContainsKey ElementKeys.Cursor then
                 stateful
             else
-                stateful.Add(ElementKeys.Cursor, box (if isEnabled elem then Cursor.Text else Cursor.Default))
+                stateful.Add(ElementKeys.Cursor, box (if isEnabled elem then Cursor.Hand else Cursor.Default))
 
         let bounds () =
-            renderedRect |> Option.defaultValue (defaultRect elem)
+            renderedRect
+            |> Option.defaultValue
+                { X = 0f
+                  Y = 0f
+                  Width = dimensionOr 160f elem.Style.Width
+                  Height = dimensionOr 32f elem.Style.Height }
 
         let closeDropdown () =
             isOpen <- false
@@ -146,16 +173,17 @@ module ComboBox =
 
         let openDropdown () =
             isOpen <- true
-            highlighted <- initialHighlight items.Length displayIndex
+            highlighted <- initialHighlight labels.Length displayIndex
 
         let select (index: int) =
             if index >= 0 && index < items.Length then
-                let changed = index <> displayIndex
+                let value = snd items.[index]
+                let changed = displayIndex <> index
                 displayIndex <- index
                 closeDropdown ()
 
                 if changed then
-                    onChanged index
+                    onChanged value
 
         let renderCallback
             (canvas: ICanvas)
@@ -164,25 +192,31 @@ module ComboBox =
             (mt: string -> TextStyle -> TextMetrics)
             =
             renderedRect <- Some result.Rect
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let enabled = isEnabled element
             let hovered = enabled && flag ElementKeys.IsHovered element
             let pressed = enabled && flag ElementKeys.IsPressed element
 
-            let ts =
-                let baseStyle =
-                    element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
+            let baseStyle =
+                element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
 
+            let ts =
                 if enabled then
                     baseStyle
                 else
                     { baseStyle with
                         Color = theme.Interactive.DisabledForeground }
 
-            let displayText =
-                if displayIndex >= 0 && displayIndex < items.Length then
-                    items.[displayIndex]
+            let hasSelection = displayIndex >= 0 && displayIndex < labels.Length
+
+            let displayText = if hasSelection then labels.[displayIndex] else placeholder
+
+            let textStyle =
+                if hasSelection then
+                    ts
                 else
-                    ""
+                    { ts with
+                        Color = theme.Input.Placeholder }
 
             let backgroundColor =
                 if not enabled then theme.Interactive.DisabledBackground
@@ -205,25 +239,29 @@ module ComboBox =
                       Color = borderColor }
             )
 
-            let textSize = mt displayText ts
+            let available = max 0f (result.Rect.Width - 36f)
+            let shown = fitText mt textStyle available displayText
+            let textSize = mt shown textStyle
 
             canvas.DrawText(
-                displayText,
+                shown,
                 { X = result.Rect.X + 8f
                   Y = TextLayout.centeredBaseline result.Rect textSize },
-                ts
+                textStyle
             )
 
-            let cx = result.Rect.X + result.Rect.Width - 14f
-            let cy = result.Rect.Y + result.Rect.Height * 0.5f
-            let pb = PathBuilder()
-            pb.MoveTo { X = cx - 4f; Y = cy - 2f }
-            pb.LineTo { X = cx; Y = cy + 2.5f }
-            pb.LineTo { X = cx + 4f; Y = cy - 2f }
-            canvas.DrawPath(pb.Build(), None, Some { Width = 1.6f; Color = ts.Color })
+            let arrowX = result.Rect.X + result.Rect.Width - 18f
+            let arrowY = result.Rect.Y + result.Rect.Height / 2f
+
+            let chevron =
+                { Width = 1.5f
+                  Color = (if enabled then theme.Text.Secondary.Color else ts.Color) }
+
+            canvas.DrawLine({ X = arrowX - 4f; Y = arrowY - 2f }, { X = arrowX; Y = arrowY + 2f }, chevron)
+            canvas.DrawLine({ X = arrowX; Y = arrowY + 2f }, { X = arrowX + 4f; Y = arrowY - 2f }, chevron)
 
             if isOpen then
-                for i = 0 to items.Length - 1 do
+                for i = 0 to labels.Length - 1 do
                     let rect = itemRect result.Rect i
 
                     let bg =
@@ -232,19 +270,28 @@ module ComboBox =
                         else { Color = theme.SurfaceRaised }
 
                     canvas.DrawRect(rect, Some bg, None)
-                    let itemTextSize = mt items.[i] ts
+
+                    let itemStyle =
+                        if i = displayIndex then
+                            { ts with
+                                Color = theme.Text.OnAccent.Color }
+                        else
+                            ts
+
+                    let itemText = fitText mt itemStyle (max 0f (rect.Width - 16f)) labels.[i]
+                    let itemSize = mt itemText itemStyle
 
                     canvas.DrawText(
-                        items.[i],
+                        itemText,
                         { X = rect.X + 8f
-                          Y = TextLayout.lineBaseline rect.Y itemHeight itemTextSize },
-                        ts
+                          Y = TextLayout.lineBaseline rect.Y itemHeight itemSize },
+                        itemStyle
                     )
 
         let handlePointerDown (point: Point) =
             if isEnabled elem then
                 if isOpen then
-                    match itemAt (bounds ()) items.Length point with
+                    match itemAt (bounds ()) labels.Length point with
                     | Some index -> select index
                     | None -> closeDropdown ()
                 else
@@ -252,19 +299,19 @@ module ComboBox =
 
         let handlePointerMove (point: Point) =
             if isEnabled elem && isOpen then
-                match itemAt (bounds ()) items.Length point with
+                match itemAt (bounds ()) labels.Length point with
                 | Some index -> highlighted <- index
                 | None -> ()
 
         let handlePointerUp (point: Point) =
             if isEnabled elem && isOpen then
-                match itemAt (bounds ()) items.Length point with
+                match itemAt (bounds ()) labels.Length point with
                 | Some index -> select index
                 | None -> ()
 
         let handleKey (key: Key) (_modifiers: KeyModifiers) =
             if isEnabled elem then
-                match keyboardAction isOpen items.Length highlighted displayIndex key with
+                match keyboardAction isOpen labels.Length highlighted displayIndex key with
                 | NoAction -> ()
                 | OpenDropdown -> openDropdown ()
                 | MoveHighlight index -> highlighted <- index
@@ -275,7 +322,6 @@ module ComboBox =
 
         { elem with
             Extra = extra
-            Theme = Some theme
             RenderCallback = Some renderCallback
             OnClick =
                 if not enabled then
@@ -305,10 +351,15 @@ module ComboBox =
         |> Semantics.withDefaults
             { Semantics.Default with
                 Role = Some Role.ComboBox
-                Value = items |> List.tryItem selectedIndex
+                Name = if placeholder = "" then None else Some placeholder
+                Value =
+                    if selectedIndex >= 0 && selectedIndex < labels.Length then
+                        Some labels.[selectedIndex]
+                    else
+                        None
                 Expanded = Some false
                 Items =
-                    items
+                    labels
                     |> List.mapi (fun index label ->
                         { Semantics.item label with
                             Selected = (index = selectedIndex) }) }

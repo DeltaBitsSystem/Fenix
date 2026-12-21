@@ -15,22 +15,27 @@ type ToolBarItem =
 
 module ToolBar =
 
-    let private separatorElement (theme: ExtendedTheme) : Element =
+    let private separatorElement () : Element =
         let elem =
             { Element.Default with
                 Kind = Text
-                Text = Some "|"
-                Key = Some("toolbar.sep." + System.Guid.NewGuid().ToString("N").Substring(0, 8)) }
+                Text = Some "|" }
+
+        let elem =
+            Props.themed
+                (fun theme ->
+                    [ fun (e: Element) ->
+                          { e with
+                              TextStyle =
+                                  Some(
+                                      toTextStyle
+                                          { theme.Text.Secondary with
+                                              Size = 12f
+                                              Color = theme.Chrome.Border }
+                                  ) } ])
+                elem
 
         { elem with
-            Theme = Some theme
-            TextStyle =
-                Some(
-                    toTextStyle
-                        { theme.Text.Secondary with
-                            Size = 12f
-                            Color = theme.Chrome.Border }
-                )
             Style =
                 { LayoutProps.Default with
                     Padding = Edges.Uniform 4f
@@ -39,7 +44,7 @@ module ToolBar =
                 { Semantics.Default with
                     Role = Some Role.Presentation } }
 
-    let private itemElement (theme: ExtendedTheme) (item: ToolBarItem) (onAction: string -> unit) : Element =
+    let private itemElement (item: ToolBarItem) (onAction: string -> unit) : Element =
         let label = item.Label |> Option.defaultValue ""
         let key = "toolbar." + item.Id
 
@@ -51,24 +56,32 @@ module ToolBar =
 
         let isChecked = item.IsChecked |> Option.defaultValue false
 
-        let bgColor, textColor =
-            if not item.IsEnabled then
-                theme.Chrome.Toolbar, theme.Text.Secondary.Color
-            elif isChecked then
-                theme.Accent.Subtle, theme.Text.OnAccent.Color
-            else
-                theme.Chrome.Toolbar, theme.Text.Secondary.Color
+        let elem =
+            Props.themed
+                (fun theme ->
+                    let bgColor, textColor =
+                        if not item.IsEnabled then
+                            theme.Chrome.Toolbar, theme.Text.Secondary.Color
+                        elif isChecked then
+                            theme.Accent.Subtle, theme.Text.OnAccent.Color
+                        else
+                            theme.Chrome.Toolbar, theme.Text.Secondary.Color
+
+                    [ fun (e: Element) ->
+                          { e with
+                              TextStyle =
+                                  Some(
+                                      toTextStyle
+                                          { theme.Text.Secondary with
+                                              Size = 12f
+                                              Color = textColor }
+                                  )
+                              CornerRadius = Some theme.CornerRadius
+                              Background = Some { Color = bgColor } } ])
+                elem
 
         let elem =
             { elem with
-                Theme = Some theme
-                TextStyle =
-                    Some(
-                        toTextStyle
-                            { theme.Text.Secondary with
-                                Size = 12f
-                                Color = textColor }
-                    )
                 Style =
                     { LayoutProps.Default with
                         Padding =
@@ -77,8 +90,6 @@ module ToolBar =
                               Right = 8f
                               Bottom = 4f }
                         Align = Align.Center }
-                CornerRadius = Some theme.CornerRadius
-                Background = Some { Color = bgColor }
                 OnClick =
                     if item.IsEnabled then
                         Some(fun () -> onAction item.Id)
@@ -93,19 +104,14 @@ module ToolBar =
 
         elem
 
-    let create
-        (theme: ExtendedTheme)
-        (items: ToolBarItem list)
-        (props: Prop list)
-        (onAction: string -> unit)
-        : Element =
+    let create (items: ToolBarItem list) (props: Prop list) (onAction: string -> unit) : Element =
         let childElements =
             items
             |> List.mapi (fun i item ->
                 if item.Label.IsNone then
-                    separatorElement theme, i
+                    separatorElement (), i
                 else
-                    itemElement theme item onAction, i)
+                    itemElement item onAction, i)
             |> List.map fst
 
         let elem =
@@ -127,6 +133,7 @@ module ToolBar =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             canvas.DrawRect(result.Rect, Some { Color = theme.Chrome.Toolbar }, None)
 
             canvas.DrawLine(
@@ -162,7 +169,6 @@ module ToolBar =
                 currentX <- currentX + childResult.Rect.Width
 
         { elem with
-            Theme = Some theme
             RenderCallback = Some renderCallback }
         |> Semantics.withDefaults
             { Semantics.Default with

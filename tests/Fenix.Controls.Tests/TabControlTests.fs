@@ -9,7 +9,7 @@ open Fenix.Dsl
 open Fenix.Dsl.Props
 open Fenix.Controls
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 let private measureText (text: string) (style: TextStyle) : TextMetrics =
     { Width = float32 text.Length * style.Size * 0.6f
@@ -73,13 +73,13 @@ let tests =
         "TabControl"
         [ test "TabControl.create returns Element with Kind = TabControl" {
               let tabs = [ ("Tab1", Element.Default); ("Tab2", Element.Default) ]
-              let elem = TabControl.create theme tabs 0 [] ignore
+              let elem = TabControl.create tabs 0 [] ignore
               Expect.equal elem.Kind TabControl "Kind should be TabControl"
           }
 
           test "TabControl.create stores activeTabIndex in Extra" {
               let tabs = [ ("Tab1", Element.Default) ]
-              let elem = TabControl.create theme tabs 0 [] ignore
+              let elem = TabControl.create tabs 0 [] ignore
 
               let stored =
                   elem.Extra.TryFind("controls.activeTabIndex") |> Option.map (fun v -> v :?> int)
@@ -89,7 +89,7 @@ let tests =
 
           test "TabControl.create keeps only the active page as a child" {
               let elem =
-                  TabControl.create theme [ ("One", text "First page" []); ("Two", text "Second page" []) ] 1 [] ignore
+                  TabControl.create [ ("One", text "First page" []); ("Two", text "Second page" []) ] 1 [] ignore
 
               Expect.hasLength elem.Children 1 "Only the active page should be a child"
               Expect.equal elem.Children.Head.Text (Some "Second page") "The active page should be selected"
@@ -97,27 +97,26 @@ let tests =
 
           test "TabControl.create applies props" {
               let tabs = [ ("Tab1", Element.Default) ]
-              let elem = TabControl.create theme tabs 0 [ width 500f ] ignore
+              let elem = TabControl.create tabs 0 [ width 500f ] ignore
               Expect.equal elem.Style.Width (Some(Dim.Px 500f)) "Width prop should be applied"
           }
 
-          test "TabControl.create sets Theme" {
-              let elem = TabControl.create theme [ ("Tab", Element.Default) ] 0 [] ignore
-              Expect.isSome elem.Theme "Theme should be set"
+          test "TabControl.create leaves the theme to the tree" {
+              let elem = TabControl.create [ ("Tab", Element.Default) ] 0 [] ignore
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
-          test "TabControl.create uses a stable key independent of the active tab" {
+          test "TabControl.create leaves the key to tree position" {
               let tabs = [ ("One", Element.Default); ("Two", Element.Default) ]
-              let first = TabControl.create theme tabs 0 [] ignore
-              let second = TabControl.create theme tabs 1 [] ignore
+              let first = TabControl.create tabs 0 [] ignore
+              let second = TabControl.create tabs 1 [] ignore
 
-              Expect.equal first.Key (Some "tabs") "Default key should be stable"
+              Expect.isNone first.Key "Default key follows tree position"
               Expect.equal second.Key first.Key "Changing the active tab must not change the key"
           }
 
           test "TabControl.create lets the key prop override the default key" {
-              let elem =
-                  TabControl.create theme [ ("Tab", Element.Default) ] 0 [ key "editor" ] ignore
+              let elem = TabControl.create [ ("Tab", Element.Default) ] 0 [ key "editor" ] ignore
 
               Expect.equal elem.Key (Some "editor") "Key prop should win"
           }
@@ -125,13 +124,12 @@ let tests =
           test "TabControl derives the page key from the control key and tab index" {
               let tabs = [ ("One", Element.Default); ("Two", Element.Default) ]
 
-              let elem = TabControl.create theme tabs 1 [ key "editor" ] ignore
+              let elem = TabControl.create tabs 1 [ key "editor" ] ignore
 
               Expect.equal elem.Children.Head.Key (Some "editor.tab.1") "Page key should use the tab index"
 
               let keyed =
                   TabControl.create
-                      theme
                       [ ("One",
                          { Element.Default with
                              Key = Some "own-page" }) ]
@@ -180,7 +178,6 @@ let tests =
           test "TabControl lays out only the active page below the header row" {
               let elem =
                   TabControl.create
-                      theme
                       [ ("One", text "First" []); ("Two", text "Second" []) ]
                       1
                       [ width 300f; height 200f ]
@@ -198,7 +195,6 @@ let tests =
           test "TabControl renders headers and only the active page" {
               let elem =
                   TabControl.create
-                      theme
                       [ ("One", marker "active-page"); ("Two", marker "inactive-page") ]
                       0
                       [ width 400f; height 200f ]
@@ -214,7 +210,6 @@ let tests =
 
               let elem =
                   TabControl.create
-                      theme
                       [ ("One", Element.Default)
                         ("Two", Element.Default)
                         ("Three", Element.Default) ]
@@ -234,7 +229,6 @@ let tests =
 
               let elem =
                   TabControl.create
-                      theme
                       [ ("One", Element.Default); ("Two", Element.Default) ]
                       0
                       [ width 300f; height 200f ]
@@ -252,7 +246,6 @@ let tests =
 
               let elem =
                   TabControl.create
-                      theme
                       [ ("One", Element.Default); ("Two", Element.Default) ]
                       0
                       [ width 300f; height 200f ]
@@ -267,7 +260,7 @@ let tests =
 
           test "TabControl with an out-of-range active index has no page" {
               let elem =
-                  TabControl.create theme [ ("One", Element.Default) ] 4 [ width 300f; height 200f ] ignore
+                  TabControl.create [ ("One", Element.Default) ] 4 [ width 300f; height 200f ] ignore
 
               Expect.isEmpty elem.Children "No page should be selected"
               Expect.isEmpty (ToLayout.toLayoutNode measureText elem).Children "No page should be laid out"
@@ -275,7 +268,7 @@ let tests =
           }
 
           test "TabControl wires the render and pointer handlers" {
-              let elem = TabControl.create theme [ ("Tab", Element.Default) ] 0 [] ignore
+              let elem = TabControl.create [ ("Tab", Element.Default) ] 0 [] ignore
               Expect.isSome elem.RenderCallback "RenderCallback should be set"
               Expect.isSome elem.OnClick "OnClick should be set"
               Expect.isSome elem.OnPointerDown "OnPointerDown should be set"

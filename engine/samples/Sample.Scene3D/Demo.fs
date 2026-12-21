@@ -12,7 +12,7 @@ open Fenix.Engine.Core
 
 // ── Theme ────────────────────────────────────────────────────────────
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 let private accent = Color.rgb 64uy 196uy 214uy
 let private textPrimary = Color.rgb 234uy 241uy 250uy
@@ -146,7 +146,7 @@ let sceneAt (time: TimeSpan) : Scene =
 
 // ── Elmish ───────────────────────────────────────────────────────────
 
-type Model = { Theme: ExtendedTheme; Scene: Scene }
+type Model = { Theme: Theme; Scene: Scene }
 
 type Msg = | NoOp
 

@@ -9,7 +9,7 @@ open Fenix.Dsl
 open Fenix.Dsl.Props
 open Fenix.Controls
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 let private bounds =
     { X = 0f
@@ -96,7 +96,7 @@ let tests =
         "DocumentTabs"
         [ test "DocumentTabs.create returns Element with Custom kind" {
               let elem =
-                  DocumentTabs.create theme [ tabA ] "a" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
+                  DocumentTabs.create [ tabA ] "a" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
 
               match elem.Kind with
               | Custom name -> Expect.equal name "DocumentTabs" "Custom name should be DocumentTabs"
@@ -105,7 +105,7 @@ let tests =
 
           test "DocumentTabs.create stores activeTabId in Extra" {
               let elem =
-                  DocumentTabs.create theme [ tabA ] "a" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
+                  DocumentTabs.create [ tabA ] "a" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
 
               let stored =
                   elem.Extra.TryFind("controls.activeTabIndex")
@@ -116,39 +116,38 @@ let tests =
 
           test "DocumentTabs.create uses a stable key independent of the active tab" {
               let first =
-                  DocumentTabs.create theme [ tabA; tabB ] "a" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
+                  DocumentTabs.create [ tabA; tabB ] "a" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
 
               let second =
-                  DocumentTabs.create theme [ tabA; tabB ] "b" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
+                  DocumentTabs.create [ tabA; tabB ] "b" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
 
-              Expect.equal first.Key (Some "documentTabs") "Default key should be stable"
+              Expect.isNone first.Key "Default key follows tree position"
               Expect.equal second.Key first.Key "Changing the active tab must not change the key"
           }
 
           test "DocumentTabs.create lets the key prop override the default key" {
               let elem =
-                  DocumentTabs.create theme [] "" [ key "editor-tabs" ] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
+                  DocumentTabs.create [] "" [ key "editor-tabs" ] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
 
               Expect.equal elem.Key (Some "editor-tabs") "Key prop should win"
           }
 
-          test "DocumentTabs.create sets Theme" {
-              let elem =
-                  DocumentTabs.create theme [] "" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
+          test "DocumentTabs.create leaves the theme to the tree" {
+              let elem = DocumentTabs.create [] "" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
 
-              Expect.isSome elem.Theme "Theme should be set"
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
           test "DocumentTabs.create applies props" {
               let elem =
-                  DocumentTabs.create theme [] "" [ width 600f ] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
+                  DocumentTabs.create [] "" [ width 600f ] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
 
               Expect.equal elem.Style.Width (Some(Dim.Px 600f)) "Width prop should be applied"
           }
 
           test "DocumentTabs.create wires pointer and click handlers" {
               let elem =
-                  DocumentTabs.create theme [ tabA ] "a" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
+                  DocumentTabs.create [ tabA ] "a" [] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
 
               Expect.isSome elem.RenderCallback "RenderCallback should be set"
               Expect.isSome elem.OnClick "OnClick should be set"
@@ -240,7 +239,6 @@ let tests =
 
               let elem =
                   DocumentTabs.create
-                      theme
                       [ tabA; tabB; tabC ]
                       "a"
                       [ width 600f ]
@@ -261,7 +259,6 @@ let tests =
 
               let elem =
                   DocumentTabs.create
-                      theme
                       [ tabA; tabB ]
                       "a"
                       [ width 600f ]
@@ -283,7 +280,6 @@ let tests =
 
               let elem =
                   DocumentTabs.create
-                      theme
                       [ tabA; tabB; tabC ]
                       "a"
                       [ width 600f ]
@@ -306,7 +302,6 @@ let tests =
 
               let elem =
                   DocumentTabs.create
-                      theme
                       [ tabA; tabB ]
                       "a"
                       [ width 600f ]
@@ -327,8 +322,7 @@ let tests =
               let added = ResizeArray<unit>()
 
               let elem =
-                  DocumentTabs.create theme [ tabA ] "a" [ width 600f ] (fun _ -> ()) (fun _ -> ()) (fun () ->
-                      added.Add(()))
+                  DocumentTabs.create [ tabA ] "a" [ width 600f ] (fun _ -> ()) (fun _ -> ()) (fun () -> added.Add(()))
 
               render elem 600f 36f |> ignore
               let addRect = DocumentTabs.newTabRect bounds (layouts [ tabA ])
@@ -344,7 +338,6 @@ let tests =
 
               let elem =
                   DocumentTabs.create
-                      theme
                       [ tabA; tabB ]
                       "a"
                       [ width 600f ]
@@ -362,7 +355,7 @@ let tests =
 
           test "DocumentTabs renders titles and the add button" {
               let elem =
-                  DocumentTabs.create theme [ tabA; tabB ] "a" [ width 600f ] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
+                  DocumentTabs.create [ tabA; tabB ] "a" [ width 600f ] (fun _ -> ()) (fun _ -> ()) (fun () -> ())
 
               let texts = render elem 600f 36f
 

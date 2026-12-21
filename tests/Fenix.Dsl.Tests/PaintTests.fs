@@ -7,7 +7,7 @@ open Fenix.Layout
 open Fenix.Dsl
 open Fenix.Platform
 
-let private theme = ExtendedTheme.Default
+let private theme = Theme.Default
 
 [<RequireQualifiedAccess>]
 type RecordedCall =
@@ -370,8 +370,8 @@ let tests =
 
               let ring, stroke = rings.Head
 
-              Expect.equal stroke.Color ExtendedTheme.Default.Focus.Color "Ring uses the focus token"
-              Expect.equal stroke.Width ExtendedTheme.Default.Focus.Width "Ring uses the focus width"
+              Expect.equal stroke.Color Theme.Default.Focus.Color "Ring uses the focus token"
+              Expect.equal stroke.Width Theme.Default.Focus.Width "Ring uses the focus width"
 
               Expect.equal
                   ring
@@ -490,7 +490,7 @@ let tests =
                       Text = Some "Go"
                       Background = Some { Color = Color.White } }
 
-              Expect.equal (radiusOf button) (Some ExtendedTheme.Default.Button.Radius) "theme radius"
+              Expect.equal (radiusOf button) (Some Theme.Default.Buttons.Secondary.Radius) "theme radius"
               Expect.equal (radiusOf { button with CornerRadius = Some 3f }) (Some 3f) "explicit radius"
           }
           test "button hover paints the interactive hover background" {

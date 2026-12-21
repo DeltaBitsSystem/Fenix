@@ -38,7 +38,7 @@ module Drawing =
         { element with
             RenderCallback =
                 Some(fun canvas element result measure ->
-                    let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+                    let theme = element.Theme |> Option.defaultValue Theme.Default
                     draw (DrawContext(canvas, result.Rect, theme, element, measure))) }
 
     /// Gives a custom element a natural size, used for any dimension not set

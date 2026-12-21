@@ -8,21 +8,17 @@ open Fenix.Dsl
 module Menu =
 
 
-    let menuItem (theme: ExtendedTheme) (label: string) (props: Prop list) (onClick: unit -> unit) : Element =
+    let menuItem (label: string) (props: Prop list) (onClick: unit -> unit) : Element =
         let elem =
             { Element.Default with
                 Kind = MenuItem
-                Text = Some label
-                Key = Some("menu." + label) }
+                Text = Some label }
 
         let elem = List.fold (fun e p -> p e) elem props
 
-        { elem with
-            Theme = Some theme
-            OnClick = Some onClick }
-        |> Accessibility.focusable true
+        { elem with OnClick = Some onClick } |> Accessibility.focusable true
 
-    let menuBar (theme: ExtendedTheme) (items: Element list) (props: Prop list) : Element =
+    let menuBar (items: Element list) (props: Prop list) : Element =
         let elem =
             { Element.Default with
                 Kind = MenuBar
@@ -40,6 +36,7 @@ module Menu =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             canvas.DrawRect(result.Rect, Some { Color = theme.Surface }, None)
             let mutable childElems = element.Children
             let mutable i = 0
@@ -54,10 +51,9 @@ module Menu =
                 | _ -> ()
 
         { elem with
-            Theme = Some theme
             RenderCallback = Some renderCallback }
 
-    let menuDropdown (theme: ExtendedTheme) (items: Element list) (props: Prop list) : Element =
+    let menuDropdown (items: Element list) (props: Prop list) : Element =
         let elem =
             { Element.Default with
                 Kind = MenuBar
@@ -75,6 +71,8 @@ module Menu =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
+            let theme = element.Theme |> Option.defaultValue Theme.Default
+
             canvas.DrawRoundedRect(
                 result.Rect,
                 theme.CornerRadius,
@@ -97,7 +95,6 @@ module Menu =
                 | _ -> ()
 
         { elem with
-            Theme = Some theme
             RenderCallback = Some renderCallback }
         |> Semantics.withDefaults
             { Semantics.Default with

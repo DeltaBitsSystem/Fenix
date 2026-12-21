@@ -233,13 +233,14 @@ module StudioIcon =
         for x1, y1, x2, y2 in segments icon do
             canvas.DrawLine(point x1 y1, point x2 y2, { Width = 1.5f; Color = color })
 
-    let create icon color props =
+    let private createWith icon (colorOf: Theme -> Color) props =
         let element =
             List.fold (fun element prop -> prop element) Element.Default ([ width 24f; height 24f; shrink 0f ] @ props)
 
         { element with
             RenderCallback =
-                Some(fun canvas _ layout _ ->
+                Some(fun canvas (element: Element) layout _ ->
+                    let color = colorOf (element.Theme |> Option.defaultValue Theme.Default)
                     let size = min layout.Rect.Width layout.Rect.Height
 
                     match handle icon (bucketFor size) with
@@ -259,18 +260,23 @@ module StudioIcon =
                         )
                     | None -> paintFallback icon color canvas layout.Rect) }
 
-    let button (theme: ExtendedTheme) icon (label: string) color available action =
+    let create icon (color: Color) props = createWith icon (fun _ -> color) props
+
+    let button icon (label: string) (color: Color) available action =
         { Fenix.Dsl.Leaves.button
               ""
               [ width 28f
                 height 28f
                 shrink 0f
                 padding 0f
-                ghost
+                variant ButtonVariant.Ghost
                 enabled available
                 tooltip label
                 accessibleName label
                 onClick action ] with
             Text = None
             Children =
-                [ create icon (if available then color else theme.Text.Muted.Color) [ width 16f; height 16f; shrink 0f ] ] }
+                [ createWith
+                      icon
+                      (fun theme -> if available then color else theme.Text.Muted.Color)
+                      [ width 16f; height 16f; shrink 0f ] ] }

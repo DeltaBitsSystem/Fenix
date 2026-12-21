@@ -102,13 +102,11 @@ module App =
                   [ button "- 1" [ key "dec-btn"; grow 1f; height 48f; onClick (fun () -> dispatch Decrement) ]
                     button "+ 1" [ key "inc-btn"; grow 1f; height 48f; onClick (fun () -> dispatch Increment) ] ]
               TextInput.create
-                  theme
                   model.Note
                   "Tap to type with Android IME..."
                   [ key "note-input"; widthFill; height 48f; shrink 0f ]
                   (fun text -> dispatch (SetNote text))
               ScrollContainer.create
-                  theme
                   [ key "feed-scroll"
                     direction Direction.Column
                     widthFill

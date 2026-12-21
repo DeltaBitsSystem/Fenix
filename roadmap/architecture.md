@@ -145,7 +145,7 @@ Headless fakes implement the same contracts for deterministic tests without a na
 | Elmish purity honored | High | `dispatch`/`view`/`update` side-effect-free except inside `Cmd` |
 | Resource caching | Medium | GPU image uploads, font faces and glyph atlas entries reused |
 | Custom render escape hatch | Medium | `RenderCallback` on Element for control rendering |
-| Theme system | Medium | `ExtendedTheme` with semantic color tokens |
+| Theme system | Medium | `Theme` derived from a `ThemePalette`, with semantic tones |
 | Layout test suite | Medium | 129 tests covering layout behavior and regressions |
 | One device, one frame | High | UI, 2D and 3D share a `GpuContext`, command encoder and submission |
 | Headless verification | High | `GpuContext.Create None` + render to texture + `ReadTexture` + PNG |

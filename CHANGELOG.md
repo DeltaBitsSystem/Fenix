@@ -13,6 +13,20 @@ change. The repository tag `baseline-2026-10` marks the git baseline reset
 
 Entries summarize the git history by area. Short commit IDs are in parentheses.
 
+### Design system
+
+- Themes derive from a `ThemePalette` through `Theme.fromPalette`; recipes go
+  through the same path. `Tone` names semantic colours and `theme.Buttons`
+  styles the `Primary`, `Secondary`, `Ghost` and `Danger` button variants
+  (ADR-0024).
+- No control takes a `theme` argument or forces a `Key` from its label; all
+  read the injected theme.
+- `Button` replaces `IconButton`; `Choice` is merged into `ComboBox`;
+  `ExtendedTheme` is gone.
+- New blocks in `Surfaces.fs`: `Card`, `Panel`, `Stat`, `KeyValue`,
+  `EmptyState`, `Banner`, `PageHeader`, `SectionHeader`, `Divider`, `Label`.
+  `Badge` takes a tone.
+
 ### Icons
 
 - `Fenix.Icons` is generated from Tabler Icons 3.60.0 (MIT) by

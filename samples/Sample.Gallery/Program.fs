@@ -80,14 +80,15 @@ let view model dispatch =
               "Buttons"
               [ hstack
                     [ gap 12f; align Align.Center ]
-                    [ IconButton.create (Some Icons.play) "Start" []
-                      IconButton.create
+                    [ Button.create ButtonVariant.Secondary (Some Icons.play) "Start" []
+                      Button.create
+                          ButtonVariant.Secondary
                           (Some Icons.record)
                           "Record"
                           [ themed (fun t -> [ background { Color = t.Danger }; foreground Color.White ]) ]
-                      IconButton.create (Some Icons.copy) "Copy" [ ghost ]
-                      IconButton.create (Some Icons.refresh) "" [ ghost ]
-                      IconButton.create None "Text only" [] ] ]
+                      Button.create ButtonVariant.Ghost (Some Icons.copy) "Copy" []
+                      Button.create ButtonVariant.Ghost (Some Icons.refresh) "" []
+                      Button.create ButtonVariant.Secondary None "Text only" [] ] ]
           hstack
               [ gap 16f; widthFill ]
               [ card

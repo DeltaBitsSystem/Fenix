@@ -99,7 +99,7 @@ let tests =
                               window.PublishInput(keyEvent KeyC { noModifiers with Ctrl = true }))
                   )
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.isTrue focused "Tab should focus the editor"
 
@@ -142,7 +142,7 @@ let tests =
                               window.PublishInput(keyEvent KeyV { noModifiers with Ctrl = true }))
                   )
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
               Expect.equal pasted "incoming" "Paste should deliver text to OnPaste"
           } ]

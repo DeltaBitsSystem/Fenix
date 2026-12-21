@@ -630,3 +630,29 @@
   layout, controls, and WebGPU renderer. Building or deploying Android binaries
   requires the `.NET 11` `android` workload, an Android SDK (`ANDROID_HOME`),
   and native `.so` libraries populated by `scripts/fetch-android-natives.sh`.
+
+## ADR-0024 — Themes derive from a palette; design-system blocks live in Controls
+
+- Context: FootballEngine, the first large app on Fenix, kept its own colour
+  globals, rebuilt a `Theme` 47 times per frame to feed controls that took a
+  `theme` argument, re-implemented buttons with string variants, and copied
+  cards, stat tiles, banners and headers into every page.
+- Decision:
+  1. `ThemePalette` holds the base colours and font families;
+     `Theme.fromPalette` derives every control style from it. Recipes derive a
+     palette (`ThemeRecipe.palette`) and go through the same function, so a
+     brand palette and a stock recipe produce equally complete themes.
+  2. Semantic colour is a `Tone`; button styles are `theme.Buttons` indexed by
+     `ButtonVariant`.
+  3. Every control reads the injected theme. No control takes a `theme`
+     argument and none pins `Element.Theme`.
+  4. Controls never force a `Key` derived from their label: identity follows
+     tree position unless the caller passes `key`.
+  5. Generic display blocks (`Card`, `Panel`, `Stat`, `Badge`, `Banner`,
+     `EmptyState`, `PageHeader`, `SectionHeader`, `KeyValue`, `Divider`,
+     `Label`) are part of `Fenix.Controls`. Theme defaults apply only where the
+     caller set nothing, so props always win.
+- Consequences: apps describe a palette once and compose shared blocks; a
+  theme switch reaches every control. Typed reads of `Element.Extra` go through
+  `ElementExtra`; replacing the extension bag with typed fields is deferred
+  until a concrete bug or measurement justifies the churn.

@@ -9,7 +9,7 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Platform
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 type private CanvasCall =
     | RoundedRect of Rect * FillStyle option * StrokeStyle option
@@ -101,13 +101,13 @@ let tests =
         "Checkbox"
         [ test "Checkbox.create returns Element with Kind = Checkbox" {
               let mutable changed = false
-              let elem = Checkbox.create theme false "Accept" [] (fun v -> changed <- v)
+              let elem = Checkbox.create false "Accept" [] (fun v -> changed <- v)
               Expect.equal elem.Kind Checkbox "Kind should be Checkbox"
               Expect.equal elem.Text (Some "Accept") "Text should be Accept"
           }
 
           test "Checkbox.create stores isChecked in Extra" {
-              let elem = Checkbox.create theme true "Checked" [] ignore
+              let elem = Checkbox.create true "Checked" [] ignore
 
               let stored =
                   elem.Extra.TryFind("controls.isChecked") |> Option.map (fun v -> v :?> bool)
@@ -116,19 +116,19 @@ let tests =
           }
 
           test "Checkbox.create applies props" {
-              let elem = Checkbox.create theme false "Label" [ width 200f ] ignore
+              let elem = Checkbox.create false "Label" [ width 200f ] ignore
               Expect.equal elem.Style.Width (Some(Dim.Px 200f)) "Width prop should be applied"
           }
 
           test "Checkbox.create wires OnClick" {
               let mutable called = false
-              let elem = Checkbox.create theme false "Test" [] (fun _ -> called <- true)
+              let elem = Checkbox.create false "Test" [] (fun _ -> called <- true)
               elem.OnClick.Value()
               Expect.isTrue called "OnClick should trigger onChanged"
           }
 
           test "Checkbox.create default unchecked" {
-              let elem = Checkbox.create theme false "Default" [] ignore
+              let elem = Checkbox.create false "Default" [] ignore
 
               let stored =
                   elem.Extra.TryFind("controls.isChecked") |> Option.map (fun v -> v :?> bool)
@@ -136,18 +136,18 @@ let tests =
               Expect.equal stored (Some false) "isChecked should be false"
           }
 
-          test "Checkbox.create sets Theme" {
-              let elem = Checkbox.create theme false "Themed" [] ignore
-              Expect.isSome elem.Theme "Theme should be set"
+          test "Checkbox.create leaves the theme to the runtime" {
+              let elem = Checkbox.create false "Themed" [] ignore
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
-          test "Checkbox.create sets Key" {
-              let elem = Checkbox.create theme false "MyCb" [] ignore
-              Expect.equal elem.Key (Some "cb.MyCb") "Key should be cb.MyCb"
+          test "Checkbox.create leaves the key to tree identity" {
+              let elem = Checkbox.create false "MyCb" [] ignore
+              Expect.isNone elem.Key "Key follows tree position"
           }
 
           test "Checkbox advertises the hand cursor" {
-              let elem = Checkbox.create theme false "Accept" [] ignore
+              let elem = Checkbox.create false "Accept" [] ignore
 
               let cursor =
                   elem.Extra.TryFind ElementKeys.Cursor
@@ -157,12 +157,12 @@ let tests =
           }
 
           test "Checkbox hover uses the interactive hover background" {
-              let elem = Checkbox.create theme false "Accept" [ hovered ] ignore
+              let elem = Checkbox.create false "Accept" [ hovered ] ignore
               Expect.equal (boxFill (render elem)) theme.Interactive.HoverBackground "Hover uses the hover background"
           }
 
           test "Checkbox pressed uses the interactive pressed background" {
-              let elem = Checkbox.create theme false "Accept" [ pressed ] ignore
+              let elem = Checkbox.create false "Accept" [ pressed ] ignore
 
               Expect.equal
                   (boxFill (render elem))
@@ -171,7 +171,7 @@ let tests =
           }
 
           test "disabled Checkbox paints muted box and label" {
-              let elem = Checkbox.create theme true "Accept" [ disabled ] ignore
+              let elem = Checkbox.create true "Accept" [ disabled ] ignore
               let calls = render elem
 
               Expect.equal (boxFill calls) theme.Interactive.DisabledBackground "Disabled box uses the muted background"

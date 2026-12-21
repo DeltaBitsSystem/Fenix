@@ -126,7 +126,7 @@ let tests =
                   { Element.Default with
                       Kind = Text
                       Text = Some "Hi"
-                      Theme = Some ExtendedTheme.Default }
+                      Theme = Some Theme.Default }
 
               let result = toLayoutNode measureText elem
               Expect.equal result.Layout.Width (Some(Dim.Px(2f * 16f * 0.6f))) "Theme size drives the width"
@@ -186,7 +186,7 @@ let tests =
 
                   Expect.isGreaterThanOrEqual
                       height
-                      ExtendedTheme.Default.Button.MinHeight
+                      Theme.Default.Buttons.Secondary.MinHeight
                       "Button honors theme minimum height"
               | other -> failtestf "Expected Px dimensions for button, got %A" other
           } ]

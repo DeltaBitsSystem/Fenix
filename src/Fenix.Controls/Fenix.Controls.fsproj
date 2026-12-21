@@ -25,11 +25,11 @@
     <Compile Include="LineChart.fs" />
     <Compile Include="ProgressBar.fs" />
     <Compile Include="Chip.fs" />
+    <Compile Include="Surfaces.fs" />
     <Compile Include="Expander.fs" />
     <Compile Include="RadioButton.fs" />
     <Compile Include="Slider.fs" />
     <Compile Include="ComboBox.fs" />
-    <Compile Include="Choice.fs" />
     <Compile Include="TabControl.fs" />
     <Compile Include="Menu.fs" />
     <Compile Include="TreeView.fs" />

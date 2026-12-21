@@ -1,10 +1,9 @@
 namespace Fenix.Dsl
 
-open System
 open Fenix.Core
 
 module Themes =
-    let dark = ExtendedTheme.Default
+    let dark = Theme.Default
     let light = ThemeRecipe.build ThemeRecipe.paper
     let graphite = ThemeRecipe.build ThemeRecipe.graphite
 
@@ -48,31 +47,12 @@ module Themes =
                 Accent = settings.Accent
                 Density = settings.Density }
 
+    /// An opaque `#rgb` or `#rrggbb` accent; anything else is rejected.
     let tryAccent (value: string) =
         let text = if isNull value then "" else value.Trim()
 
-        let parseHex (hex: string) =
-            let channel index =
-                Byte.TryParse(
-                    hex.Substring(index, 2),
-                    Globalization.NumberStyles.HexNumber,
-                    Globalization.CultureInfo.InvariantCulture
-                )
-
-            match channel 0, channel 2, channel 4 with
-            | (true, red), (true, green), (true, blue) -> Some(Color.rgb red green blue)
-            | _ -> None
-
-        if text.StartsWith "#" && text.Length = 7 then
-            parseHex (text.Substring 1)
-        elif text.StartsWith "#" && text.Length = 4 then
-            let expanded =
-                text.Substring 1
-                |> Seq.collect (fun character -> [ character; character ])
-                |> Array.ofSeq
-                |> String
-
-            parseHex expanded
+        if text.StartsWith "#" && (text.Length = 4 || text.Length = 7) then
+            Color.tryHex text
         else
             None
 

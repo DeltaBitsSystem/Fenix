@@ -81,137 +81,16 @@ type ThemeRecipe =
       UiFamily: string
       MonoFamily: string }
 
-module ThemeRecipe =
-    let ember =
-        { Name = "Ember"
-          Variant = Dark
-          NeutralHue = 285.0
-          NeutralChroma = 0.008
-          Accent = Color.rgb 255uy 122uy 69uy
-          Radius = 6f
-          Density = Comfortable
-          UiFamily = "Inter"
-          MonoFamily = "JetBrains Mono" }
-
-    let paper =
-        { Name = "Paper"
-          Variant = Light
-          NeutralHue = 85.0
-          NeutralChroma = 0.010
-          Accent = Color.rgb 43uy 89uy 195uy
-          Radius = 4f
-          Density = Comfortable
-          UiFamily = "Inter"
-          MonoFamily = "JetBrains Mono" }
-
-    let graphite =
-        { Name = "Graphite"
-          Variant = Dark
-          NeutralHue = 250.0
-          NeutralChroma = 0.022
-          Accent = Color.rgb 79uy 209uy 197uy
-          Radius = 3f
-          Density = Compact
-          UiFamily = "Inter"
-          MonoFamily = "JetBrains Mono" }
-
-    let stock = [ ember; paper; graphite ]
-
-    let tryFind (name: string) =
-        stock
-        |> List.tryFind (fun recipe -> String.Equals(recipe.Name, name, StringComparison.OrdinalIgnoreCase))
-
-    let private mix (weight: float) (over: Color) (under: Color) =
+[<CompilationRepresentation(CompilationRepresentationFlags.ModuleSuffix)>]
+module Theme =
+    let internal mix (weight: float) (over: Color) (under: Color) =
         let channel (top: byte) (bottom: byte) =
             byte (Math.Round(float top * weight + float bottom * (1.0 - weight)))
 
-        Color.rgb (channel over.R under.R) (channel over.G under.G) (channel over.B under.B)
+        Color.rgba (channel over.R under.R) (channel over.G under.G) (channel over.B under.B) under.A
 
-    let private withAlpha (alpha: byte) (color: Color) =
+    let internal withAlpha (alpha: byte) (color: Color) =
         Color.rgba color.R color.G color.B alpha
-
-    type private Ramp =
-        { Background: float
-          Surface: float
-          Raised: float
-          Hover: float
-          Pressed: float
-          Border: float
-          Disabled: float
-          Primary: float
-          Dim: float
-          Secondary: float
-          Muted: float
-          DisabledText: float
-          Tooltip: float
-          TooltipText: float
-          Status: float
-          StatusChroma: float
-          Syntax: float
-          SyntaxChroma: float
-          Ansi: float
-          AnsiBright: float }
-
-    let private darkRamp =
-        { Background = 0.165
-          Surface = 0.19
-          Raised = 0.225
-          Hover = 0.26
-          Pressed = 0.21
-          Border = 0.29
-          Disabled = 0.2
-          Primary = 0.93
-          Dim = 0.86
-          Secondary = 0.76
-          Muted = 0.66
-          DisabledText = 0.5
-          Tooltip = 0.32
-          TooltipText = 0.95
-          Status = 0.74
-          StatusChroma = 0.15
-          Syntax = 0.8
-          SyntaxChroma = 0.12
-          Ansi = 0.72
-          AnsiBright = 0.82 }
-
-    let private lightRamp =
-        { Background = 0.975
-          Surface = 1.0
-          Raised = 0.955
-          Hover = 0.93
-          Pressed = 0.905
-          Border = 0.9
-          Disabled = 0.965
-          Primary = 0.22
-          Dim = 0.32
-          Secondary = 0.43
-          Muted = 0.5
-          DisabledText = 0.68
-          Tooltip = 0.27
-          TooltipText = 0.97
-          Status = 0.5
-          StatusChroma = 0.16
-          Syntax = 0.47
-          SyntaxChroma = 0.15
-          Ansi = 0.5
-          AnsiBright = 0.42 }
-
-    let private accessibleAccent (variant: ThemeVariant) (background: Color) (accent: Color) =
-        let lightness, chroma, hue = Oklch.ofColor accent
-        let step = if variant = Dark then 0.01 else -0.01
-
-        let rec adjust lightness attempts =
-            let candidate = Oklch.toColor lightness chroma hue
-
-            if Contrast.ratio candidate background >= Contrast.LargeTextRatio || attempts = 0 then
-                candidate
-            else
-                adjust (lightness + step) (attempts - 1)
-
-        if Contrast.ratio accent background >= Contrast.LargeTextRatio then
-            accent
-        else
-            adjust lightness 80
 
     let private textStyle family size color : ThemeTextStyle =
         { FontFamily = family
@@ -220,92 +99,81 @@ module ThemeRecipe =
           Bold = false
           Italic = false }
 
-    let build (recipe: ThemeRecipe) : Theme =
-        let ramp = if recipe.Variant = Dark then darkRamp else lightRamp
+    /// Derives every control style from a palette. Density picks the metrics; `radius` rounds controls.
+    let fromPalette (name: string) (density: ThemeDensity) (radius: float32) (palette: ThemePalette) : Theme =
+        let dark = palette.Variant = Dark
+        let background = palette.Background
+        let surface = palette.Surface
+        let raised = palette.SurfaceRaised
+        let hover = palette.Hover
+        let pressed = palette.Pressed
+        let border = palette.Border
+        let disabledBackground = palette.DisabledSurface
+        let primaryText = palette.Text
+        let secondaryText = palette.TextSecondary
+        let mutedText = palette.TextMuted
+        let disabledText = palette.DisabledText
+        let accent = palette.Accent
+        let onAccent = palette.OnAccent
+        let _, accentChroma, accentHue = Oklch.ofColor accent
+        let accentSubtle = mix (if dark then 0.22 else 0.14) accent surface
+        let _, neutralChroma, neutralHue = Oklch.ofColor background
 
         let neutral lightness =
-            Oklch.toColor lightness recipe.NeutralChroma recipe.NeutralHue
-
-        let tinted lightness =
-            Oklch.toColor lightness (recipe.NeutralChroma * 0.5) recipe.NeutralHue
-
-        let background = neutral ramp.Background
-        let surface = neutral ramp.Surface
-        let raised = neutral ramp.Raised
-        let hover = neutral ramp.Hover
-        let pressed = neutral ramp.Pressed
-        let border = neutral ramp.Border
-        let disabledBackground = neutral ramp.Disabled
-        let primaryText = tinted ramp.Primary
-        let dimText = tinted ramp.Dim
-        let secondaryText = tinted ramp.Secondary
-        let mutedText = tinted ramp.Muted
-        let disabledText = tinted ramp.DisabledText
-
-        let accent = accessibleAccent recipe.Variant background recipe.Accent
-        let accentLightness, accentChroma, accentHue = Oklch.ofColor accent
-        let accentShift = if recipe.Variant = Dark then 0.06 else -0.06
-
-        let accentHover =
-            Oklch.toColor (accentLightness + accentShift) accentChroma accentHue
-
-        let accentSubtle = mix (if recipe.Variant = Dark then 0.22 else 0.14) accent surface
-
-        let onAccent =
-            [ Color.White; neutral 0.16; Color.Black ]
-            |> List.find (fun candidate ->
-                candidate = Color.Black
-                || Contrast.ratio candidate accent >= Contrast.NormalTextRatio)
-
-        let status hue =
-            Oklch.toColor ramp.Status ramp.StatusChroma hue
-
-        let danger = status 25.0
-        let success = status 150.0
-        let warning = status 75.0
-        let info = status 235.0
+            Oklch.toColor lightness neutralChroma neutralHue
 
         let syntax offset =
-            Oklch.toColor ramp.Syntax ramp.SyntaxChroma ((accentHue + offset) % 360.0)
+            Oklch.toColor (if dark then 0.8 else 0.47) (if dark then 0.12 else 0.15) ((accentHue + offset) % 360.0)
 
-        let ansi lightness hue =
-            Oklch.toColor lightness ramp.StatusChroma hue
+        let ansi bright hue =
+            let lightness =
+                match dark, bright with
+                | true, false -> 0.72
+                | true, true -> 0.82
+                | false, false -> 0.5
+                | false, true -> 0.42
+
+            Oklch.toColor lightness (if dark then 0.15 else 0.16) hue
+
+        ignore accentChroma
 
         let metrics =
             let baseline =
-                match recipe.Density with
+                match density with
                 | Compact -> ThemeMetrics.Compact
                 | Comfortable -> ThemeMetrics.Comfortable
 
             { baseline with
-                ControlRadius = recipe.Radius }
+                ControlRadius = radius
+                CardRadius = radius + 2f }
 
-        let ui = recipe.UiFamily
-        let primary = textStyle ui 16f primaryText
-        let secondary = textStyle ui 14f secondaryText
-        let muted = textStyle ui 12f mutedText
+        let ui = palette.UiFamily
 
         let text =
-            { Primary = primary
-              Secondary = secondary
-              Muted = muted
-              Dim = textStyle ui 14f dimText
+            { Primary = textStyle ui 16f primaryText
+              Secondary = textStyle ui 14f secondaryText
+              Muted = textStyle ui 12f mutedText
+              Dim = textStyle ui 12f palette.TextDim
+              Faint = textStyle ui 12f palette.TextFaint
               OnAccent = textStyle ui 14f onAccent }
 
-        let heading size color : ThemeTextStyle =
-            { textStyle ui size color with
+        let heading family size color : ThemeTextStyle =
+            { textStyle family size color with
                 Bold = true }
 
         let typography =
-            { Display = heading 24f primaryText
-              Title = heading 20f primaryText
-              Heading = heading 16f primaryText
-              Body = primary
+            { Display = heading palette.DisplayFamily 24f primaryText
+              Title = heading palette.DisplayFamily 20f primaryText
+              Heading = heading ui 16f primaryText
+              Body = textStyle ui 14f primaryText
               Label = textStyle ui 12f secondaryText
               Caption = textStyle ui 11f mutedText
-              Code = textStyle recipe.MonoFamily 13f primaryText
+              Overline = heading ui 10.5f mutedText
+              Code = textStyle palette.MonoFamily 13f primaryText
               UiFamily = ui
-              MonoFamily = recipe.MonoFamily }
+              DisplayFamily = palette.DisplayFamily
+              MonoFamily = palette.MonoFamily
+              UppercaseTitles = false }
 
         let state background foreground border =
             { Background = background
@@ -315,7 +183,7 @@ module ThemeRecipe =
         let transparent = Color.Transparent
 
         let selectedText =
-            if recipe.Variant = Dark then
+            if dark then
                 primaryText
             else
                 Oklch.toColor 0.3 0.12 accentHue
@@ -333,18 +201,49 @@ module ThemeRecipe =
                 minHeight
                 minWidth
 
-        let button =
+        let disabledButton = state disabledBackground disabledText disabledText
+
+        let button normal hovered pressedState =
             ThemeControl.create
-                (state raised primaryText border)
-                (state hover primaryText mutedText)
-                (state pressed primaryText accent)
+                normal
+                hovered
+                pressedState
                 (state accent onAccent accent)
-                (state disabledBackground disabledText disabledText)
-                (state raised primaryText accent)
+                disabledButton
+                { normal with Border = palette.Accent }
                 metrics.ControlRadius
                 (Edges.Uniform 8f)
                 metrics.ButtonHeight
                 0f
+
+        let buttons =
+            { Primary =
+                button
+                    (state accent onAccent accent)
+                    (state palette.AccentHover onAccent palette.AccentHover)
+                    (state palette.AccentPressed onAccent palette.AccentPressed)
+              Secondary =
+                button
+                    (state raised primaryText palette.BorderStrong)
+                    (state hover primaryText mutedText)
+                    (state pressed primaryText accent)
+              Ghost =
+                { control
+                      transparent
+                      hover
+                      raised
+                      primaryText
+                      metrics.ControlRadius
+                      (Edges.Uniform 6f)
+                      metrics.ButtonHeight
+                      0f with
+                    Normal = state transparent secondaryText transparent
+                    Disabled = state transparent disabledText transparent }
+              Danger =
+                button
+                    (state palette.Danger onAccent palette.Danger)
+                    (state (mix 0.85 palette.Danger primaryText) onAccent palette.Danger)
+                    (state (mix 0.8 palette.Danger background) onAccent palette.Danger) }
 
         let field =
             ThemeControl.create
@@ -372,28 +271,31 @@ module ThemeRecipe =
                 metrics.CheckboxSize
                 metrics.CheckboxSize
 
-        let overlay = Color.rgba 0uy 0uy 0uy (if recipe.Variant = Dark then 160uy else 80uy)
+        let overlay = Color.rgba 0uy 0uy 0uy (if dark then 160uy else 80uy)
 
-        let tooltipBackground = neutral ramp.Tooltip
-        let tooltipText = tinted ramp.TooltipText
-
-        { Name = recipe.Name
-          Variant = recipe.Variant
-          Density = recipe.Density
+        { Name = name
+          Variant = palette.Variant
+          Density = density
           Background = background
           Surface = surface
           SurfaceRaised = raised
+          SurfaceSunken = palette.SurfaceSunken
           Accent =
             { Primary = accent
-              Hover = accentHover
+              Hover = palette.AccentHover
+              Pressed = palette.AccentPressed
               Subtle = accentSubtle }
           Text = text
-          Border = { Default = border; Width = 1f }
+          Border =
+            { Default = border
+              Strong = palette.BorderStrong
+              Width = 1f }
           BorderWidth = metrics.BorderWidth
-          Danger = danger
-          Success = success
-          Warning = warning
-          Info = info
+          Danger = palette.Danger
+          Success = palette.Success
+          Warning = palette.Warning
+          Info = palette.Info
+          Highlight = palette.Highlight
           CornerRadius = metrics.ControlRadius
           Gap = metrics.SpacingMd
           Input =
@@ -416,7 +318,7 @@ module ThemeRecipe =
               Fill = accent
               Thumb = primaryText
               ThumbHover = Color.White
-              ThumbPressed = accentHover
+              ThumbPressed = palette.AccentHover
               DisabledTrack = disabledBackground
               DisabledFill = border
               DisabledThumb = disabledText
@@ -430,25 +332,15 @@ module ThemeRecipe =
               DisabledBackground = disabledBackground
               DisabledForeground = disabledText }
           Chrome =
-            { MenuBar = background
-              Toolbar = background
-              Sidebar = background
-              StatusBar = background
+            { MenuBar = palette.Chrome
+              Toolbar = palette.Chrome
+              Sidebar = palette.Chrome
+              StatusBar = palette.Chrome
               Canvas = surface
               Border = border }
           Typography = typography
           Metrics = metrics
-          Button = button
-          GhostButton =
-            control
-                transparent
-                hover
-                raised
-                primaryText
-                metrics.ControlRadius
-                (Edges.Uniform 6f)
-                metrics.ButtonHeight
-                0f
+          Buttons = buttons
           TextField = field
           Checkbox = check
           RadioButton =
@@ -479,13 +371,13 @@ module ThemeRecipe =
                 0f
           Tooltip =
             ThemeControl.simple
-                tooltipBackground
-                tooltipText
-                tooltipBackground
-                tooltipBackground
-                tooltipBackground
-                tooltipBackground
-                tooltipBackground
+                palette.Tooltip
+                palette.TooltipText
+                palette.Tooltip
+                palette.Tooltip
+                palette.Tooltip
+                palette.Tooltip
+                palette.Tooltip
                 disabledText
                 accent
                 metrics.ControlRadius
@@ -544,16 +436,16 @@ module ThemeRecipe =
               Selection = withAlpha 70uy accent
               Gutter = surface }
           Diff =
-            { Addition = success
-              Deletion = danger
+            { Addition = palette.Success
+              Deletion = palette.Danger
               Hunk = accent
               Header = primaryText
               Context = secondaryText }
           Output =
-            { Info = info
-              Success = success
-              Warning = warning
-              Error = danger
+            { Info = palette.Info
+              Success = palette.Success
+              Warning = palette.Warning
+              Error = palette.Danger
               Text = primaryText
               Background = surface }
           Terminal =
@@ -563,23 +455,23 @@ module ThemeRecipe =
               CursorText = onAccent
               Selection = withAlpha 90uy accent
               SelectionText = primaryText
-              Black = neutral (if recipe.Variant = Dark then 0.3 else 0.25)
-              Red = ansi ramp.Ansi 25.0
-              Green = ansi ramp.Ansi 145.0
-              Yellow = ansi ramp.Ansi 90.0
-              Blue = ansi ramp.Ansi 255.0
-              Magenta = ansi ramp.Ansi 325.0
-              Cyan = ansi ramp.Ansi 200.0
-              White = neutral (if recipe.Variant = Dark then 0.8 else 0.55)
-              BrightBlack = neutral (if recipe.Variant = Dark then 0.5 else 0.4)
-              BrightRed = ansi ramp.AnsiBright 25.0
-              BrightGreen = ansi ramp.AnsiBright 145.0
-              BrightYellow = ansi ramp.AnsiBright 90.0
-              BrightBlue = ansi ramp.AnsiBright 255.0
-              BrightMagenta = ansi ramp.AnsiBright 325.0
-              BrightCyan = ansi ramp.AnsiBright 200.0
-              BrightWhite = neutral (if recipe.Variant = Dark then 0.96 else 0.18)
-              FontFamily = recipe.MonoFamily
+              Black = neutral (if dark then 0.3 else 0.25)
+              Red = ansi false 25.0
+              Green = ansi false 145.0
+              Yellow = ansi false 90.0
+              Blue = ansi false 255.0
+              Magenta = ansi false 325.0
+              Cyan = ansi false 200.0
+              White = neutral (if dark then 0.8 else 0.55)
+              BrightBlack = neutral (if dark then 0.5 else 0.4)
+              BrightRed = ansi true 25.0
+              BrightGreen = ansi true 145.0
+              BrightYellow = ansi true 90.0
+              BrightBlue = ansi true 255.0
+              BrightMagenta = ansi true 325.0
+              BrightCyan = ansi true 200.0
+              BrightWhite = neutral (if dark then 0.96 else 0.18)
+              FontFamily = palette.MonoFamily
               FontSize = 13f
               LineHeight = 1.3f
               Padding = 8f }
@@ -595,6 +487,185 @@ module ThemeRecipe =
               Radius = metrics.ControlRadius }
           Overlay = overlay
           Grid = withAlpha 28uy mutedText }
+
+module ThemeRecipe =
+    let ember =
+        { Name = "Ember"
+          Variant = Dark
+          NeutralHue = 285.0
+          NeutralChroma = 0.008
+          Accent = Color.rgb 255uy 122uy 69uy
+          Radius = 6f
+          Density = Comfortable
+          UiFamily = "Inter"
+          MonoFamily = "JetBrains Mono" }
+
+    let paper =
+        { Name = "Paper"
+          Variant = Light
+          NeutralHue = 85.0
+          NeutralChroma = 0.010
+          Accent = Color.rgb 43uy 89uy 195uy
+          Radius = 4f
+          Density = Comfortable
+          UiFamily = "Inter"
+          MonoFamily = "JetBrains Mono" }
+
+    let graphite =
+        { Name = "Graphite"
+          Variant = Dark
+          NeutralHue = 250.0
+          NeutralChroma = 0.022
+          Accent = Color.rgb 79uy 209uy 197uy
+          Radius = 3f
+          Density = Compact
+          UiFamily = "Inter"
+          MonoFamily = "JetBrains Mono" }
+
+    let stock = [ ember; paper; graphite ]
+
+    let tryFind (name: string) =
+        stock
+        |> List.tryFind (fun recipe -> String.Equals(recipe.Name, name, StringComparison.OrdinalIgnoreCase))
+
+    type private Ramp =
+        { Background: float
+          Sunken: float
+          Surface: float
+          Raised: float
+          Hover: float
+          Pressed: float
+          Border: float
+          BorderStrong: float
+          Disabled: float
+          Primary: float
+          Secondary: float
+          Muted: float
+          Dim: float
+          Faint: float
+          DisabledText: float
+          Tooltip: float
+          TooltipText: float
+          Status: float
+          StatusChroma: float }
+
+    let private darkRamp =
+        { Background = 0.165
+          Sunken = 0.175
+          Surface = 0.19
+          Raised = 0.225
+          Hover = 0.26
+          Pressed = 0.21
+          Border = 0.29
+          BorderStrong = 0.37
+          Disabled = 0.2
+          Primary = 0.93
+          Secondary = 0.76
+          Muted = 0.66
+          Dim = 0.6
+          Faint = 0.54
+          DisabledText = 0.5
+          Tooltip = 0.32
+          TooltipText = 0.95
+          Status = 0.74
+          StatusChroma = 0.15 }
+
+    let private lightRamp =
+        { Background = 0.975
+          Sunken = 0.965
+          Surface = 1.0
+          Raised = 0.955
+          Hover = 0.93
+          Pressed = 0.905
+          Border = 0.9
+          BorderStrong = 0.8
+          Disabled = 0.965
+          Primary = 0.22
+          Secondary = 0.43
+          Muted = 0.5
+          Dim = 0.55
+          Faint = 0.6
+          DisabledText = 0.68
+          Tooltip = 0.27
+          TooltipText = 0.97
+          Status = 0.5
+          StatusChroma = 0.16 }
+
+    let private accessibleAccent (variant: ThemeVariant) (background: Color) (accent: Color) =
+        let lightness, chroma, hue = Oklch.ofColor accent
+        let step = if variant = Dark then 0.01 else -0.01
+
+        let rec adjust lightness attempts =
+            let candidate = Oklch.toColor lightness chroma hue
+
+            if Contrast.ratio candidate background >= Contrast.LargeTextRatio || attempts = 0 then
+                candidate
+            else
+                adjust (lightness + step) (attempts - 1)
+
+        if Contrast.ratio accent background >= Contrast.LargeTextRatio then
+            accent
+        else
+            adjust lightness 80
+
+    /// The palette a recipe stands for: neutrals on one hue, an accessible accent, status hues.
+    let palette (recipe: ThemeRecipe) : ThemePalette =
+        let ramp = if recipe.Variant = Dark then darkRamp else lightRamp
+
+        let neutral lightness =
+            Oklch.toColor lightness recipe.NeutralChroma recipe.NeutralHue
+
+        let tinted lightness =
+            Oklch.toColor lightness (recipe.NeutralChroma * 0.5) recipe.NeutralHue
+
+        let background = neutral ramp.Background
+        let accent = accessibleAccent recipe.Variant background recipe.Accent
+        let accentLightness, accentChroma, accentHue = Oklch.ofColor accent
+        let accentShift = if recipe.Variant = Dark then 0.06 else -0.06
+
+        let onAccent =
+            [ Color.White; neutral 0.16; Color.Black ]
+            |> List.find (fun candidate ->
+                candidate = Color.Black
+                || Contrast.ratio candidate accent >= Contrast.NormalTextRatio)
+
+        let status hue =
+            Oklch.toColor ramp.Status ramp.StatusChroma hue
+
+        { Variant = recipe.Variant
+          Background = background
+          Chrome = background
+          Surface = neutral ramp.Surface
+          SurfaceRaised = neutral ramp.Raised
+          SurfaceSunken = neutral ramp.Sunken
+          Hover = neutral ramp.Hover
+          Pressed = neutral ramp.Pressed
+          Border = neutral ramp.Border
+          BorderStrong = neutral ramp.BorderStrong
+          Text = tinted ramp.Primary
+          TextSecondary = tinted ramp.Secondary
+          TextMuted = tinted ramp.Muted
+          TextDim = tinted ramp.Dim
+          TextFaint = tinted ramp.Faint
+          Accent = accent
+          AccentHover = Oklch.toColor (accentLightness + accentShift) accentChroma accentHue
+          AccentPressed = Oklch.toColor (accentLightness - accentShift) accentChroma accentHue
+          OnAccent = onAccent
+          Info = status 235.0
+          Success = status 150.0
+          Warning = status 75.0
+          Danger = status 25.0
+          Highlight = status 350.0
+          DisabledSurface = neutral ramp.Disabled
+          DisabledText = tinted ramp.DisabledText
+          Tooltip = neutral ramp.Tooltip
+          TooltipText = tinted ramp.TooltipText
+          UiFamily = recipe.UiFamily
+          DisplayFamily = recipe.UiFamily
+          MonoFamily = recipe.MonoFamily }
+
+    let build (recipe: ThemeRecipe) : Theme =
+        Theme.fromPalette recipe.Name recipe.Density recipe.Radius (palette recipe)
 
 [<AutoOpen>]
 module ThemeDefaults =

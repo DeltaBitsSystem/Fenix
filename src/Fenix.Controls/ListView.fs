@@ -91,14 +91,7 @@ module ListView =
           Width = dimensionOr 200f element.Style.Width
           Height = dimensionOr 200f element.Style.Height }
 
-    let create
-        (theme: ExtendedTheme)
-        (items: string list)
-        (selectedIndex: int)
-        (props: Prop list)
-        (onSelected: int -> unit)
-        : Element =
-        let scrollbarWidth = theme.Scrollbar.Width
+    let create (items: string list) (selectedIndex: int) (props: Prop list) (onSelected: int -> unit) : Element =
         let elem = { Element.Default with Kind = ListView }
 
         let elem = List.fold (fun e p -> p e) elem props
@@ -138,6 +131,8 @@ module ListView =
             (mt: string -> TextStyle -> TextMetrics)
             =
             renderedRect <- Some result.Rect
+            let theme = element.Theme |> Option.defaultValue Theme.Default
+            let scrollbarWidth = theme.Scrollbar.Width
 
             let background = element.Background |> Option.defaultValue { Color = theme.Surface }
 
@@ -227,7 +222,6 @@ module ListView =
 
         { elem with
             Extra = extra
-            Theme = Some theme
             RenderCallback = Some renderCallback
             OnClick =
                 if enabled then

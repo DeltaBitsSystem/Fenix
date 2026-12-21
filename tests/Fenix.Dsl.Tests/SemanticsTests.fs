@@ -25,7 +25,7 @@ let private style size color : TextStyle =
       Bold = false
       Italic = false }
 
-let private theme = ExtendedTheme.Default
+let private theme = Theme.Default
 
 let tests =
     testList

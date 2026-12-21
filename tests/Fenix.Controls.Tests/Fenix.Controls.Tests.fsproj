@@ -28,6 +28,7 @@
     <Compile Include="SearchPanelTests.fs" />
     <Compile Include="StudioSurfaceTests.fs" />
     <Compile Include="AccessibilityTests.fs" />
+    <Compile Include="DesignSystemTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

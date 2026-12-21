@@ -19,18 +19,11 @@ module RadioButton =
         | Some(:? bool as value) -> value
         | _ -> false
 
-    let create
-        (theme: ExtendedTheme)
-        (isSelected: bool)
-        (label: string)
-        (props: Prop list)
-        (onChanged: bool -> unit)
-        : Element =
+    let create (isSelected: bool) (label: string) (props: Prop list) (onChanged: bool -> unit) : Element =
         let elem =
             { Element.Default with
                 Kind = RadioButton
-                Text = Some label
-                Key = Some("rb." + label) }
+                Text = Some label }
 
         let elem = List.fold (fun e p -> p e) elem props
         let enabled = isEnabled elem
@@ -49,6 +42,7 @@ module RadioButton =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let enabled = isEnabled element
             let hovered = enabled && flag ElementKeys.IsHovered element
             let pressed = enabled && flag ElementKeys.IsPressed element
@@ -113,7 +107,6 @@ module RadioButton =
 
         { elem with
             Extra = extra
-            Theme = Some theme
             RenderCallback = Some renderCallback
             OnClick =
                 if enabled then

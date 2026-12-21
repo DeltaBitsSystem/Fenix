@@ -10,7 +10,7 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Platform
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 type private NullCanvas() =
     interface ICanvas with
@@ -113,7 +113,7 @@ let tests =
                           { LayoutProps.Default with
                               MinWidth = Some 160f } }
 
-              let splitter = Splitter.create theme Horizontal 0.25f [] first Element.Default
+              let splitter = Splitter.create Horizontal 0.25f [] first Element.Default
 
               let measure _ _ : TextMetrics =
                   { Width = 0f
@@ -142,13 +142,13 @@ let tests =
                   layout.Children.[0].Rect.Width, layout.Children.[2].Rect.Width
 
               let firstWidth, secondWidth =
-                  widths (Splitter.docked theme Horizontal DockFirst 260f [] Element.Default Element.Default)
+                  widths (Splitter.docked Horizontal DockFirst 260f [] Element.Default Element.Default)
 
               Expect.floatClose Accuracy.medium (float firstWidth) 260.0 "Docked first pane"
               Expect.floatClose Accuracy.medium (float secondWidth) (float (740f - Splitter.dividerHitSize)) "Rest"
 
               let firstWidth, secondWidth =
-                  widths (Splitter.docked theme Horizontal DockSecond 300f [] Element.Default Element.Default)
+                  widths (Splitter.docked Horizontal DockSecond 300f [] Element.Default Element.Default)
 
               Expect.floatClose Accuracy.medium (float secondWidth) 300.0 "Docked second pane"
               Expect.floatClose Accuracy.medium (float firstWidth) (float (700f - Splitter.dividerHitSize)) "Rest"
@@ -159,7 +159,6 @@ let tests =
 
                   let splitter =
                       Splitter.docked
-                          theme
                           Horizontal
                           side
                           300f
@@ -183,30 +182,30 @@ let tests =
           test "Splitter.create returns Element with Kind = Box" {
               let first = Element.Default
               let second = Element.Default
-              let elem = Splitter.create theme Horizontal 0.5f [] first second
+              let elem = Splitter.create Horizontal 0.5f [] first second
               Expect.equal elem.Kind Box "Kind should be Box"
           }
 
           test "Splitter.create has 3 children (first, divider, second)" {
               let first = Element.Default
               let second = Element.Default
-              let elem = Splitter.create theme Horizontal 0.5f [] first second
+              let elem = Splitter.create Horizontal 0.5f [] first second
               Expect.hasLength elem.Children 3 "Should have 3 children"
           }
 
           test "Splitter.create sets Key" {
-              let elem = Splitter.create theme Horizontal 0.5f [] Element.Default Element.Default
+              let elem = Splitter.create Horizontal 0.5f [] Element.Default Element.Default
               Expect.isNone elem.Key "Key should be assigned by tree identity"
           }
 
-          test "Splitter.create sets Theme" {
-              let elem = Splitter.create theme Horizontal 0.5f [] Element.Default Element.Default
-              Expect.isSome elem.Theme "Theme should be set"
+          test "Splitter.create leaves the theme to the runtime" {
+              let elem = Splitter.create Horizontal 0.5f [] Element.Default Element.Default
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
           test "Splitter.create applies props" {
               let elem =
-                  Splitter.create theme Horizontal 0.5f [ width 800f ] Element.Default Element.Default
+                  Splitter.create Horizontal 0.5f [ width 800f ] Element.Default Element.Default
 
               Expect.equal elem.Style.Width (Some(Dim.Px 800f)) "Width prop should be applied"
           }
@@ -220,17 +219,17 @@ let tests =
                   { Element.Default with
                       Style = { LayoutProps.Default with Grow = 1f } }
 
-              let elem = Splitter.create theme Horizontal 0.5f [] first second
+              let elem = Splitter.create Horizontal 0.5f [] first second
               Expect.equal elem.Kind Box "Should create successfully with clamped ratio"
           }
 
           test "Splitter.create with Vertical direction" {
-              let elem = Splitter.create theme Vertical 0.3f [] Element.Default Element.Default
+              let elem = Splitter.create Vertical 0.3f [] Element.Default Element.Default
               Expect.equal elem.Kind Box "Kind should be Box for vertical"
           }
           test "divider gets a stable key derived from the splitter key" {
               let elem =
-                  Splitter.create theme Horizontal 0.5f [ key "workspace" ] Element.Default Element.Default
+                  Splitter.create Horizontal 0.5f [ key "workspace" ] Element.Default Element.Default
 
               Expect.equal elem.Key (Some "workspace") "Container keeps the user key"
               Expect.equal elem.Children.[1].Key (Some "workspace.divider") "Divider derives from the container key"
@@ -240,7 +239,6 @@ let tests =
 
               let splitter =
                   Splitter.create
-                      theme
                       Horizontal
                       0.5f
                       [ key "drag-width"
@@ -262,7 +260,6 @@ let tests =
 
               let splitter =
                   Splitter.create
-                      theme
                       Horizontal
                       0.5f
                       [ key "drag-min"; onValueChanged (fun value -> reported <- value :: reported) ]
@@ -282,7 +279,6 @@ let tests =
 
               let splitter =
                   Splitter.create
-                      theme
                       Vertical
                       0.5f
                       [ key "drag-height"
@@ -299,11 +295,9 @@ let tests =
               Expect.equal (List.head reported) 0.7f "Vertical drag measures y over height"
           }
           test "divider requests the resize cursor" {
-              let horizontal =
-                  Splitter.create theme Horizontal 0.5f [] Element.Default Element.Default
+              let horizontal = Splitter.create Horizontal 0.5f [] Element.Default Element.Default
 
-              let vertical =
-                  Splitter.create theme Vertical 0.5f [] Element.Default Element.Default
+              let vertical = Splitter.create Vertical 0.5f [] Element.Default Element.Default
 
               Expect.equal
                   (horizontal.Children.[1].Extra.TryFind ElementKeys.Cursor)
@@ -320,7 +314,6 @@ let tests =
 
               let splitter =
                   Splitter.create
-                      theme
                       Horizontal
                       0.5f
                       [ key "drag-width"

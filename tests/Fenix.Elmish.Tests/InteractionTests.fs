@@ -12,7 +12,7 @@ open Fenix.Elmish
 open Fenix.Elmish.Tests.Harness
 open Fenix.Controls
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 let tests =
     testList
@@ -120,9 +120,9 @@ let tests =
               let view (first, second) dispatch =
                   vstack
                       [ requestFocus "second" 1L ]
-                      [ TextInput.create theme first "" [ key "first"; width 200f; height 32f ] (fun value ->
+                      [ TextInput.create first "" [ key "first"; width 200f; height 32f ] (fun value ->
                             dispatch (value, second))
-                        TextInput.create theme second "" [ key "second"; width 200f; height 32f ] (fun value ->
+                        TextInput.create second "" [ key "second"; width 200f; height 32f ] (fun value ->
                             dispatch (first, value)) ]
 
               let update value _ =
@@ -186,7 +186,7 @@ let tests =
               let view (text: string) (dispatch: string -> unit) =
                   vstack
                       []
-                      [ TextInput.create theme text "Name" [ key "name"; width 200f; height 32f ] (fun value ->
+                      [ TextInput.create text "Name" [ key "name"; width 200f; height 32f ] (fun value ->
                             changes <- value :: changes
                             dispatch value) ]
 
@@ -221,7 +221,7 @@ let tests =
               let view (value: float32) (dispatch: float32 -> unit) =
                   vstack
                       []
-                      [ Slider.create theme value 0f 100f [ key "slider"; width 200f; height 20f ] (fun next ->
+                      [ Slider.create value 0f 100f [ key "slider"; width 200f; height 20f ] (fun next ->
                             values <- next :: values
                             dispatch next) ]
 
@@ -254,7 +254,7 @@ let tests =
               let view (checked': bool) (dispatch: bool -> unit) =
                   vstack
                       []
-                      [ Checkbox.create theme checked' "Enable" [ key "check"; width 200f; height 32f ] (fun value ->
+                      [ Checkbox.create checked' "Enable" [ key "check"; width 200f; height 32f ] (fun value ->
                             toggles <- value :: toggles
                             dispatch value) ]
 
@@ -288,9 +288,9 @@ let tests =
                   vstack
                       []
                       [ ComboBox.create
-                            theme
-                            [ "One"; "Two"; "Three" ]
-                            index
+                            (ComboBox.indexed [ "One"; "Two"; "Three" ])
+                            (Some index)
+                            ""
                             [ key "combo"; width 200f; height 32f ]
                             (fun next ->
                                 picks <- next :: picks
@@ -324,7 +324,6 @@ let tests =
                   vstack
                       []
                       [ TabControl.create
-                            theme
                             [ "One", text "one" []; "Two", text "two" [] ]
                             active
                             [ key "tabs"; width 320f; height 120f ]
@@ -363,7 +362,7 @@ let tests =
               let view (expanded: Set<string>) (dispatch: string -> unit) =
                   vstack
                       []
-                      [ TreeView.create theme nodes expanded [ key "tree"; width 300f; height 200f ] (fun label ->
+                      [ TreeView.create nodes expanded [ key "tree"; width 300f; height 200f ] (fun label ->
                             toggles <- label :: toggles
                             dispatch label) ]
 
@@ -406,7 +405,6 @@ let tests =
                   vstack
                       []
                       [ TreeView.create
-                            theme
                             nodes
                             (Set.singleton "Root")
                             [ key "tree-selection"
@@ -448,7 +446,6 @@ let tests =
                   vstack
                       []
                       [ ListView.create
-                            theme
                             [ "Alpha"; "Beta"; "Gamma" ]
                             index
                             [ key "list"; width 200f; height 200f ]
@@ -489,7 +486,6 @@ let tests =
                   vstack
                       []
                       [ DataGrid.create
-                            theme
                             columns
                             [ box "Alpha"; box "Beta" ]
                             [ key "grid"
@@ -526,7 +522,6 @@ let tests =
                   vstack
                       []
                       [ Splitter.create
-                            theme
                             Horizontal
                             ratio
                             [ key "split"
@@ -602,7 +597,7 @@ let tests =
               let view (selected: bool) (dispatch: bool -> unit) =
                   vstack
                       []
-                      [ RadioButton.create theme selected "Option" [ key "radio"; width 160f; height 32f ] (fun next ->
+                      [ RadioButton.create selected "Option" [ key "radio"; width 160f; height 32f ] (fun next ->
                             selections <- next :: selections
                             dispatch next) ]
 
@@ -682,7 +677,6 @@ let tests =
                   vstack
                       []
                       [ DocumentTabs.create
-                            theme
                             tabs
                             "a"
                             [ key "docs"; width 300f; height 36f ]

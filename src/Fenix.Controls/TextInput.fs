@@ -70,13 +70,7 @@ module TextInput =
         member val LastPadding = 8f with get, set
         member val PressedColumn: int option = None with get, set
 
-    let private createCore
-        (forcedTheme: Theme option)
-        (text: string)
-        (placeholder: string)
-        (props: Prop list)
-        (onChanged: string -> unit)
-        : Element =
+    let create (text: string) (placeholder: string) (props: Prop list) (onChanged: string -> unit) : Element =
         let cell = StateCell("textInput")
 
         let runtime () =
@@ -143,10 +137,7 @@ module TextInput =
             =
             let rt = runtime ()
 
-            let theme =
-                element.Theme
-                |> Option.orElse forcedTheme
-                |> Option.defaultValue ExtendedTheme.Default
+            let theme = element.Theme |> Option.defaultValue Theme.Default
 
             let padding = theme.Input.Padding.Left
 
@@ -360,7 +351,6 @@ module TextInput =
 
         { elem with
             Extra = extra
-            Theme = forcedTheme
             OnTextChanged = Some handleText
             OnKeyDown = Some handleKey
             OnCopy = if masked then None else Some copyText
@@ -382,17 +372,3 @@ module TextInput =
                     match elem.Extra.TryFind "controls.invalid" with
                     | Some(:? bool as value) -> value
                     | _ -> false }
-
-    let create
-        (theme: ExtendedTheme)
-        (text: string)
-        (placeholder: string)
-        (props: Prop list)
-        (onChanged: string -> unit)
-        : Element =
-        createCore (Some theme) text placeholder props onChanged
-
-    /// Props-first form: the theme comes from the injected tree, never passed. Prefer this in
-    /// new code; `create` stays for callers that already hold a theme value.
-    let createInContext (text: string) (placeholder: string) (props: Prop list) (onChanged: string -> unit) : Element =
-        createCore None text placeholder props onChanged

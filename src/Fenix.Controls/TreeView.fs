@@ -99,17 +99,8 @@ module TreeView =
           Width = dimensionOr 220f element.Style.Width
           Height = dimensionOr 200f element.Style.Height }
 
-    let create
-        (theme: ExtendedTheme)
-        (nodes: TreeNode list)
-        (expanded: Set<string>)
-        (props: Prop list)
-        (onToggle: string -> unit)
-        : Element =
-        let elem =
-            { Element.Default with
-                Kind = TreeView
-                Key = Some "treeview" }
+    let create (nodes: TreeNode list) (expanded: Set<string>) (props: Prop list) (onToggle: string -> unit) : Element =
+        let elem = { Element.Default with Kind = TreeView }
 
         let elem = List.fold (fun e p -> p e) elem props
 
@@ -156,6 +147,7 @@ module TreeView =
             (mt: string -> TextStyle -> TextMetrics)
             =
             renderedRect <- Some result.Rect
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
             let ts2 = { ts with Size = ts.Size - 2f }
 
@@ -297,7 +289,6 @@ module TreeView =
 
         { elem with
             Extra = extra
-            Theme = Some theme
             RenderCallback = Some renderCallback
             OnClick =
                 if enabled then

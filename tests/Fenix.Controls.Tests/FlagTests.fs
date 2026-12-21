@@ -9,7 +9,7 @@ open Fenix.Dsl
 open Fenix.Dsl.Props
 open Fenix.Controls
 
-let private theme = ExtendedTheme.Default
+let private theme = Theme.Default
 
 let private layoutOf (element: Element) =
     let element = Fenix.Elmish.ElementTree.injectTheme theme element

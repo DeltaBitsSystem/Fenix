@@ -33,12 +33,12 @@ let tests =
                           "One scale"
           }
           test "diff separates metadata additions removals and hunks" {
-              let theme = ExtendedTheme.Default
+              let theme = Theme.Default
               Expect.equal (DiffViewer.lineColor theme "+added") theme.Success "Addition"
               Expect.equal (DiffViewer.lineColor theme "-removed") theme.Danger "Removal"
               Expect.equal (DiffViewer.lineColor theme "+++ file") theme.Text.Primary.Color "File header"
               Expect.equal (DiffViewer.lineColor theme "@@ -1 +1 @@") theme.Accent.Primary "Hunk"
-              let viewer = DiffViewer.create theme [ "+added" ] []
+              let viewer = DiffViewer.create [ "+added" ] []
               Expect.isSome viewer.OnScroll "Review actually scrolls"
               Expect.equal viewer.Style.Direction Direction.Column "Diff lines are stacked, not laid out horizontally"
           }

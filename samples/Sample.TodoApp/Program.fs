@@ -191,7 +191,7 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
           hstack
               [ gap 8f; padding 8f; width 460f; height 48f; align Align.Center ]
               [ TextInput.create
-                    ExtendedTheme.Default
+
                     model.InputText
                     "<type a task and press Enter>"
                     [ key "todo-input"
@@ -244,5 +244,5 @@ let main _ =
         (application :> IApplicationHost).CreateWindow("Fenix Todo App", { Width = 600f; Height = 600f })
 
     use presenter = new WebGpuSdlPresenter(host, None)
-    Render.run host presenter surfaceColor ExtendedTheme.Default mapInputToMsg view program
+    Render.run host presenter surfaceColor Theme.Default mapInputToMsg view program
     0

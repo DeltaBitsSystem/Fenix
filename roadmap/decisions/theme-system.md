@@ -3,7 +3,7 @@
 - Status: accepted (2026-11-12).
 - Context: Fenix usa hoy un `ExtendedTheme` plano de quince campos, un único tema oscuro fijo y `Render.injectTheme`, que sobrescribe cualquier tema explícito en cada frame. Los controles mezclan tokens del tema con colores, radios y tamaños hardcodeados; el Diseñador y el IDE tienen paletas propias. La investigación de KDE Plasma 6 mostró dos ideas útiles: separar el tema del comportamiento y tener una fuente única de estilos; el resto de la arquitectura de Plasma (Global Themes, color schemes, KDecoration, portales y paquetes) es específica de un desktop environment y no aplica a un toolkit.
 - Decision:
-  - El tema es un valor F# inmutable, `Theme`, definido en `Fenix.Dsl` y compilado con la aplicación. `ExtendedTheme` queda como alias de compatibilidad.
+  - El tema es un valor F# inmutable, `Theme`, definido en `Fenix.Dsl` y compilado con la aplicación.
   - Una sola fuente: tokens de color, tipografía, métricas, chrome y estilos por componente. No hay CSS, parser, selectores en strings, paquetes ni archivos de tema externos en esta etapa.
   - Los estados visuales son campos explícitos (`Normal`, `Hover`, `Pressed`, `Selected`, `Disabled`) dentro de estilos de componente tipados. No hay motor de cascada ni especificidad.
   - `Themes.dark`, `Themes.light`, `Themes.withAccent` y `Themes.withDensity` son funciones puras. `ThemeSettings` guarda `Variant`, `Accent` y `Density`; el tema resuelto no se persiste.

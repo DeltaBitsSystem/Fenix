@@ -1165,11 +1165,7 @@ module Render =
                                     inputView <- None
                                     viewDirty <- false
 
-                                let activeTheme =
-                                    if initialized then
-                                        theme stateModel
-                                    else
-                                        ExtendedTheme.Default
+                                let activeTheme = if initialized then theme stateModel else Theme.Default
 
                                 let themeChanged =
                                     match cachedTheme with
@@ -1261,7 +1257,10 @@ module Render =
                                     window.RequestFrame()
 
                                 let modalRoot = findModalRoot currentElement
-                                let modalKey = modalRoot |> Option.bind (fun element -> element.Key)
+
+                                let modalKey =
+                                    modalRoot
+                                    |> Option.map (fun element -> element.Key |> Option.defaultValue "modal")
 
                                 if modalKey <> activeModalKey then
                                     activeModalKey <- modalKey

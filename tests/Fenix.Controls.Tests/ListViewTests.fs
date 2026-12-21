@@ -9,7 +9,7 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Platform
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 type private CanvasCall =
     | DrawnText of string
@@ -103,12 +103,12 @@ let tests =
     testList
         "ListView"
         [ test "ListView.create returns Element with Kind = ListView" {
-              let elem = ListView.create theme [ "A"; "B"; "C" ] 0 [] ignore
+              let elem = ListView.create [ "A"; "B"; "C" ] 0 [] ignore
               Expect.equal elem.Kind ListView "Kind should be ListView"
           }
 
           test "ListView.create stores selectedIndex in Extra" {
-              let elem = ListView.create theme [ "X"; "Y" ] 1 [] ignore
+              let elem = ListView.create [ "X"; "Y" ] 1 [] ignore
 
               let stored =
                   elem.Extra.TryFind("controls.selectedIndex") |> Option.map (fun v -> v :?> int)
@@ -117,34 +117,34 @@ let tests =
           }
 
           test "ListView.create with empty items" {
-              let elem = ListView.create theme [] 0 [] ignore
+              let elem = ListView.create [] 0 [] ignore
               Expect.equal elem.Kind ListView "Kind should be ListView"
           }
 
           test "ListView.create applies props" {
-              let elem = ListView.create theme [ "A" ] 0 [ width 200f ] ignore
+              let elem = ListView.create [ "A" ] 0 [ width 200f ] ignore
               Expect.equal elem.Style.Width (Some(Dim.Px 200f)) "Width prop should be applied"
           }
 
-          test "ListView.create sets Theme" {
-              let elem = ListView.create theme [ "A" ] 0 [] ignore
-              Expect.isSome elem.Theme "Theme should be set"
+          test "ListView.create leaves the theme to the tree" {
+              let elem = ListView.create [ "A" ] 0 [] ignore
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
           test "ListView.create sets Key" {
-              let elem = ListView.create theme [] 0 [] ignore
+              let elem = ListView.create [] 0 [] ignore
               Expect.isNone elem.Key "Key should be assigned by tree identity"
           }
 
           test "ListView.create uses a stable key independent of the selection" {
-              let first = ListView.create theme [ "A" ] 0 [] ignore
-              let second = ListView.create theme [ "A" ] 2 [] ignore
+              let first = ListView.create [ "A" ] 0 [] ignore
+              let second = ListView.create [ "A" ] 2 [] ignore
 
               Expect.equal first.Key second.Key "The key must not include the selection"
           }
 
           test "ListView.create wires pointer, scroll and keyboard handlers" {
-              let elem = ListView.create theme [ "A" ] 0 [] ignore
+              let elem = ListView.create [ "A" ] 0 [] ignore
               Expect.isSome elem.OnPointerDown "OnPointerDown should be set"
               Expect.isSome elem.OnScroll "OnScroll should be set"
               Expect.isSome elem.OnKeyDown "OnKeyDown should be set"
@@ -216,7 +216,7 @@ let tests =
               let items = [ "A"; "B"; "C" ]
 
               let elem =
-                  ListView.create theme items 0 [ key "list-click" ] (fun index -> selected.Add index)
+                  ListView.create items 0 [ key "list-click" ] (fun index -> selected.Add index)
 
               render elem area |> ignore
               pointerDown elem 10f 48f
@@ -230,7 +230,7 @@ let tests =
               let selected = ResizeArray<int>()
 
               let elem =
-                  ListView.create theme [ "A"; "B" ] 1 [ key "list-repeat" ] (fun index -> selected.Add index)
+                  ListView.create [ "A"; "B" ] 1 [ key "list-repeat" ] (fun index -> selected.Add index)
 
               render elem area |> ignore
               pointerDown elem 10f 48f
@@ -242,7 +242,7 @@ let tests =
               let selected = ResizeArray<int>()
 
               let elem =
-                  ListView.create theme [ "A"; "B" ] 0 [ key "list-miss" ] (fun index -> selected.Add index)
+                  ListView.create [ "A"; "B" ] 0 [ key "list-miss" ] (fun index -> selected.Add index)
 
               render elem area |> ignore
               pointerDown elem 10f 150f
@@ -254,7 +254,7 @@ let tests =
           test "ListView renders only the visible rows above the virtualization threshold" {
               let items = [ for index in 0..59 -> sprintf "Item %d" index ]
 
-              let elem = ListView.create theme items 0 [ key "list-virtual" ] ignore
+              let elem = ListView.create items 0 [ key "list-virtual" ] ignore
 
               let texts = render elem area |> drawnTexts
               Expect.hasLength texts 3 "Only the rows in the 96 pixel viewport should paint"
@@ -263,7 +263,7 @@ let tests =
 
           test "ListView renders every row below the virtualization threshold" {
               let items = [ for index in 0..4 -> sprintf "Item %d" index ]
-              let elem = ListView.create theme items 0 [ key "list-short" ] ignore
+              let elem = ListView.create items 0 [ key "list-short" ] ignore
 
               let texts = render elem area |> drawnTexts
               Expect.equal texts items "Short lists should paint every row"
@@ -271,7 +271,7 @@ let tests =
 
           test "ListView wheel scrolling moves the visible window" {
               let items = [ for index in 0..59 -> sprintf "Item %d" index ]
-              let elem = ListView.create theme items 0 [ key "list-scroll" ] ignore
+              let elem = ListView.create items 0 [ key "list-scroll" ] ignore
 
               render elem area |> ignore
               scroll elem -64f
@@ -282,7 +282,7 @@ let tests =
 
           test "ListView scrolling clamps at the end" {
               let items = [ for index in 0..59 -> sprintf "Item %d" index ]
-              let elem = ListView.create theme items 0 [ key "list-scroll-end" ] ignore
+              let elem = ListView.create items 0 [ key "list-scroll-end" ] ignore
 
               render elem area |> ignore
               scroll elem -100000f
@@ -293,7 +293,7 @@ let tests =
 
           test "ListView scrolling clamps at the top" {
               let items = [ for index in 0..59 -> sprintf "Item %d" index ]
-              let elem = ListView.create theme items 0 [ key "list-scroll-top" ] ignore
+              let elem = ListView.create items 0 [ key "list-scroll-top" ] ignore
 
               render elem area |> ignore
               scroll elem 500f
@@ -306,7 +306,7 @@ let tests =
               let selected = ResizeArray<int>()
 
               let elem =
-                  ListView.create theme [ "A"; "B"; "C" ] -1 [ key "list-keys" ] (fun index -> selected.Add index)
+                  ListView.create [ "A"; "B"; "C" ] -1 [ key "list-keys" ] (fun index -> selected.Add index)
 
               render elem area |> ignore
               elem.OnKeyDown.Value ArrowDown noModifiers
@@ -323,7 +323,7 @@ let tests =
               let items = [ for index in 0..59 -> sprintf "Item %d" index ]
 
               let elem =
-                  ListView.create theme items 0 [ key "list-disabled"; disabled ] (fun index -> selected.Add index)
+                  ListView.create items 0 [ key "list-disabled"; disabled ] (fun index -> selected.Add index)
 
               render elem area |> ignore
               pointerDown elem 10f 48f
@@ -338,6 +338,6 @@ let tests =
           }
 
           test "ListView key prop overrides the stable default" {
-              let elem = ListView.create theme [] 0 [ key "files" ] ignore
+              let elem = ListView.create [] 0 [ key "files" ] ignore
               Expect.equal elem.Key (Some "files") "The key prop should win"
           } ]

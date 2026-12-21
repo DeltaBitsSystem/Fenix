@@ -9,7 +9,7 @@ open Fenix.Dsl
 open Fenix.Dsl.Props
 open Fenix.Controls
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 type private CanvasCall =
     | Clipped of Rect
@@ -116,18 +116,18 @@ let private drawnTexts (canvas: RecordingCanvas) =
         | _ -> None)
 
 let private scrollIn (store: ControlStateStore) keyName =
-    ControlState.resolve store (ScrollContainer.create theme [ key keyName ] [])
+    ControlState.resolve store (ScrollContainer.create [ key keyName ] [])
 
 let tests =
     testList
         "ScrollContainer"
         [ test "ScrollContainer.create returns Element with Kind = ScrollContainer" {
-              let elem = ScrollContainer.create theme [] []
+              let elem = ScrollContainer.create [] []
               Expect.equal elem.Kind ScrollContainer "Kind should be ScrollContainer"
           }
 
           test "ScrollContainer.create stores scrollX in Extra" {
-              let elem = ScrollContainer.create theme [] []
+              let elem = ScrollContainer.create [] []
 
               let stored =
                   elem.Extra.TryFind("controls.scrollX") |> Option.map (fun v -> v :?> float32)
@@ -136,7 +136,7 @@ let tests =
           }
 
           test "ScrollContainer.create stores scrollY in Extra" {
-              let elem = ScrollContainer.create theme [] []
+              let elem = ScrollContainer.create [] []
 
               let stored =
                   elem.Extra.TryFind("controls.scrollY") |> Option.map (fun v -> v :?> float32)
@@ -145,38 +145,38 @@ let tests =
           }
 
           test "ScrollContainer.create scrolls vertically by default" {
-              let elem = ScrollContainer.create theme [] []
+              let elem = ScrollContainer.create [] []
               Expect.equal elem.Style.Direction Direction.Column "Default direction should be Column"
           }
 
           test "ScrollContainer.create respects an explicit direction" {
-              let elem = ScrollContainer.create theme [ direction Direction.Row ] []
+              let elem = ScrollContainer.create [ direction Direction.Row ] []
               Expect.equal elem.Style.Direction Direction.Row "Direction prop should win"
           }
 
           test "ScrollContainer.create sets Overflow to Scroll" {
-              let elem = ScrollContainer.create theme [] []
+              let elem = ScrollContainer.create [] []
               Expect.equal elem.Style.Overflow Overflow.Scroll "Overflow should be Scroll"
           }
 
           test "ScrollContainer.create with children" {
               let child = Element.Default
-              let elem = ScrollContainer.create theme [] [ child ]
+              let elem = ScrollContainer.create [] [ child ]
               Expect.hasLength elem.Children 1 "Should have 1 child"
           }
 
           test "ScrollContainer.create applies props" {
-              let elem = ScrollContainer.create theme [ width 400f ] []
+              let elem = ScrollContainer.create [ width 400f ] []
               Expect.equal elem.Style.Width (Some(Dim.Px 400f)) "Width prop should be applied"
           }
 
-          test "ScrollContainer.create sets Theme" {
-              let elem = ScrollContainer.create theme [] []
-              Expect.isSome elem.Theme "Theme should be set"
+          test "ScrollContainer.create leaves the theme to the runtime" {
+              let elem = ScrollContainer.create [] []
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
           test "ScrollContainer.create has OnScroll handler" {
-              let elem = ScrollContainer.create theme [] []
+              let elem = ScrollContainer.create [] []
               Expect.isSome elem.OnScroll "OnScroll should be set"
           }
 
@@ -272,11 +272,11 @@ let tests =
           }
 
           test "scroll offsets are independent per stable key" {
-              let first = ScrollContainer.create theme [ key "scroll-a" ] []
+              let first = ScrollContainer.create [ key "scroll-a" ] []
               render first viewport tallContent |> ignore
               first.OnScroll.Value -40f
 
-              let second = ScrollContainer.create theme [ key "scroll-b" ] []
+              let second = ScrollContainer.create [ key "scroll-b" ] []
               let canvas = render second viewport tallContent
 
               Expect.isEmpty (transformed canvas) "An untouched key has no offset"
@@ -302,7 +302,7 @@ let tests =
           }
 
           test "overflowing content paints a track and a proportional thumb" {
-              let element = ScrollContainer.create theme [ key "scrollbar-visible" ] []
+              let element = ScrollContainer.create [ key "scrollbar-visible" ] []
               let canvas = render element viewport tallContent
               let bars = rounded canvas
 
@@ -311,7 +311,7 @@ let tests =
           }
 
           test "fitting content paints no scrollbar" {
-              let element = ScrollContainer.create theme [ key "scrollbar-hidden" ] []
+              let element = ScrollContainer.create [ key "scrollbar-hidden" ] []
               let canvas = render element viewport [| childResult (0f, 0f, 100f, 50f) |]
 
               Expect.isEmpty (rounded canvas) "No scrollbar without overflow"
@@ -359,7 +359,7 @@ let tests =
           }
 
           test "the scrollbar strip reports hits for press routing" {
-              let element = ScrollContainer.create theme [ key "scrollbar-hit" ] []
+              let element = ScrollContainer.create [ key "scrollbar-hit" ] []
               render element viewport tallContent |> ignore
 
               let hit =
@@ -376,7 +376,7 @@ let tests =
                   { Element.Default with
                       Text = Some "row" }
 
-              let element = ScrollContainer.create theme [ key "scroll-children" ] [ child ]
+              let element = ScrollContainer.create [ key "scroll-children" ] [ child ]
               let canvas = render element viewport [| childResult (0f, 0f, 100f, 300f) |]
 
               Expect.isTrue

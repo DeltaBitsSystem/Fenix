@@ -14,7 +14,7 @@ module Expander =
         let headerButton =
             button
                 (chevron + "  " + header)
-                [ Props.ghost
+                [ Props.variant ButtonVariant.Ghost
                   Props.accessibleName header
                   Props.onClick (fun () -> onToggle (not isOpen)) ]
 

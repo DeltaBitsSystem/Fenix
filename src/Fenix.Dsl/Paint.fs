@@ -254,7 +254,7 @@ module Paint =
         match element.RenderCallback with
         | Some render -> render canvas element result measureText
         | None ->
-            let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let isButton = element.Kind = Button
             let enabled = isEnabled element
             let hovered = enabled && flag ElementKeys.IsHovered element
@@ -283,13 +283,8 @@ module Paint =
                 elif hovered then ThemeControlState.Hover
                 else ThemeControlState.Normal
 
-            let ghostRadius = flag ElementKeys.Ghost element
-
-            let buttonStyle =
-                if flag ElementKeys.Ghost element then
-                    theme.GhostButton.For visualState
-                else
-                    theme.Button.For visualState
+            let buttonControl = theme.Buttons.For(ButtonVariant.ofElement element)
+            let buttonStyle = buttonControl.For visualState
 
             let tint color =
                 if pressed then
@@ -335,11 +330,20 @@ module Paint =
                 | Some stroke -> Some stroke
                 | None ->
                     if isButton then
+                        let themeBorder =
+                            if buttonStyle.Border.A = 0uy then
+                                None
+                            else
+                                Some
+                                    { Width = theme.BorderWidth
+                                      Color = buttonStyle.Border }
+
                         if not enabled then
                             element.Border
                             |> Option.map (fun value ->
                                 { value with
                                     Color = buttonStyle.Border })
+                            |> Option.orElse themeBorder
                         elif pressed || hovered then
                             Some
                                 { Width =
@@ -348,20 +352,14 @@ module Paint =
                                     |> Option.defaultValue theme.BorderWidth
                                   Color = buttonStyle.Border }
                         else
-                            element.Border
+                            element.Border |> Option.orElse themeBorder
                     else
                         element.Border
 
             let cornerRadius =
                 match element.CornerRadius with
                 | Some radius -> Some radius
-                | None when isButton ->
-                    Some(
-                        if ghostRadius then
-                            theme.GhostButton.Radius
-                        else
-                            theme.Button.Radius
-                    )
+                | None when isButton -> Some buttonControl.Radius
                 | None -> None
 
             element.Shadow
@@ -405,7 +403,14 @@ module Paint =
 
                 let textStyle =
                     let baseStyle =
-                        element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
+                        element.TextStyle
+                        |> Option.defaultValue (
+                            if isButton then
+                                { toTextStyle theme.Text.Primary with
+                                    Color = buttonStyle.Foreground }
+                            else
+                                toTextStyle theme.Text.Primary
+                        )
 
                     if isButton && not enabled then
                         { baseStyle with
@@ -485,7 +490,7 @@ module Paint =
             | _ -> false
 
         if focused then
-            let theme = element.Theme |> Option.defaultValue ExtendedTheme.Default
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let offset = theme.Focus.Offset
 
             let ring =

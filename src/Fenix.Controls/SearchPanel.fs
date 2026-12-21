@@ -50,7 +50,6 @@ module SearchState =
 
 module SearchPanel =
     let createWithLabels
-        (theme: ExtendedTheme)
         (labels: SearchPanelLabels)
         (state: SearchState)
         (props: Prop list)
@@ -61,21 +60,30 @@ module SearchPanel =
         (onNavigate: int -> unit)
         (onClose: unit -> unit)
         : Element =
+        let labelStyle =
+            themed (fun theme ->
+                [ textStyle
+                      { FontFamily = "Arial"
+                        Size = 12f
+                        Color = theme.Text.Secondary.Color
+                        Bold = false
+                        Italic = false } ])
+
         if not state.IsOpen then
             vstack [] []
         else
             vstack
                 ([ gap 4f
                    padding 8f
-                   background { Color = theme.Surface }
-                   border
-                       { Width = 1f
-                         Color = theme.Border.Default } ]
+                   themed (fun theme ->
+                       [ background { Color = theme.Surface }
+                         border
+                             { Width = 1f
+                               Color = theme.Border.Default } ]) ]
                  @ props)
                 [ hstack
                       [ gap 8f; align Align.Center ]
                       [ TextInput.create
-                            theme
                             state.Query
                             labels.SearchPlaceholder
                             [ key "search.query"; width 200f; height 28f ]
@@ -88,24 +96,11 @@ module SearchPanel =
                                  else
                                      state.CurrentMatchIndex + 1)
                                 (state.Matches.Length))
-                            [ textStyle
-                                  { FontFamily = "Arial"
-                                    Size = 12f
-                                    Color = theme.Text.Secondary.Color
-                                    Bold = false
-                                    Italic = false } ]
+                            [ labelStyle ]
                         button labels.Previous [ height 28f; width 28f; onClick (fun () -> onNavigate -1) ]
                         button labels.Next [ height 28f; width 28f; onClick (fun () -> onNavigate 1) ]
-                        text
-                            labels.ReplacementLabel
-                            [ textStyle
-                                  { FontFamily = "Arial"
-                                    Size = 12f
-                                    Color = theme.Text.Secondary.Color
-                                    Bold = false
-                                    Italic = false } ]
+                        text labels.ReplacementLabel [ labelStyle ]
                         TextInput.create
-                            theme
                             state.Replacement
                             labels.ReplacementPlaceholder
                             [ key "search.replacement"; width 200f; height 28f ]
@@ -119,7 +114,6 @@ module SearchPanel =
                         button labels.Close [ height 28f; width 28f; onClick onClose ] ] ]
 
     let create
-        (theme: ExtendedTheme)
         (state: SearchState)
         (props: Prop list)
         (onSearch: string -> unit)
@@ -130,7 +124,6 @@ module SearchPanel =
         (onClose: unit -> unit)
         : Element =
         createWithLabels
-            theme
             SearchPanelLabels.defaultLabels
             state
             props

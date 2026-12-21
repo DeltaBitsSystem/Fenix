@@ -65,7 +65,6 @@ module Slider =
           Height = dimensionOr 20f element.Style.Height }
 
     let create
-        (theme: ExtendedTheme)
         (value: float32)
         (minVal: float32)
         (maxVal: float32)
@@ -76,10 +75,7 @@ module Slider =
         let mutable currentValue = initialValue
         let mutable renderedRect: Rect option = None
 
-        let elem =
-            { Element.Default with
-                Kind = Slider
-                Key = Some "slider" }
+        let elem = { Element.Default with Kind = Slider }
 
         let elem = List.fold (fun e p -> p e) elem props
 
@@ -111,6 +107,7 @@ module Slider =
             (_mt: string -> TextStyle -> TextMetrics)
             =
             renderedRect <- Some result.Rect
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let enabled = isEnabled element
             let hovered = enabled && flag ElementKeys.IsHovered element
             let pressed = enabled && flag ElementKeys.IsPressed element
@@ -180,7 +177,6 @@ module Slider =
 
         { elem with
             Extra = extra
-            Theme = Some theme
             RenderCallback = Some renderCallback
             OnClick = if enabled then Some(fun () -> ()) else None
             OnFocus =

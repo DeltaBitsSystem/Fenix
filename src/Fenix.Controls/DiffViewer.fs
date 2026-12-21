@@ -6,7 +6,7 @@ open Fenix.Dsl.Leaves
 open Fenix.Dsl.Props
 
 module DiffViewer =
-    let lineColor (theme: ExtendedTheme) (line: string) =
+    let lineColor (theme: Theme) (line: string) =
         if line.StartsWith("+++") || line.StartsWith("---") then
             theme.Diff.Header
         elif line.StartsWith("+") then
@@ -18,9 +18,8 @@ module DiffViewer =
         else
             theme.Diff.Context
 
-    let create theme lines props =
+    let create lines props =
         ScrollContainer.create
-            theme
             ([ key "diff.viewer"
                direction Direction.Column
                grow 1f
@@ -32,9 +31,10 @@ module DiffViewer =
                   text
                       line
                       [ shrink 0f
-                        textStyle
-                            { FontFamily = "JetBrains Mono"
-                              Size = 12f
-                              Bold = false
-                              Italic = false
-                              Color = lineColor theme line } ] ]
+                        themed (fun theme ->
+                            [ textStyle
+                                  { FontFamily = "JetBrains Mono"
+                                    Size = 12f
+                                    Bold = false
+                                    Italic = false
+                                    Color = lineColor theme line } ]) ] ]

@@ -9,7 +9,7 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Platform
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 type private CanvasCall =
     | DrawnText of string
@@ -131,7 +131,7 @@ let tests =
                       accessor = fun (o: obj) -> string o } ]
 
               let rows: obj list = [ box "row1" ]
-              let elem = DataGrid.create theme cols rows []
+              let elem = DataGrid.create cols rows []
               Expect.equal elem.Kind DataGrid "Kind should be DataGrid"
           }
 
@@ -142,7 +142,7 @@ let tests =
                       accessor = fun (o: obj) -> string o } ]
 
               let rows: obj list = [ box "data" ]
-              let elem = DataGrid.create theme cols rows []
+              let elem = DataGrid.create cols rows []
               Expect.isTrue (elem.Extra.ContainsKey("columns")) "Extra should contain columns"
               Expect.isTrue (elem.Extra.ContainsKey("rows")) "Extra should contain rows"
           }
@@ -150,33 +150,33 @@ let tests =
           test "DataGrid.create with empty columns and rows" {
               let cols: DataColumn list = []
               let rows: obj list = []
-              let elem = DataGrid.create theme cols rows []
+              let elem = DataGrid.create cols rows []
               Expect.equal elem.Kind DataGrid "Kind should be DataGrid with empty data"
           }
 
           test "DataGrid.create applies props" {
               let cols: DataColumn list = []
               let rows: obj list = []
-              let elem = DataGrid.create theme cols rows [ width 400f ]
+              let elem = DataGrid.create cols rows [ width 400f ]
               Expect.equal elem.Style.Width (Some(Dim.Px 400f)) "Width prop should be applied"
           }
 
-          test "DataGrid.create sets Theme" {
+          test "DataGrid.create leaves the theme to the runtime" {
               let cols: DataColumn list = []
               let rows: obj list = []
-              let elem = DataGrid.create theme cols rows []
-              Expect.isSome elem.Theme "Theme should be set"
+              let elem = DataGrid.create cols rows []
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
           test "DataGrid.create sets Key" {
               let cols: DataColumn list = []
               let rows: obj list = []
-              let elem = DataGrid.create theme cols rows []
+              let elem = DataGrid.create cols rows []
               Expect.isNone elem.Key "Key should be assigned by tree identity"
           }
 
           test "DataGrid.create wires pointer, scroll and keyboard handlers" {
-              let elem = DataGrid.create theme columns rows [ key "grid-handlers" ]
+              let elem = DataGrid.create columns rows [ key "grid-handlers" ]
               Expect.isSome elem.OnPointerDown "OnPointerDown should be set"
               Expect.isSome elem.OnPointerMove "OnPointerMove should be set"
               Expect.isSome elem.OnPointerUp "OnPointerUp should be set"
@@ -254,7 +254,6 @@ let tests =
 
               let elem =
                   DataGrid.create
-                      theme
                       columns
                       rows
                       [ key "grid-select"
@@ -280,7 +279,6 @@ let tests =
 
               let elem =
                   DataGrid.create
-                      theme
                       columns
                       rows
                       [ key "grid-move"
@@ -301,7 +299,6 @@ let tests =
 
               let elem =
                   DataGrid.create
-                      theme
                       columns
                       rows
                       [ key "grid-sort"
@@ -328,7 +325,6 @@ let tests =
 
               let elem =
                   DataGrid.create
-                      theme
                       columns
                       rows
                       [ key "grid-header"
@@ -346,7 +342,6 @@ let tests =
 
               let elem =
                   DataGrid.create
-                      theme
                       columns
                       rows
                       [ key "grid-resize"
@@ -371,7 +366,6 @@ let tests =
 
               let elem =
                   DataGrid.create
-                      theme
                       columns
                       rows
                       [ key "grid-resize-min"
@@ -391,7 +385,6 @@ let tests =
 
               let elem =
                   DataGrid.create
-                      theme
                       columns
                       rows
                       [ key "grid-resize-select"
@@ -413,7 +406,7 @@ let tests =
                       Width = 200f
                       accessor = fun value -> string value } ]
 
-              let elem = DataGrid.create theme cols manyRows [ key "grid-virtual" ]
+              let elem = DataGrid.create cols manyRows [ key "grid-virtual" ]
 
               let texts = render elem virtualArea |> drawnTexts
               Expect.contains texts "Name" "The header should always paint"
@@ -428,7 +421,7 @@ let tests =
                       Width = 200f
                       accessor = fun value -> string value } ]
 
-              let elem = DataGrid.create theme cols manyRows [ key "grid-scroll" ]
+              let elem = DataGrid.create cols manyRows [ key "grid-scroll" ]
 
               render elem virtualArea |> ignore
               elem.OnScroll.Value -28f
@@ -445,7 +438,7 @@ let tests =
                       Width = 200f
                       accessor = fun value -> string value } ]
 
-              let elem = DataGrid.create theme cols manyRows [ key "grid-scroll-end" ]
+              let elem = DataGrid.create cols manyRows [ key "grid-scroll-end" ]
 
               render elem virtualArea |> ignore
               elem.OnScroll.Value -100000f
@@ -457,11 +450,7 @@ let tests =
 
           test "DataGrid selectedRow and selectedColumn props seed the selection" {
               let elem =
-                  DataGrid.create
-                      theme
-                      columns
-                      rows
-                      [ key "grid-seed"; DataGrid.selectedRow 1; DataGrid.selectedColumn 1 ]
+                  DataGrid.create columns rows [ key "grid-seed"; DataGrid.selectedRow 1; DataGrid.selectedColumn 1 ]
 
               let storedRow =
                   elem.Extra.TryFind("datagrid.selectedRow")
@@ -487,7 +476,6 @@ let tests =
 
               let elem =
                   DataGrid.create
-                      theme
                       columns
                       rows
                       [ key "grid-keys"
@@ -512,7 +500,6 @@ let tests =
 
               let elem =
                   DataGrid.create
-                      theme
                       columns
                       rows
                       [ key "grid-disabled"
@@ -534,6 +521,6 @@ let tests =
           }
 
           test "DataGrid key prop overrides the stable default" {
-              let elem = DataGrid.create theme columns rows [ key "results" ]
+              let elem = DataGrid.create columns rows [ key "results" ]
               Expect.equal elem.Key (Some "results") "The key prop should win"
           } ]

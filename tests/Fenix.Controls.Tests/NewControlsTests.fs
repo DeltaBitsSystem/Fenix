@@ -10,7 +10,7 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Platform
 
-let private theme = ExtendedTheme.Default
+let private theme = Theme.Default
 
 let private noModifiers =
     { Ctrl = false
@@ -109,7 +109,7 @@ let tests =
                     | other -> failtestf "unexpected %A" other
                 }
                 test "badge fills with the accent" {
-                    let canvas, _ = paint (Badge.create "New" [])
+                    let canvas, _ = paint (Badge.solid Tone.Accent "New" [])
 
                     match canvas.RoundedRects with
                     | [ _, _, fill, _ ] -> Expect.equal fill (Some { Color = theme.Accent.Primary }) "accent"
@@ -208,25 +208,25 @@ let tests =
                     let measure text style =
                         RecordingCanvas.MeasureText(text, style)
 
-                    Expect.equal (Choice.fitText measure style 31f "hello world") "he..." "ellipsised"
-                    Expect.equal (Choice.fitText measure style 300f "hello") "hello" "fits whole"
+                    Expect.equal (ComboBox.fitText measure style 31f "hello world") "he..." "ellipsised"
+                    Expect.equal (ComboBox.fitText measure style 300f "hello") "hello" "fits whole"
                 }
                 test "shows the selected label, or the placeholder" {
                     let items = [ "Alpha", 1; "Beta", 2 ]
 
                     let canvas, _ =
-                        paint (Choice.create items (Some 2) "Pick one" [ width 160f ] ignore)
+                        paint (ComboBox.create items (Some 2) "Pick one" [ width 160f ] ignore)
 
                     Expect.isTrue (canvas.Texts |> List.contains "Beta") "selected label"
 
-                    let canvas, _ = paint (Choice.create items None "Pick one" [ width 160f ] ignore)
+                    let canvas, _ = paint (ComboBox.create items None "Pick one" [ width 160f ] ignore)
                     Expect.isTrue (canvas.Texts |> List.contains "Pick one") "placeholder"
                 }
                 test "keyboard selection emits the value" {
                     let mutable received = None
 
                     let choice =
-                        Choice.create [ "Alpha", 1; "Beta", 2 ] None "Pick" [ width 160f ] (fun value ->
+                        ComboBox.create [ "Alpha", 1; "Beta", 2 ] None "Pick" [ width 160f ] (fun value ->
                             received <- Some value)
 
                     choice.OnKeyDown.Value ArrowDown noModifiers
@@ -277,13 +277,13 @@ let tests =
                     Expect.equal otherKey.Children.Length 1 "other key starts closed"
                 } ]
           testList
-              "IconButton and icons"
+              "Button and icons"
               [ test "icon-only buttons require a tooltip" {
                     Expect.throws
-                        (fun () -> IconButton.createIconOnly " " Fenix.Controls.Icons.plus [] |> ignore)
+                        (fun () -> Button.icon " " Fenix.Controls.Icons.plus [] |> ignore)
                         "blank tooltip rejected"
 
-                    let button = IconButton.createIconOnly "Add item" Fenix.Controls.Icons.plus []
+                    let button = Button.icon "Add item" Fenix.Controls.Icons.plus []
 
                     Expect.equal (button.Extra.TryFind ElementKeys.Tooltip) (Some(box "Add item")) "tooltip stored"
                     Expect.equal button.Semantics.Name (Some "Add item") "accessible name is the tooltip"

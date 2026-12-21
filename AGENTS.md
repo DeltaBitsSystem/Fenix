@@ -159,7 +159,7 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 
 ### Theme system
 
-- `Fenix.Dsl/Types.fs` defines the single `Theme` record (`ExtendedTheme` is a compatibility alias). `ThemeCatalog.fs` exposes `Themes.dark`, `Themes.light`, `Themes.withAccent`, `Themes.withDensity` and `Themes.resolve`.
+- `Fenix.Dsl/Types.fs` defines the single `Theme` record. `ThemeCatalog.fs` exposes `Themes.dark`, `Themes.light`, `Themes.withAccent`, `Themes.withDensity` and `Themes.resolve`.
 - A theme is a value, not CSS or a package. Color tokens, typography, metrics, chrome and component styles live in one record; component states are explicit fields, not a cascade.
 - `Paint` and controls read `theme.*`; do not add visual colors, radii or control sizes outside the theme. `ToLayout` reads `ThemeMetrics` for default control sizes.
 - `Render.runWithTheme` takes the theme from the model; `Render.injectTheme` applies `explicit > inherited > default`.

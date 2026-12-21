@@ -81,7 +81,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun msg model -> model + msg) view
 
               let session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
+                  Render.attach window presenter Color.Black Theme.Default (fun _ -> None) program
 
               Expect.isTrue window.Scheduler.Pending "Attach requests an initial frame without blocking"
               (window :> IWindow).Scheduler.Run()
@@ -101,7 +101,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 
               use _session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
+                  Render.attach window presenter Color.Black Theme.Default (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
               Expect.equal presenter.BeginFrameCount 1 "Initial frame rendered"
@@ -128,7 +128,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 
               use _session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
+                  Render.attach window presenter Color.Black Theme.Default (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
               let firstRect = canvas.Rects |> List.last
@@ -174,7 +174,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun msg model -> model + msg) view
 
               use _session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
+                  Render.attach window presenter Color.Black Theme.Default (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
 
@@ -214,7 +214,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 
               use _session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
+                  Render.attach window presenter Color.Black Theme.Default (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
               let initialFrames = presenter.BeginFrameCount
@@ -262,7 +262,7 @@ let tests =
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 
               use _session =
-                  Render.attach window presenter Color.Black ExtendedTheme.Default (fun _ -> None) program
+                  Render.attach window presenter Color.Black Theme.Default (fun _ -> None) program
 
               (window :> IWindow).Scheduler.Run()
 
@@ -280,7 +280,7 @@ let tests =
               let window = createWindow app
               use presenter = new FakePresenter()
               let mutable selected = 0
-              let theme = ExtendedTheme.Default
+              let theme = Theme.Default
 
               let view (_: int) (_: int -> unit) =
                   let items =
@@ -294,7 +294,6 @@ let tests =
                                 [] ]
 
                   ScrollContainer.create
-                      theme
                       [ key "scroll-hit-test"; direction Direction.Column; widthFill; heightFill ]
                       items
 
@@ -321,13 +320,12 @@ let tests =
               use app = new HeadlessApplicationHost()
               let window = createWindow app
               use presenter = new FakePresenter()
-              let theme = ExtendedTheme.Default
+              let theme = Theme.Default
 
               let view (value: string) (dispatch: string -> unit) =
                   vstack
                       [ widthFill; heightFill ]
                       [ TextInput.create
-                            theme
                             value
                             "placeholder"
                             [ key "touch-input"; width 300f; height 48f; shrink 0f ]
@@ -354,7 +352,7 @@ let tests =
               let window = createWindow app
               use presenter = new FakePresenter()
               let mutable clicks = 0
-              let theme = ExtendedTheme.Default
+              let theme = Theme.Default
 
               let view (_: int) (_: int -> unit) =
                   let items =
@@ -367,10 +365,7 @@ let tests =
                                   onClick (fun () -> clicks <- clicks + 1) ]
                                 [] ]
 
-                  ScrollContainer.create
-                      theme
-                      [ key "fling-catch"; direction Direction.Column; widthFill; heightFill ]
-                      items
+                  ScrollContainer.create [ key "fling-catch"; direction Direction.Column; widthFill; heightFill ] items
 
               let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
 

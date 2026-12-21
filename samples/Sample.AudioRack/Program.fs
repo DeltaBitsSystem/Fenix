@@ -651,7 +651,7 @@ let private sliderRow theme label valueText value onChange =
               [ widthFill; justify Justify.SpaceBetween; align Align.Center ]
               [ text label [ fontSize 12f; textColor _.Secondary ]
                 text valueText [ fontSize 11.5f; mono; bold; textColor _.Primary ] ]
-          Slider.create theme value 0f 1f [ widthFill; height 18f ] onChange ]
+          Slider.create value 0f 1f [ widthFill; height 18f ] onChange ]
 
 let view model dispatch =
     let theme = Themes.dark
@@ -684,7 +684,8 @@ let view model dispatch =
                           text "64-bit WebGPU DSP Console" [ fontSize 11f; textColor _.Muted ] ] ]
               hstack
                   [ gap 8f; align Align.Center ]
-                  [ IconButton.create
+                  [ Button.create
+                        ButtonVariant.Secondary
                         (Some Icons.play)
                         (if model.Playing then "Playing" else "Play")
                         [ height 34f
@@ -692,11 +693,13 @@ let view model dispatch =
                           if model.Playing then
                               background { Color = Color.rgb 22uy 163uy 74uy }
                               foreground Color.White ]
-                    IconButton.create
+                    Button.create
+                        ButtonVariant.Secondary
                         (Some Icons.stop)
                         "Stop"
                         [ height 34f; onClick (fun () -> dispatch StopTransport) ]
-                    IconButton.create
+                    Button.create
+                        ButtonVariant.Secondary
                         (Some Icons.record)
                         "Rec"
                         [ height 34f

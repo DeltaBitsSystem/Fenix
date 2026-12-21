@@ -17,8 +17,7 @@ module Toggle =
         let element =
             { Element.Default with
                 Kind = Custom "toggle"
-                Text = (if label = "" then None else Some label)
-                Key = Some("toggle." + label) }
+                Text = (if label = "" then None else Some label) }
 
         let element = List.fold (fun e p -> p e) element props
 

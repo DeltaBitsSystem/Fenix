@@ -63,7 +63,7 @@ module OutputPanel =
           Width = width
           Height = min rect.Height headerHeight }
 
-    let private kindColor (theme: ExtendedTheme) (kind: OutputKind) =
+    let private kindColor (theme: Theme) (kind: OutputKind) =
         match kind with
         | OutputKind.Info -> theme.Output.Info
         | OutputKind.Warning -> theme.Output.Warning
@@ -80,7 +80,6 @@ module OutputPanel =
         | OutputKind.Debug -> "?"
 
     let createWithLabels
-        (theme: ExtendedTheme)
         (labels: OutputPanelLabels)
         (messages: OutputMessage list)
         (props: Prop list)
@@ -104,10 +103,11 @@ module OutputPanel =
 
         let renderCallback
             (canvas: ICanvas)
-            (_: Element)
+            (element: Element)
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let rect = result.Rect
 
             let headerTs =
@@ -291,7 +291,6 @@ module OutputPanel =
 
         { elem with
             Extra = extra
-            Theme = Some theme
             RenderCallback = Some renderCallback
             OnPointerDown = Some handlePointerDown
             OnScroll = Some handleScroll }
@@ -300,5 +299,5 @@ module OutputPanel =
                 Role = Some Role.Log
                 Items = messages |> List.map (fun message -> Semantics.item message.Text) }
 
-    let create (theme: ExtendedTheme) (messages: OutputMessage list) (props: Prop list) (onClear: unit -> unit) =
-        createWithLabels theme OutputPanelLabels.defaultLabels messages props onClear
+    let create (messages: OutputMessage list) (props: Prop list) (onClear: unit -> unit) =
+        createWithLabels OutputPanelLabels.defaultLabels messages props onClear

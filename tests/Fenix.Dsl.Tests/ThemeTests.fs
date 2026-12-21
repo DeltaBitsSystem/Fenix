@@ -32,7 +32,7 @@ let tests =
     testList
         "Theme"
         [ test "Ember is the canonical default" {
-              Expect.equal Themes.dark ExtendedTheme.Default "The default record is the Ember theme"
+              Expect.equal Themes.dark Theme.Default "The default record is the Ember theme"
               Expect.equal Themes.dark.Name "Ember" "Default name"
               Expect.equal Themes.dark.Variant Dark "Default variant"
               Expect.equal Themes.dark.Density Comfortable "Default density"
@@ -175,7 +175,7 @@ let tests =
               Expect.equal theme.Accent.Primary accent "Primary accent"
               Expect.notEqual theme.Accent.Hover accent "Hover is derived"
               Expect.notEqual theme.Accent.Subtle accent "Subtle is derived"
-              Expect.equal theme.Button.Selected.Background accent "Selected button follows the accent"
+              Expect.equal theme.Buttons.Secondary.Selected.Background accent "Selected button follows the accent"
               Expect.equal theme.Focus.Color accent "Focus follows the accent"
           }
 

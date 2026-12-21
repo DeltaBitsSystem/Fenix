@@ -8,7 +8,7 @@ open Fenix.Layout
 open Fenix.Dsl
 open Fenix.Controls
 
-let private theme = ExtendedTheme.Default
+let private theme = Theme.Default
 
 let private layoutOf (element: Element) =
     let element = Fenix.Elmish.ElementTree.injectTheme theme element
@@ -128,7 +128,11 @@ let tests =
                     let red = Color.rgb 255uy 0uy 0uy
 
                     let button =
-                        IconButton.create (Some Icons.copy) "Copy" [ Props.foreground red; Props.fontSize 20f ]
+                        Button.create
+                            ButtonVariant.Secondary
+                            (Some Icons.copy)
+                            "Copy"
+                            [ Props.foreground red; Props.fontSize 20f ]
                         |> Fenix.Elmish.ElementTree.injectTheme theme
 
                     match button.Children with
@@ -140,26 +144,33 @@ let tests =
                 }
                 test "children default to the theme button foreground" {
                     let button =
-                        IconButton.create (Some Icons.copy) "Copy" []
+                        Button.create ButtonVariant.Secondary (Some Icons.copy) "Copy" []
                         |> Fenix.Elmish.ElementTree.injectTheme theme
 
                     for child in button.Children do
-                        Expect.equal child.TextStyle.Value.Color theme.Button.Normal.Foreground "button foreground"
+                        Expect.equal
+                            child.TextStyle.Value.Color
+                            theme.Buttons.Secondary.Normal.Foreground
+                            "button foreground"
 
                     let ghostButton =
-                        IconButton.create None "Copy" [ Props.ghost ]
+                        Button.create ButtonVariant.Ghost None "Copy" []
                         |> Fenix.Elmish.ElementTree.injectTheme theme
 
                     Expect.equal
                         ghostButton.Children.Head.TextStyle.Value.Color
-                        theme.GhostButton.Normal.Foreground
+                        theme.Buttons.Ghost.Normal.Foreground
                         "ghost foreground"
                 }
                 test "clicks, semantics and layout" {
                     let mutable clicked = false
 
                     let button =
-                        IconButton.create (Some Icons.plus) "" [ Props.onClick (fun () -> clicked <- true) ]
+                        Button.create
+                            ButtonVariant.Secondary
+                            (Some Icons.plus)
+                            ""
+                            [ Props.onClick (fun () -> clicked <- true) ]
 
                     button.OnClick.Value()
                     Expect.isTrue clicked "clicked"
@@ -169,10 +180,7 @@ let tests =
                 }
                 test "an icon-only button smaller than its padding keeps the glyph centered" {
                     let button =
-                        IconButton.createIconOnly
-                            "Next"
-                            Icons.chevronRight
-                            [ Props.width 16f; Props.height 16f; Props.fontSize 13f ]
+                        Button.icon "Next" Icons.chevronRight [ Props.width 16f; Props.height 16f; Props.fontSize 13f ]
 
                     let result = layoutOf button
                     let icon = result.Children[0]

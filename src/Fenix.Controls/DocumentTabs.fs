@@ -118,7 +118,6 @@ module DocumentTabs =
           Baseline = style.Size * 0.8f }
 
     let create
-        (theme: ExtendedTheme)
         (tabs: TabItem list)
         (activeTabId: string)
         (props: Prop list)
@@ -131,14 +130,10 @@ module DocumentTabs =
                 Kind = Custom "DocumentTabs"
                 Style =
                     { LayoutProps.Default with
-                        Height = Some(Dim.Px tabHeight) }
-                Key = Some "documentTabs" }
+                        Height = Some(Dim.Px tabHeight) } }
 
         let elem = List.fold (fun e p -> p e) elem props
         let extra = elem.Extra.Add(Keys.activeTabIndex, box activeTabId)
-
-        let textStyle =
-            elem.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Secondary)
 
         let mutable renderedRect: Rect option = None
         let mutable renderedLayouts: TabLayout list option = None
@@ -149,7 +144,11 @@ module DocumentTabs =
 
         let layouts () =
             renderedLayouts
-            |> Option.defaultWith (fun () -> layoutTabs (bounds ()) approximateMeasure textStyle tabs)
+            |> Option.defaultWith (fun () ->
+                let textStyle =
+                    elem.TextStyle |> Option.defaultValue (toTextStyle Theme.Default.Text.Secondary)
+
+                layoutTabs (bounds ()) approximateMeasure textStyle tabs)
 
         let renderCallback
             (canvas: ICanvas)
@@ -159,6 +158,7 @@ module DocumentTabs =
             =
             let rect = result.Rect
             renderedRect <- Some rect
+            let theme = element.Theme |> Option.defaultValue Theme.Default
             let ts = element.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Secondary)
 
             let activeTs =
@@ -288,7 +288,6 @@ module DocumentTabs =
 
         { elem with
             Extra = extra
-            Theme = Some theme
             RenderCallback = Some renderCallback
             OnClick = Some handleClick
             OnPointerDown = Some handlePointerDown

@@ -9,7 +9,7 @@ open Fenix.Dsl.Props
 open Fenix.Controls
 open Fenix.Platform
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 let noModifiers =
     { Ctrl = false
@@ -101,12 +101,14 @@ let tests =
     testList
         "ComboBox"
         [ test "ComboBox.create returns Element with Kind = ComboBox" {
-              let elem = ComboBox.create theme [ "A"; "B"; "C" ] 0 [] ignore
+              let elem =
+                  ComboBox.create (ComboBox.indexed [ "A"; "B"; "C" ]) (Some 0) "" [] ignore
+
               Expect.equal elem.Kind ComboBox "Kind should be ComboBox"
           }
 
           test "ComboBox.create stores selectedIndex in Extra" {
-              let elem = ComboBox.create theme [ "X"; "Y" ] 1 [] ignore
+              let elem = ComboBox.create (ComboBox.indexed [ "X"; "Y" ]) (Some 1) "" [] ignore
 
               let stored =
                   elem.Extra.TryFind("controls.selectedIndex") |> Option.map (fun v -> v :?> int)
@@ -115,7 +117,7 @@ let tests =
           }
 
           test "ComboBox.create stores isOpen in Extra" {
-              let elem = ComboBox.create theme [ "A" ] 0 [] ignore
+              let elem = ComboBox.create (ComboBox.indexed [ "A" ]) (Some 0) "" [] ignore
 
               let stored =
                   elem.Extra.TryFind("controls.isOpen") |> Option.map (fun v -> v :?> bool)
@@ -124,30 +126,36 @@ let tests =
           }
 
           test "ComboBox.create applies props" {
-              let elem = ComboBox.create theme [ "A" ] 0 [ width 150f ] ignore
+              let elem =
+                  ComboBox.create (ComboBox.indexed [ "A" ]) (Some 0) "" [ width 150f ] ignore
+
               Expect.equal elem.Style.Width (Some(Dim.Px 150f)) "Width prop should be applied"
           }
 
-          test "ComboBox.create sets Theme" {
-              let elem = ComboBox.create theme [ "A" ] 0 [] ignore
-              Expect.isSome elem.Theme "Theme should be set"
+          test "ComboBox.create leaves the theme to the runtime" {
+              let elem = ComboBox.create (ComboBox.indexed [ "A" ]) (Some 0) "" [] ignore
+              Expect.isNone elem.Theme "Theme comes from the tree"
           }
 
-          test "ComboBox.create uses a stable key independent of the selection" {
-              let first = ComboBox.create theme [ "A" ] 0 [] ignore
-              let second = ComboBox.create theme [ "A" ] 2 [] ignore
+          test "ComboBox.create leaves identity to the tree position" {
+              let first = ComboBox.create (ComboBox.indexed [ "A" ]) (Some 0) "" [] ignore
 
-              Expect.equal first.Key (Some "combo") "Default key should be stable"
-              Expect.equal second.Key first.Key "Key must not include the selected index"
+              let second =
+                  ComboBox.create (ComboBox.indexed [ "A"; "B"; "C" ]) (Some 2) "" [] ignore
+
+              Expect.isNone first.Key "no forced key"
+              Expect.isNone second.Key "no forced key"
           }
 
           test "ComboBox.create lets the key prop override the default key" {
-              let elem = ComboBox.create theme [ "A" ] 0 [ key "country" ] ignore
+              let elem =
+                  ComboBox.create (ComboBox.indexed [ "A" ]) (Some 0) "" [ key "country" ] ignore
+
               Expect.equal elem.Key (Some "country") "Key prop should win"
           }
 
           test "ComboBox.create wires pointer, keyboard and focus handlers" {
-              let elem = ComboBox.create theme [ "A" ] 0 [] ignore
+              let elem = ComboBox.create (ComboBox.indexed [ "A" ]) (Some 0) "" [] ignore
               Expect.isSome elem.OnPointerDown "OnPointerDown should be set"
               Expect.isSome elem.OnPointerMove "OnPointerMove should be set"
               Expect.isSome elem.OnPointerUp "OnPointerUp should be set"
@@ -278,8 +286,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 0 [ width 200f; height 32f ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 0)
+                      ""
+                      [ width 200f; height 32f ]
+                      (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
               pointerUp elem 10f 74f
@@ -291,8 +303,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 0 [ width 200f; height 32f ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 0)
+                      ""
+                      [ width 200f; height 32f ]
+                      (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
               pointerDown elem 10f 104f
@@ -304,8 +320,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 0 [ width 200f; height 32f ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 0)
+                      ""
+                      [ width 200f; height 32f ]
+                      (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
               pointerMove elem 10f 104f
@@ -318,8 +338,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 1 [ width 200f; height 32f ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 1)
+                      ""
+                      [ width 200f; height 32f ]
+                      (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
               pointerUp elem 10f 74f
@@ -331,8 +355,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 0 [ width 200f; height 32f ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 0)
+                      ""
+                      [ width 200f; height 32f ]
+                      (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
               pointerDown elem 10f 10f
@@ -345,8 +373,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 0 [ width 200f; height 32f ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 0)
+                      ""
+                      [ width 200f; height 32f ]
+                      (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
               elem.OnKeyDown.Value Escape noModifiers
@@ -359,8 +391,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 0 [ width 200f; height 32f ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 0)
+                      ""
+                      [ width 200f; height 32f ]
+                      (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
               elem.OnBlur.Value()
@@ -373,8 +409,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 0 [ width 200f; height 32f ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 0)
+                      ""
+                      [ width 200f; height 32f ]
+                      (fun i -> changes.Add i)
 
               elem.OnKeyDown.Value ArrowDown noModifiers
               elem.OnKeyDown.Value ArrowDown noModifiers
@@ -387,8 +427,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 2 [ width 200f; height 32f ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 2)
+                      ""
+                      [ width 200f; height 32f ]
+                      (fun i -> changes.Add i)
 
               elem.OnKeyDown.Value ArrowUp noModifiers
               elem.OnKeyDown.Value ArrowUp noModifiers
@@ -401,8 +445,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 0 [ width 200f; height 32f ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 0)
+                      ""
+                      [ width 200f; height 32f ]
+                      (fun i -> changes.Add i)
 
               elem.OnKeyDown.Value Enter noModifiers
               pointerUp elem 10f 104f
@@ -414,8 +462,12 @@ let tests =
               let changes = ResizeArray<int>()
 
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 0 [ width 200f; height 32f; disabled ] (fun i ->
-                      changes.Add i)
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 0)
+                      ""
+                      [ width 200f; height 32f; disabled ]
+                      (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
               pointerMove elem 10f 104f
@@ -431,7 +483,12 @@ let tests =
 
           test "ComboBox renders the selected label, dropdown items and new selection" {
               let elem =
-                  ComboBox.create theme [ "Alpha"; "Beta"; "Gamma" ] 0 [ width 200f; height 32f ] ignore
+                  ComboBox.create
+                      (ComboBox.indexed [ "Alpha"; "Beta"; "Gamma" ])
+                      (Some 0)
+                      ""
+                      [ width 200f; height 32f ]
+                      ignore
 
               let rect =
                   { X = 0f
@@ -449,19 +506,19 @@ let tests =
               Expect.equal (render elem rect) [ "Beta" ] "Selected label should update after selection"
           }
 
-          test "ComboBox advertises the text cursor" {
-              let elem = ComboBox.create theme [ "Alpha" ] 0 [] ignore
+          test "ComboBox advertises the hand cursor" {
+              let elem = ComboBox.create (ComboBox.indexed [ "Alpha" ]) (Some 0) "" [] ignore
 
               let cursor =
                   elem.Extra.TryFind ElementKeys.Cursor
                   |> Option.map (fun value -> value :?> Cursor)
 
-              Expect.equal cursor (Some Cursor.Text) "Enabled combos use Cursor.Text"
+              Expect.equal cursor (Some Cursor.Hand) "Enabled combos use the hand cursor"
           }
 
           test "ComboBox hover accents the background and border" {
               let elem =
-                  ComboBox.create theme [ "Alpha" ] 0 [ width 200f; height 32f; hovered ] ignore
+                  ComboBox.create (ComboBox.indexed [ "Alpha" ]) (Some 0) "" [ width 200f; height 32f; hovered ] ignore
 
               let canvas =
                   renderCanvas
@@ -485,7 +542,7 @@ let tests =
 
           test "ComboBox pressed uses the pressed background and border" {
               let elem =
-                  ComboBox.create theme [ "Alpha" ] 0 [ width 200f; height 32f; pressed ] ignore
+                  ComboBox.create (ComboBox.indexed [ "Alpha" ]) (Some 0) "" [ width 200f; height 32f; pressed ] ignore
 
               let canvas =
                   renderCanvas
@@ -512,7 +569,7 @@ let tests =
 
           test "disabled ComboBox paints muted colors and cursor" {
               let elem =
-                  ComboBox.create theme [ "Alpha" ] 0 [ width 200f; height 32f; disabled ] ignore
+                  ComboBox.create (ComboBox.indexed [ "Alpha" ]) (Some 0) "" [ width 200f; height 32f; disabled ] ignore
 
               let canvas =
                   renderCanvas

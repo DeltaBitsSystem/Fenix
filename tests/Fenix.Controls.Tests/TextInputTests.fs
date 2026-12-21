@@ -9,7 +9,7 @@ open Fenix.Dsl.Props
 open Fenix.Platform
 open Fenix.Controls
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 type private CanvasCall =
     | DrawnText of string * Point * TextStyle
@@ -175,7 +175,7 @@ let tests =
     testList
         "TextInput"
         [ test "TextInput.create returns Element with Kind = TextInput" {
-              let elem = TextInput.create theme "hello" "placeholder" [] ignore
+              let elem = TextInput.create "hello" "placeholder" [] ignore
               Expect.equal elem.Kind TextInput "Kind should be TextInput"
               Expect.equal elem.Text (Some "hello") "Text should be hello"
           }
@@ -184,7 +184,7 @@ let tests =
               let mutable submitted = false
 
               let elem =
-                  TextInput.create theme "hola" "Escribí…" [ onSubmit (fun () -> submitted <- true) ] ignore
+                  TextInput.create "hola" "Escribí…" [ onSubmit (fun () -> submitted <- true) ] ignore
 
               match elem.OnKeyDown with
               | Some handler ->
@@ -200,7 +200,7 @@ let tests =
           }
           test "masked TextInput renders bullets instead of the secret" {
               let secret = "sk-abcdef1234567890"
-              let elem = TextInput.create theme secret "" [ masked true ] ignore
+              let elem = TextInput.create secret "" [ masked true ] ignore
               let canvas = render elem false
               let texts = drawnTexts canvas |> List.map (fun (value, _, _) -> value)
               Expect.contains texts (String.replicate secret.Length "•") "The rendered text must be masked"
@@ -214,7 +214,7 @@ let tests =
           }
 
           test "TextInput.create stores caretPos in Extra" {
-              let elem = TextInput.create theme "" "" [] ignore
+              let elem = TextInput.create "" "" [] ignore
 
               let caret =
                   elem.Extra.TryFind("controls.caretPos") |> Option.map (fun v -> v :?> int)
@@ -223,7 +223,7 @@ let tests =
           }
 
           test "TextInput.create stores selectionStart in Extra" {
-              let elem = TextInput.create theme "" "" [] ignore
+              let elem = TextInput.create "" "" [] ignore
 
               let sel =
                   elem.Extra.TryFind("controls.selectionStart") |> Option.map (fun v -> v :?> int)
@@ -232,7 +232,7 @@ let tests =
           }
 
           test "TextInput.create stores selectionEnd in Extra" {
-              let elem = TextInput.create theme "" "" [] ignore
+              let elem = TextInput.create "" "" [] ignore
 
               let sel =
                   elem.Extra.TryFind("controls.selectionEnd") |> Option.map (fun v -> v :?> int)
@@ -241,23 +241,23 @@ let tests =
           }
 
           test "TextInput.create applies props" {
-              let elem = TextInput.create theme "x" "" [ width 200f ] ignore
+              let elem = TextInput.create "x" "" [ width 200f ] ignore
               Expect.equal elem.Style.Width (Some(Dim.Px 200f)) "Width prop should be applied"
           }
 
-          test "TextInput.create sets Theme" {
-              let elem = TextInput.create theme "" "" [] ignore
-              Expect.isSome elem.Theme "Theme should be set"
+          test "TextInput.create leaves the theme to the tree" {
+              let elem = TextInput.create "" "" [] ignore
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
           test "TextInput.create leaves the key to tree identity" {
-              let elem = TextInput.create theme "abc" "Search" [] ignore
+              let elem = TextInput.create "abc" "Search" [] ignore
               Expect.isNone elem.Key "Key should be assigned from the tree path"
           }
 
           test "Resolved key is stable when the text changes" {
               let resolve text =
-                  Fenix.Dsl.ControlState.resolve (ControlStateStore()) (TextInput.create theme text "Email" [] ignore)
+                  Fenix.Dsl.ControlState.resolve (ControlStateStore()) (TextInput.create text "Email" [] ignore)
 
               let first = resolve "a"
 
@@ -267,7 +267,7 @@ let tests =
           }
 
           test "Key prop overrides the derived default" {
-              let elem = TextInput.create theme "a" "Email" [ key "composer" ] ignore
+              let elem = TextInput.create "a" "Email" [ key "composer" ] ignore
               Expect.equal elem.Key (Some "composer") "User keys always win"
           }
 
@@ -275,30 +275,30 @@ let tests =
               let form =
                   { Element.Default with
                       Children =
-                          [ TextInput.create theme "" "Email" [] ignore
-                            TextInput.create theme "" "Password" [] ignore ] }
+                          [ TextInput.create "" "Email" [] ignore
+                            TextInput.create "" "Password" [] ignore ] }
                   |> ControlState.resolve (ControlStateStore())
 
               Expect.notEqual form.Children.[0].Key form.Children.[1].Key "Siblings must not share a focus key"
           }
 
           test "TextInput.create has OnTextChanged handler" {
-              let elem = TextInput.create theme "" "" [] ignore
+              let elem = TextInput.create "" "" [] ignore
               Expect.isSome elem.OnTextChanged "OnTextChanged should be set"
           }
 
           test "TextInput.create has OnFocus handler" {
-              let elem = TextInput.create theme "" "" [] ignore
+              let elem = TextInput.create "" "" [] ignore
               Expect.isSome elem.OnFocus "OnFocus should be set"
           }
 
           test "TextInput.create has OnBlur handler" {
-              let elem = TextInput.create theme "" "" [] ignore
+              let elem = TextInput.create "" "" [] ignore
               Expect.isSome elem.OnBlur "OnBlur should be set"
           }
 
           test "placeholder paints with the secondary text color" {
-              let elem = TextInput.create theme "" "Search" [] ignore
+              let elem = TextInput.create "" "Search" [] ignore
               let canvas = render elem false
 
               match drawnTexts canvas |> List.tryLast with
@@ -309,14 +309,14 @@ let tests =
           }
 
           test "caret is painted only while focused" {
-              let elem = TextInput.create theme "hello" "" [] ignore
+              let elem = TextInput.create "hello" "" [] ignore
 
               Expect.isEmpty (caretLines (render elem false)) "Unfocused input must not paint a caret"
               Expect.hasLength (caretLines (render elem true)) 1 "Focused input must paint one steady caret"
           }
 
           test "click positions the caret using measured offsets" {
-              let elem = TextInput.create theme "hello" "" [] ignore
+              let elem = TextInput.create "hello" "" [] ignore
               render elem true |> ignore
 
               pointerDown { X = 108f + 16f; Y = 60f } elem
@@ -332,7 +332,7 @@ let tests =
           }
 
           test "shift+arrow paints the selection range" {
-              let elem = TextInput.create theme "hello" "" [] ignore
+              let elem = TextInput.create "hello" "" [] ignore
               press Key.Home noModifiers elem
               press Key.ArrowRight { noModifiers with Shift = true } elem
               press Key.ArrowRight { noModifiers with Shift = true } elem
@@ -349,7 +349,7 @@ let tests =
           }
 
           test "pointer drag extends the selection" {
-              let elem = TextInput.create theme "hello" "" [] ignore
+              let elem = TextInput.create "hello" "" [] ignore
               render elem true |> ignore
 
               pointerDown { X = 120f; Y = 60f } elem
@@ -365,7 +365,7 @@ let tests =
           }
 
           test "copy returns the selected text" {
-              let elem = TextInput.create theme "hello" "" [] ignore
+              let elem = TextInput.create "hello" "" [] ignore
               press Key.Home noModifiers elem
               press Key.ArrowRight { noModifiers with Shift = true } elem
               press Key.ArrowRight { noModifiers with Shift = true } elem
@@ -374,7 +374,7 @@ let tests =
           }
 
           test "copy without a selection returns an empty string" {
-              let elem = TextInput.create theme "hello" "" [] ignore
+              let elem = TextInput.create "hello" "" [] ignore
               Expect.equal (copyText elem) "" "Copy without a selection should be empty"
           }
 
@@ -382,7 +382,7 @@ let tests =
               let mutable changed = []
 
               let elem =
-                  TextInput.create theme "hello" "" [] (fun value -> changed <- changed @ [ value ])
+                  TextInput.create "hello" "" [] (fun value -> changed <- changed @ [ value ])
 
               press Key.Home noModifiers elem
               press Key.ArrowRight { noModifiers with Shift = true } elem
@@ -401,8 +401,7 @@ let tests =
           test "paste inserts at the caret and reports the new text" {
               let mutable changed = []
 
-              let elem =
-                  TextInput.create theme "ac" "" [] (fun value -> changed <- changed @ [ value ])
+              let elem = TextInput.create "ac" "" [] (fun value -> changed <- changed @ [ value ])
 
               elem.OnPaste |> Option.iter (fun handler -> handler "b")
 
@@ -413,7 +412,7 @@ let tests =
               let mutable changed = []
 
               let elem =
-                  TextInput.create theme "abc" "" [] (fun value -> changed <- changed @ [ value ])
+                  TextInput.create "abc" "" [] (fun value -> changed <- changed @ [ value ])
 
               press Key.Backspace noModifiers elem
 
@@ -422,7 +421,7 @@ let tests =
 
           test "long text scrolls horizontally while focused" {
               let value = String.replicate 40 "a"
-              let elem = TextInput.create theme value "" [] ignore
+              let elem = TextInput.create value "" [] ignore
               let narrow = { rect with Width = 100f }
 
               let unfocused = renderWith narrow elem false
@@ -439,7 +438,7 @@ let tests =
           }
 
           test "TextInput advertises the text cursor" {
-              let elem = TextInput.create theme "hello" "" [] ignore
+              let elem = TextInput.create "hello" "" [] ignore
 
               let cursor =
                   elem.Extra.TryFind ElementKeys.Cursor
@@ -449,7 +448,7 @@ let tests =
           }
 
           test "TextInput hover accents the border" {
-              let elem = TextInput.create theme "hello" "" [ hovered ] ignore
+              let elem = TextInput.create "hello" "" [ hovered ] ignore
               let _, _, stroke = render elem false |> roundedRects |> List.head
 
               Expect.equal
@@ -461,7 +460,7 @@ let tests =
           }
 
           test "TextInput pressed uses the pressed border" {
-              let elem = TextInput.create theme "hello" "" [ pressed ] ignore
+              let elem = TextInput.create "hello" "" [ pressed ] ignore
               let _, _, stroke = render elem false |> roundedRects |> List.head
 
               Expect.equal
@@ -473,7 +472,7 @@ let tests =
           }
 
           test "disabled TextInput paints muted colors without a caret" {
-              let elem = TextInput.create theme "hello" "" [ disabled ] ignore
+              let elem = TextInput.create "hello" "" [ disabled ] ignore
               let canvas = render elem true
               let _, fill, stroke = roundedRects canvas |> List.head
 
@@ -500,7 +499,7 @@ let tests =
               let mutable changes = []
 
               let elem =
-                  TextInput.create theme "hello" "" [ disabled ] (fun value -> changes <- changes @ [ value ])
+                  TextInput.create "hello" "" [ disabled ] (fun value -> changes <- changes @ [ value ])
 
               press Key.Backspace noModifiers elem
               elem.OnTextChanged.Value "x"

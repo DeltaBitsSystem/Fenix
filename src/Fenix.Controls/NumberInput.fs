@@ -68,7 +68,7 @@ module NumberInput =
                 onChanged next
 
         let field =
-            TextInput.createInContext
+            TextInput.create
                 text
                 placeholder
                 [ keyProp ".text"; Props.grow 1f; Props.height 26f; invalidProp (not valid) ]
@@ -98,7 +98,7 @@ module NumberInput =
                   Props.width 26f
                   Props.height 26f
                   Props.shrink 0f
-                  Props.ghost
+                  Props.variant ButtonVariant.Ghost
                   Props.accessibleName name
                   Props.onClick (fun () -> emit steps) ]
 

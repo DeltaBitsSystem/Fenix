@@ -15,7 +15,7 @@ open Fenix.Dsl
 open Fenix.Dsl.Leaves
 open Fenix.Dsl.Props
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 let registry = Cmd.createCancellationRegistry ()
 
 let titleStyle =
@@ -128,7 +128,6 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
           hstack
               [ gap 8f; align Align.Center; width 672f ]
               [ TextInput.create
-                    theme
                     model.Url
                     "https://example.com"
                     [ key "http-url"
@@ -159,7 +158,6 @@ let view (model: Model) (dispatch: Msg -> unit) : Element =
           text (statusText model.State) [ textStyle { mutedStyle with Color = statusColor } ]
 
           ScrollContainer.create
-              theme
               [ key "http-response"
                 width 672f
                 height 420f

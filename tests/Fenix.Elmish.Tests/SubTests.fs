@@ -107,7 +107,7 @@ let tests =
                   Program.mkProgram (fun () -> { Active = true; Ticks = 0 }, Cmd.none) update view
                   |> Program.withSubscription subscribe
 
-              Render.run window presenter Color.Black ExtendedTheme.Default (fun _ -> None) view program
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
               Expect.equal (started, stopped) (1, 1) "Started once, stopped when the model turned it off"
               Expect.equal lastModel.Ticks 1 "The subscription dispatched into the model"
           } ]

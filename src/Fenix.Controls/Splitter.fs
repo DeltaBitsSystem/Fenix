@@ -28,7 +28,6 @@ module Splitter =
         | Docked of DockedPane * float32
 
     let private build
-        (theme: ExtendedTheme)
         (direction: SplitDirection)
         (sizing: Sizing)
         (props: Prop list)
@@ -51,17 +50,19 @@ module Splitter =
                 hstack
                     [ widthFill; heightFill; justify Justify.Center ]
                     [ vstack
-                          [ width theme.BorderWidth
-                            heightFill
-                            background { Color = theme.Border.Default } ]
+                          [ themed (fun theme ->
+                                [ width theme.BorderWidth
+                                  heightFill
+                                  background { Color = theme.Border.Default } ]) ]
                           [] ]
             | Vertical ->
                 vstack
                     [ widthFill; heightFill; justify Justify.Center ]
                     [ hstack
-                          [ height theme.BorderWidth
-                            widthFill
-                            background { Color = theme.Border.Default } ]
+                          [ themed (fun theme ->
+                                [ height theme.BorderWidth
+                                  widthFill
+                                  background { Color = theme.Border.Default } ]) ]
                           [] ]
 
         let baseElem =
@@ -69,8 +70,7 @@ module Splitter =
                 Kind = Box
                 Style =
                     { LayoutProps.Default with
-                        Direction = dir }
-                Theme = Some theme }
+                        Direction = dir } }
 
         let configured = List.fold (fun e p -> p e) baseElem props
         let dividerCell = StateCell("splitter.divider")
@@ -148,7 +148,6 @@ module Splitter =
             { Element.Default with
                 Kind = Box
                 Key = dividerKey
-                Theme = Some theme
                 OnPointerDown = Some handlePointerDown
                 OnPointerMove = Some handlePointerMove
                 OnPointerUp = Some handlePointerUp
@@ -208,8 +207,8 @@ module Splitter =
             Children = [ firstStyled; divider; secondStyled ]
             RenderCallback = Some renderCallback }
 
-    let create theme direction (initialRatio: float32) props first second =
-        build theme direction (Ratio initialRatio) props first second
+    let create direction (initialRatio: float32) props first second =
+        build direction (Ratio initialRatio) props first second
 
-    let docked theme direction side (size: float32) props first second =
-        build theme direction (Docked(side, max minDockedSize size)) props first second
+    let docked direction side (size: float32) props first second =
+        build direction (Docked(side, max minDockedSize size)) props first second

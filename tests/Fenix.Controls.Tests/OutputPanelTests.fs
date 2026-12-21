@@ -8,7 +8,7 @@ open Fenix.Dsl
 open Fenix.Dsl.Props
 open Fenix.Controls
 
-let theme = ExtendedTheme.Default
+let theme = Theme.Default
 
 type private CanvasCall =
     | DrawnText of string * Point
@@ -109,7 +109,7 @@ let private rounded (canvas: RecordingCanvas) =
         | _ -> None)
 
 let private panelIn (store: ControlStateStore) messages keyName =
-    ControlState.resolve store (OutputPanel.create theme messages [ key keyName ] ignore)
+    ControlState.resolve store (OutputPanel.create messages [ key keyName ] ignore)
 
 let tests =
     testList
@@ -120,7 +120,7 @@ let tests =
                       Kind = OutputKind.Info
                       Text = "hello" } ]
 
-              let elem = OutputPanel.create theme messages [] (fun () -> ())
+              let elem = OutputPanel.create messages [] (fun () -> ())
 
               match elem.Kind with
               | Custom name -> Expect.equal name "OutputPanel" "Custom name should be OutputPanel"
@@ -128,7 +128,7 @@ let tests =
           }
 
           test "OutputPanel.create stores outputScrollY in Extra" {
-              let elem = OutputPanel.create theme [] [] (fun () -> ())
+              let elem = OutputPanel.create [] [] (fun () -> ())
 
               let stored =
                   elem.Extra.TryFind("controls.outputScrollY")
@@ -138,17 +138,17 @@ let tests =
           }
 
           test "OutputPanel.create sets Key" {
-              let elem = OutputPanel.create theme [] [] (fun () -> ())
+              let elem = OutputPanel.create [] [] (fun () -> ())
               Expect.isNone elem.Key "Key should be assigned by tree identity"
           }
 
-          test "OutputPanel.create sets Theme" {
-              let elem = OutputPanel.create theme [] [] (fun () -> ())
-              Expect.isSome elem.Theme "Theme should be set"
+          test "OutputPanel.create leaves the theme to the runtime" {
+              let elem = OutputPanel.create [] [] (fun () -> ())
+              Expect.isNone elem.Theme "Theme comes from the runtime, not pinned"
           }
 
           test "OutputPanel.create has OnScroll handler" {
-              let elem = OutputPanel.create theme [] [] (fun () -> ())
+              let elem = OutputPanel.create [] [] (fun () -> ())
               Expect.isSome elem.OnScroll "OnScroll should be set"
           }
 
@@ -164,12 +164,12 @@ let tests =
                       Kind = OutputKind.Warning
                       Text = "c" } ]
 
-              let elem = OutputPanel.create theme msgs [] (fun () -> ())
+              let elem = OutputPanel.create msgs [] (fun () -> ())
               Expect.equal elem.Kind (Custom "OutputPanel") "Kind should be Custom OutputPanel"
           }
 
           test "OutputPanel.create applies props" {
-              let elem = OutputPanel.create theme [] [ width 400f ] (fun () -> ())
+              let elem = OutputPanel.create [] [ width 400f ] (fun () -> ())
               Expect.equal elem.Style.Width (Some(Dim.Px 400f)) "Width prop should be applied"
           }
 
@@ -218,7 +218,7 @@ let tests =
               let mutable clears = 0
 
               let element =
-                  OutputPanel.create theme (messages 4) [ key "output-clear-hit" ] (fun () -> clears <- clears + 1)
+                  OutputPanel.create (messages 4) [ key "output-clear-hit" ] (fun () -> clears <- clears + 1)
 
               let rect =
                   { X = 0f
@@ -306,8 +306,7 @@ let tests =
           }
 
           test "overflowing output paints a track and a thumb" {
-              let element =
-                  OutputPanel.create theme (messages 20) [ key "output-scrollbar" ] ignore
+              let element = OutputPanel.create (messages 20) [ key "output-scrollbar" ] ignore
 
               let rect =
                   { X = 0f
@@ -320,8 +319,7 @@ let tests =
           }
 
           test "fitting output paints no scrollbar" {
-              let element =
-                  OutputPanel.create theme (messages 2) [ key "output-no-scrollbar" ] ignore
+              let element = OutputPanel.create (messages 2) [ key "output-no-scrollbar" ] ignore
 
               let rect =
                   { X = 0f

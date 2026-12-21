@@ -12,6 +12,23 @@ type ThemeDensity =
     | Comfortable
     | Compact
 
+[<RequireQualifiedAccess>]
+type Tone =
+    | Neutral
+    | Accent
+    | Info
+    | Success
+    | Warning
+    | Danger
+    | Highlight
+
+[<RequireQualifiedAccess>]
+type ButtonVariant =
+    | Primary
+    | Secondary
+    | Ghost
+    | Danger
+
 type ThemeControlState =
     | Normal
     | Hover
@@ -32,13 +49,18 @@ type ThemeText =
       Secondary: ThemeTextStyle
       Muted: ThemeTextStyle
       Dim: ThemeTextStyle
+      Faint: ThemeTextStyle
       OnAccent: ThemeTextStyle }
 
-type ThemeBorder = { Default: Color; Width: float32 }
+type ThemeBorder =
+    { Default: Color
+      Strong: Color
+      Width: float32 }
 
 type ThemeAccent =
     { Primary: Color
       Hover: Color
+      Pressed: Color
       Subtle: Color }
 
 type ThemeInput =
@@ -148,6 +170,19 @@ module ThemeControl =
             minHeight
             minWidth
 
+type ThemeButtons =
+    { Primary: ThemeControl
+      Secondary: ThemeControl
+      Ghost: ThemeControl
+      Danger: ThemeControl }
+
+    member this.For(variant: ButtonVariant) =
+        match variant with
+        | ButtonVariant.Primary -> this.Primary
+        | ButtonVariant.Secondary -> this.Secondary
+        | ButtonVariant.Ghost -> this.Ghost
+        | ButtonVariant.Danger -> this.Danger
+
 type ThemeChrome =
     { MenuBar: Color
       Toolbar: Color
@@ -163,9 +198,12 @@ type ThemeTypography =
       Body: ThemeTextStyle
       Label: ThemeTextStyle
       Caption: ThemeTextStyle
+      Overline: ThemeTextStyle
       Code: ThemeTextStyle
       UiFamily: string
-      MonoFamily: string }
+      DisplayFamily: string
+      MonoFamily: string
+      UppercaseTitles: bool }
 
 type ThemeMetrics =
     { SpacingXs: float32
@@ -174,6 +212,8 @@ type ThemeMetrics =
       SpacingLg: float32
       SpacingXl: float32
       ControlRadius: float32
+      CardRadius: float32
+      CardPadding: float32
       ButtonHeight: float32
       InputHeight: float32
       MenuItemHeight: float32
@@ -199,6 +239,8 @@ type ThemeMetrics =
           SpacingLg = 12f
           SpacingXl = 16f
           ControlRadius = 6f
+          CardRadius = 8f
+          CardPadding = 16f
           ButtonHeight = 28f
           InputHeight = 32f
           MenuItemHeight = 28f
@@ -223,6 +265,7 @@ type ThemeMetrics =
             SpacingMd = 6f
             SpacingLg = 9f
             SpacingXl = 12f
+            CardPadding = 12f
             ButtonHeight = 24f
             InputHeight = 28f
             MenuItemHeight = 24f
@@ -350,6 +393,41 @@ type ThemeFocus =
       Offset: float32
       Radius: float32 }
 
+/// The base colours and fonts a theme is derived from. `ThemeRecipe.palette` derives one from a
+/// few OKLCH parameters; an app with its own brand fills one in and calls `Theme.fromPalette`.
+type ThemePalette =
+    { Variant: ThemeVariant
+      Background: Color
+      Chrome: Color
+      Surface: Color
+      SurfaceRaised: Color
+      SurfaceSunken: Color
+      Hover: Color
+      Pressed: Color
+      Border: Color
+      BorderStrong: Color
+      Text: Color
+      TextSecondary: Color
+      TextMuted: Color
+      TextDim: Color
+      TextFaint: Color
+      Accent: Color
+      AccentHover: Color
+      AccentPressed: Color
+      OnAccent: Color
+      Info: Color
+      Success: Color
+      Warning: Color
+      Danger: Color
+      Highlight: Color
+      DisabledSurface: Color
+      DisabledText: Color
+      Tooltip: Color
+      TooltipText: Color
+      UiFamily: string
+      DisplayFamily: string
+      MonoFamily: string }
+
 type Theme =
     { Name: string
       Variant: ThemeVariant
@@ -357,6 +435,7 @@ type Theme =
       Background: Color
       Surface: Color
       SurfaceRaised: Color
+      SurfaceSunken: Color
       Accent: ThemeAccent
       Text: ThemeText
       Border: ThemeBorder
@@ -365,6 +444,7 @@ type Theme =
       Success: Color
       Warning: Color
       Info: Color
+      Highlight: Color
       CornerRadius: float32
       Gap: float32
       Input: ThemeInput
@@ -373,8 +453,7 @@ type Theme =
       Chrome: ThemeChrome
       Typography: ThemeTypography
       Metrics: ThemeMetrics
-      Button: ThemeControl
-      GhostButton: ThemeControl
+      Buttons: ThemeButtons
       TextField: ThemeControl
       Checkbox: ThemeControl
       RadioButton: ThemeControl
@@ -396,12 +475,21 @@ type Theme =
       Overlay: Color
       Grid: Color }
 
+module Tone =
+    let color (theme: Theme) (tone: Tone) =
+        match tone with
+        | Tone.Neutral -> theme.Text.Secondary.Color
+        | Tone.Accent -> theme.Accent.Primary
+        | Tone.Info -> theme.Info
+        | Tone.Success -> theme.Success
+        | Tone.Warning -> theme.Warning
+        | Tone.Danger -> theme.Danger
+        | Tone.Highlight -> theme.Highlight
+
 type ThemeSettings =
     { Recipe: string
       Accent: Color
       Density: ThemeDensity }
-
-type ExtendedTheme = Theme
 
 [<RequireQualifiedAccess>]
 type Role =
@@ -541,7 +629,7 @@ type Element =
       Key: string option
       Extra: Map<string, obj>
       RenderCallback: (ICanvas -> Element -> LayoutResult -> (string -> TextStyle -> TextMetrics) -> unit) option
-      Theme: ExtendedTheme option
+      Theme: Theme option
       Gradient: LinearGradient option
       Shadow: Shadow option
       Image: ImageHandle option
@@ -675,6 +763,12 @@ module ElementKeys =
     let Cursor = "element.cursor"
 
     [<Literal>]
+    let IsEnabled = "controls.isEnabled"
+
+    [<Literal>]
+    let TextAlign = "textAlign"
+
+    [<Literal>]
     let Placeholder = "element.placeholder"
 
     [<Literal>]
@@ -684,7 +778,7 @@ module ElementKeys =
     let Tooltip = "element.tooltip"
 
     [<Literal>]
-    let Ghost = "button.ghost"
+    let ButtonVariant = "button.variant"
 
     [<Literal>]
     let TextAdjust = "text.adjust"
@@ -694,6 +788,25 @@ module ElementKeys =
 
     [<Literal>]
     let Themed = "element.themed"
+
+/// Typed reads of the element's extension bag, so controls do not each repeat the type tests.
+module ElementExtra =
+    let tryGet<'T> (key: string) (element: Element) : 'T option =
+        match element.Extra.TryFind key with
+        | Some(:? 'T as value) -> Some value
+        | _ -> None
+
+    let flag (key: string) (element: Element) =
+        tryGet<bool> key element |> Option.defaultValue false
+
+    let isEnabled (element: Element) =
+        tryGet<bool> ElementKeys.IsEnabled element |> Option.defaultValue true
+
+module ButtonVariant =
+    let ofElement (element: Element) =
+        match element.Extra.TryFind ElementKeys.ButtonVariant with
+        | Some(:? ButtonVariant as variant) -> variant
+        | _ -> ButtonVariant.Secondary
 
 [<RequireQualifiedAccess>]
 type Node =
