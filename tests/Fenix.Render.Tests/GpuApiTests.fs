@@ -3,6 +3,7 @@ module Fenix.Render.Tests.GpuApiTests
 open System
 open Expecto
 open Fenix.Gpu
+open Fenix.Render
 open Silk.NET.WebGPU
 
 let private tryGpu () =

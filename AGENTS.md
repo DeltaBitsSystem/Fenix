@@ -272,7 +272,7 @@ src/
 - `src/Rendering/Fenix.Render.WebGPU/UiRenderer.fs` — WebGPU canvas
 - `src/Rendering/Fenix.Render.WebGPU/Font.fs` — packaged FreeType and embedded fonts
 - `src/Gpu/Fenix.Gpu/Gpu.fs` — shared GPU context and resource ownership
-- `src/Gpu/Fenix.Gpu/GpuTiming.fs` — `GpuPassTimer` (per-pass GPU time, asynchronous readback) and frame timing reports
+- `src/Gpu/Fenix.Gpu/GpuTiming.fs` — `GpuPassTimer` (per-pass GPU time, asynchronous readback); frame timing reports live in `src/Rendering/Fenix.Render/FrameTiming.fs`
 - `src/Gpu/Fenix.Gpu/ShaderLibrary.fs` — WGSL modules with `#import`, typed constants, source-mapped errors; `UniformLayout`
 
 ### Engine

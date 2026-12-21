@@ -17,7 +17,7 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 
 - `GpuPassTimer` measures GPU time per pass with timestamp queries and
   asynchronous readback; `FrameTiming`, `FrameTimingWindow` and
-  `FrameRateMeter` report frames (ADR-0025).
+  `FrameRateMeter` (in `Fenix.Render`) report frames (ADR-0025).
 - `ShaderLibrary` composes WGSL modules with `#import`, typed constants and
   source-mapped compiler errors; `UniformLayout` derives uniform offsets and
   the WGSL struct from one description.

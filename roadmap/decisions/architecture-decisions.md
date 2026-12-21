@@ -670,7 +670,9 @@
      (`GpuPassTimer`). Readback is asynchronous over a ring of slots and never
      blocks a frame. The tick period is calibrated against the CPU clock,
      because the bundled runtime exposes none. `FrameTiming`,
-     `FrameTimingWindow` and `FrameRateMeter` carry the per-frame report.
+     `FrameTimingWindow` and `FrameRateMeter` carry the per-frame report; they
+     are plain data in `Fenix.Render`, so app state can hold them without a
+     GPU dependency.
   2. `ShaderLibrary` composes named WGSL modules with `#import`. It passes
      F# values as typed `const` declarations and maps compiler locations back
      to the module and line. `UniformLayout` computes uniform offsets from

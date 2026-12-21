@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <Compile Include="RenderStats.fs" />
+    <Compile Include="FrameTiming.fs" />
     <Compile Include="Path.fs" />
     <Compile Include="SvgPath.fs" />
     <Compile Include="Layers.fs" />
