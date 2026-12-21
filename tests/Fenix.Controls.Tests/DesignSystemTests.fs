@@ -144,6 +144,22 @@ let tests =
                     Expect.equal fill (Some { Color = custom }) "background"
                     Expect.equal radius 2f "radius"
                 }
+                test "block text starts at the left edge" {
+                    let canvas =
+                        paint (
+                            Panel.header None "Inbox" [ text "All" [ width 40f ] ]
+                            |> fun header -> vstack [ width 400f ] [ header ]
+                        )
+
+                    let x =
+                        canvas.Ops
+                        |> List.pick (fun op ->
+                            match op with
+                            | OpText("INBOX", origin, _) -> Some origin.X
+                            | _ -> None)
+
+                    Expect.isLessThan x 40f "title is left aligned"
+                }
                 test "a panel puts its title above the content in capitals" {
                     let canvas = paint (Panel.create "Results" [] [ text "Body" [] ])
                     Expect.equal canvas.Texts [ "RESULTS"; "Body" ] "texts"

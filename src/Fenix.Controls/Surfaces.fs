@@ -34,22 +34,28 @@ module internal SurfaceDefaults =
 module Label =
     /// A small upper-case caption above a value or a group.
     let overline (content: string) (props: Prop list) : Element =
-        text (content.ToUpperInvariant()) ([ typography _.Overline; textMaxLines 1 ] @ props)
+        text (content.ToUpperInvariant()) ([ textAlign TextAlign.Left; typography _.Overline; textMaxLines 1 ] @ props)
 
     let title (content: string) (props: Prop list) : Element =
-        text content ([ typography _.Title; SurfaceDefaults.titleCase ] @ props)
+        text
+            content
+            ([ textAlign TextAlign.Left; typography _.Title; SurfaceDefaults.titleCase ]
+             @ props)
 
     let display (content: string) (props: Prop list) : Element =
-        text content ([ typography _.Display; SurfaceDefaults.titleCase ] @ props)
+        text
+            content
+            ([ textAlign TextAlign.Left; typography _.Display; SurfaceDefaults.titleCase ]
+             @ props)
 
     let body (content: string) (props: Prop list) : Element =
-        text content ([ typography _.Body ] @ props)
+        text content ([ textAlign TextAlign.Left; typography _.Body ] @ props)
 
     let muted (content: string) (props: Prop list) : Element =
-        text content ([ typography _.Body; textColor _.Muted ] @ props)
+        text content ([ textAlign TextAlign.Left; typography _.Body; textColor _.Muted ] @ props)
 
     let caption (content: string) (props: Prop list) : Element =
-        text content ([ typography _.Caption ] @ props)
+        text content ([ textAlign TextAlign.Left; typography _.Caption ] @ props)
 
 /// A bordered surface that groups content. Padding and gap come from props.
 module Card =
@@ -93,7 +99,13 @@ module Panel =
                         shrink 0f
                         themed (fun theme -> [ foreground theme.Accent.Primary ]) ]
               | None -> ()
-              text (title.ToUpperInvariant()) [ typography _.Heading; fontSize 12f; flex 1f; textMaxLines 1 ]
+              text
+                  (title.ToUpperInvariant())
+                  [ textAlign TextAlign.Left
+                    typography _.Heading
+                    fontSize 12f
+                    flex 1f
+                    textMaxLines 1 ]
               yield! trailing ]
 
     /// A card whose first child is a header bar spanning its width; the content brings its own padding.
@@ -161,7 +173,7 @@ module Stat =
                           themed (fun theme -> [ foreground theme.Accent.Primary ]) ]
                     Label.overline spec.Label [ textColor _.Muted ] ]
           | None -> Label.overline spec.Label [ textColor _.Muted ]
-          text spec.Value (valueProps spec)
+          text spec.Value (textAlign TextAlign.Left :: valueProps spec)
           match spec.Detail with
           | Some detail -> Label.caption detail [ textColor _.Dim ]
           | None -> () ]
@@ -199,7 +211,13 @@ module KeyValue =
                          { Width = theme.BorderWidth
                            Color = theme.Border.Default } ]) ]
              @ props)
-            [ text label [ typography _.Label; textColor _.Muted; flex 1f; shrink 0f ]
+            [ text
+                  label
+                  [ textAlign TextAlign.Left
+                    typography _.Label
+                    textColor _.Muted
+                    flex 1f
+                    shrink 0f ]
               value ]
 
 /// The centred message a list or page shows when it has nothing to show.
@@ -258,8 +276,13 @@ module Banner =
                     themed (fun theme -> [ foreground (Tone.color theme tone) ]) ]
               vstack
                   [ gap 3f; flex 1f ]
-                  [ text title [ typography _.Body; bold; textTone tone ]
-                    text message [ typography _.Body; textColor _.Secondary; textWrap true ] ] ]
+                  [ text title [ textAlign TextAlign.Left; typography _.Body; bold; textTone tone ]
+                    text
+                        message
+                        [ textAlign TextAlign.Left
+                          typography _.Body
+                          textColor _.Secondary
+                          textWrap true ] ] ]
         |> Semantics.withDefaults
             { Semantics.Default with
                 Role = Some(Role.Custom "status")
@@ -275,7 +298,7 @@ module PageHeader =
                   [ gap 2f; flex 1f ]
                   [ Label.display title []
                     match context with
-                    | Some line -> text line [ typography _.Body; textColor _.Muted ]
+                    | Some line -> text line [ textAlign TextAlign.Left; typography _.Body; textColor _.Muted ]
                     | None -> () ]
               hstack [ gap 10f; shrink 0f; align Align.Center ] actions ]
 
@@ -295,7 +318,7 @@ module SectionHeader =
                   [ gap 2f; flex 1f ]
                   [ Label.title title []
                     match description with
-                    | Some line -> text line [ typography _.Label; textColor _.Secondary ]
+                    | Some line -> text line [ textAlign TextAlign.Left; typography _.Label; textColor _.Secondary ]
                     | None -> () ]
               match action with
               | Some view -> view
