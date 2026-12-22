@@ -137,6 +137,20 @@ fn roundedBoxShadow(halfSize: vec2<f32>, point: vec2<f32>, sigma: f32, corner: f
     return value;
 }
 
+fn texel(source: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
+    let size = vec2<f32>(textureDimensions(source));
+    return textureLoad(source, vec2<i32>(clamp(floor(uv * size), vec2<f32>(0.0), size - 1.0)), 0);
+}
+
+// True when every scene pixel covers a whole number of target pixels. The UI may be
+// drawn at twice the surface's size and averaged down; filtering the scene on the way
+// up would leave it soft, while repeating its pixels gives back the picture it drew.
+fn sceneIsWhole() -> bool {
+    let size = textureDimensions(sceneTexture);
+    let viewport = vec2<u32>(round(globals.viewport));
+    return all(viewport >= size) && all(viewport % size == vec2<u32>(0u));
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let kind = i32(round(input.params.x));
@@ -149,11 +163,21 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     if (kind == 2) {
         coverage = textureSampleLevel(atlasTexture, atlasSampler, input.uv, 0.0).r;
     } else if (kind == 4) {
-        let sampled = textureSampleLevel(sceneTexture, atlasSampler, input.uv, 0.0);
+        var sampled = textureSampleLevel(sceneTexture, atlasSampler, input.uv, 0.0);
+
+        if (sceneIsWhole()) {
+            sampled = texel(sceneTexture, input.uv);
+        }
+
         color = vec4<f32>(sampled.rgb, 1.0);
         coverage = 1.0;
     } else if (kind == 6) {
-        let sampled = textureSampleLevel(atlasTexture, atlasSampler, input.uv, 0.0);
+        var sampled = textureSampleLevel(atlasTexture, atlasSampler, input.uv, 0.0);
+
+        if (input.params.z > 0.0) {
+            sampled = texel(atlasTexture, input.uv);
+        }
+
         color = sampled * input.color;
 
         if (input.params.y > 0.0) {
@@ -797,7 +821,9 @@ type WebGpuUiRenderer
 
     let mutable sceneGroup: GpuBindGroup option = None
     let mutable boundSceneAddress = 0n
-    let viewportTextures = Dictionary<string, nativeint * GpuBindGroup>()
+
+    let viewportTextures =
+        Dictionary<string, struct (nativeint * GpuBindGroup * int * int)>()
 
     let makeCompositeGroup (label: string) (buffer: GpuBuffer) (texture: nativeptr<TextureView>) =
         let mutable uniformEntry = BindGroupEntry()
@@ -2188,17 +2214,17 @@ type WebGpuUiRenderer
             let viewAddr = NativePtr.toNativeInt tex.View
 
             match viewportTextures.TryGetValue key with
-            | true, (cachedAddr, _) when cachedAddr = viewAddr -> ()
-            | true, (_, existingGroup) ->
+            | true, struct (cachedAddr, _, _, _) when cachedAddr = viewAddr -> ()
+            | true, struct (_, existingGroup, _, _) ->
                 (existingGroup :> IDisposable).Dispose()
                 let group = makeQuadBindGroup ("scene:" + key) tex.View dummyScene.View
-                viewportTextures[key] <- (viewAddr, group)
+                viewportTextures[key] <- struct (viewAddr, group, tex.Width, tex.Height)
             | false, _ ->
                 let group = makeQuadBindGroup ("scene:" + key) tex.View dummyScene.View
-                viewportTextures[key] <- (viewAddr, group)
+                viewportTextures[key] <- struct (viewAddr, group, tex.Width, tex.Height)
         | None ->
             match viewportTextures.TryGetValue key with
-            | true, (_, existingGroup) ->
+            | true, struct (_, existingGroup, _, _) ->
                 (existingGroup :> IDisposable).Dispose()
                 viewportTextures.Remove key |> ignore
             | false, _ -> ()
@@ -2837,20 +2863,34 @@ type WebGpuUiRenderer
         member _.DrawSceneViewport(key, destRect, cornerRadius) =
             if destRect.Width > 0f && destRect.Height > 0f then
                 match viewportTextures.TryGetValue key with
-                | true, (_, group) ->
-                    addInstance
-                        state.Transform
-                        destRect
-                        0f
-                        0f
-                        1f
-                        1f
-                        (Vector4(1f, 1f, 1f, 1f))
-                        6f
-                        (max 0f cornerRadius)
-                        0f
-                        0f
-                        group
+                | true, struct (_, group, textureWidth, textureHeight) ->
+                    let placed = transformRect state.Transform destRect
+                    let surfaceScale = scale * float32 surfaceWidth / float32 width
+
+                    let covers length texels =
+                        abs (length * surfaceScale - float32 texels) < 1f
+
+                    let turned = state.Transform.M12 <> 0f || state.Transform.M21 <> 0f
+
+                    // A scene drawn at the size it is shown goes pixel for pixel: the layout may
+                    // place it between two pixels, which would smear the whole picture.
+                    let matrix, rect, exact =
+                        if
+                            not turned
+                            && covers placed.Width textureWidth
+                            && covers placed.Height textureHeight
+                        then
+                            let snapped =
+                                { X = MathF.Round(placed.X * surfaceScale) / surfaceScale
+                                  Y = MathF.Round(placed.Y * surfaceScale) / surfaceScale
+                                  Width = float32 textureWidth / surfaceScale
+                                  Height = float32 textureHeight / surfaceScale }
+
+                            Matrix3x2.Identity, snapped, 1f
+                        else
+                            state.Transform, destRect, 0f
+
+                    addInstance matrix rect 0f 0f 1f 1f Vector4.One 6f (max 0f cornerRadius) exact 0f group
                 | false, _ -> ()
 
     interface IDisposable with
@@ -2883,7 +2923,7 @@ type WebGpuUiRenderer
                 uiTarget |> Option.iter (fun texture -> (texture :> IDisposable).Dispose())
                 sceneGroup |> Option.iter (fun group -> (group :> IDisposable).Dispose())
 
-                for _, group in viewportTextures.Values do
+                for struct (_, group, _, _) in viewportTextures.Values do
                     (group :> IDisposable).Dispose()
 
                 viewportTextures.Clear()

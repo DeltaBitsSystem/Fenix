@@ -31,7 +31,15 @@ let private tryGpu () =
 
 let private submit (_: GpuDevice) (encoder: GpuEncoder) = encoder.Submit()
 
-let private renderFrame (gpu: GpuDevice) (renderer: WebGpuUiRenderer) width height (paint: ICanvas -> unit) : Target =
+let private renderFrameOver
+    (gpu: GpuDevice)
+    (renderer: WebGpuUiRenderer)
+    width
+    height
+    scale
+    (scene: nativeptr<TextureView>)
+    (paint: ICanvas -> unit)
+    : Target =
     use target =
         gpu.CreateTexture(
             TextureSpec.create
@@ -45,7 +53,7 @@ let private renderFrame (gpu: GpuDevice) (renderer: WebGpuUiRenderer) width heig
     let encoder = GpuEncoder.Create(gpu, "test frame")
 
     try
-        renderer.BeginFrame(1f, width, height, NativePtr.nullPtr<TextureView>)
+        renderer.BeginFrame(scale, width, height, scene)
         paint (renderer :> ICanvas)
         renderer.Finish(encoder, target.View)
         submit gpu encoder
@@ -57,6 +65,33 @@ let private renderFrame (gpu: GpuDevice) (renderer: WebGpuUiRenderer) width heig
           Pixels = gpu.ReadTexture(target) }
     finally
         (encoder :> System.IDisposable).Dispose()
+
+let private renderFrame gpu renderer width height paint =
+    renderFrameOver gpu renderer width height 1f NativePtr.nullPtr<TextureView> paint
+
+/// One-pixel black and white squares: any resampling turns them grey.
+let private onePixelSquares (gpu: GpuDevice) width height =
+    let texture =
+        gpu.CreateTexture(
+            TextureSpec.create
+                "one pixel squares"
+                width
+                height
+                TextureFormat.Rgba8Unorm
+                (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
+        )
+
+    let pixels =
+        Array.init (width * height * 4) (fun index ->
+            let texel = index / 4
+
+            if index % 4 = 3 || (texel % width + texel / width) % 2 = 0 then
+                255uy
+            else
+                0uy)
+
+    texture.Write(TextureRegion.rect 0 0 width height, width * 4, ReadOnlySpan pixels)
+    texture
 
 let private pixel (target: Target) x y =
     let offset = (y * target.Width + x) * 4
@@ -200,6 +235,56 @@ let tests =
                       gpu.ResourceCount
                       baseline
                       $"resize cycles return to baseline (baseline={baseline}, actual={gpu.ResourceCount})")
+
+          testCase "A scene keeps its exact pixels under a supersampled UI" (fun _ ->
+              match tryGpu () with
+              | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
+              | Some gpu ->
+                  use gpu = gpu
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use scene = onePixelSquares gpu 32 24
+                  renderer.Supersample <- 2f
+
+                  let frame =
+                      renderFrameOver gpu renderer 32 24 1f scene.View (fun canvas ->
+                          canvas.Clear(Color.rgb 0uy 0uy 0uy))
+
+                  for y in 0..23 do
+                      for x in 0..31 do
+                          let level = if (x + y) % 2 = 0 then 255uy else 0uy
+                          expectPixel frame x y (level, level, level, 255uy) 1)
+
+          testCase "A viewport scene keeps its exact pixels at a fractional position and scale" (fun _ ->
+              match tryGpu () with
+              | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
+              | Some gpu ->
+                  use gpu = gpu
+
+                  for supersample, uiScale in [ 2f, 1f; 2f, 1.1f; 1f, 1.5f ] do
+                      use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+
+                      let rect =
+                          { X = 5.3f
+                            Y = 4.4f
+                            Width = 20.2f
+                            Height = 14.3f }
+
+                      let pixels value = int (MathF.Round(value * uiScale))
+                      let width, height = pixels rect.Width, pixels rect.Height
+                      use scene = onePixelSquares gpu width height
+                      renderer.Supersample <- supersample
+                      renderer.SetSceneViewportTexture("match", Some scene)
+
+                      let frame =
+                          renderFrameOver gpu renderer 48 40 uiScale NativePtr.nullPtr<TextureView> (fun canvas ->
+                              canvas.Clear(Color.rgb 0uy 0uy 0uy)
+                              (canvas :?> ISceneViewportCanvas).DrawSceneViewport("match", rect, 0f))
+
+                      // The rim is left out: a square corner is still anti-aliased there.
+                      for y in 1 .. height - 2 do
+                          for x in 1 .. width - 2 do
+                              let level = if (x + y) % 2 = 0 then 255uy else 0uy
+                              expectPixel frame (pixels rect.X + x) (pixels rect.Y + y) (level, level, level, 255uy) 1)
 
           testCase "Two targets on one device survive ten resize and recreate cycles" (fun _ ->
               match tryGpu () with
