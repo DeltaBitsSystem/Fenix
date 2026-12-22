@@ -4,4 +4,7 @@ open Expecto
 
 [<EntryPoint>]
 let main argv =
-    runTestsWithCLIArgs [] argv (testList "Fenix.Platform" [ SdlInputTests.tests; ServiceTests.tests ])
+    runTestsWithCLIArgs
+        []
+        argv
+        (testList "Fenix.Platform" [ SdlInputTests.tests; ServiceTests.tests; ScaledWindowTests.tests ])

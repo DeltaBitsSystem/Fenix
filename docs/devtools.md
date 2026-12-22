@@ -25,6 +25,14 @@ let main _ =
     |> App.run
 ```
 
+## Interface scale
+
+`App.withScale (fun model -> model.Scale)` draws the whole UI larger or smaller:
+at `1.25f` text, spacing and hit areas grow by a quarter together and stay sharp,
+because layout runs in a smaller logical size and the presenter draws it at more
+pixels. Values are kept between 0.5 and 3. Viewport scenes keep rendering at the
+pixels they cover.
+
 ## 3D scene behind the UI
 
 `App.withScene create sync` puts an `ISceneRenderer` behind the window. `create`

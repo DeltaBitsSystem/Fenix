@@ -2,6 +2,7 @@
   <ItemGroup>
     <Compile Include="SdlInputTests.fs" />
     <Compile Include="ServiceTests.fs" />
+    <Compile Include="ScaledWindowTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
   <ItemGroup>

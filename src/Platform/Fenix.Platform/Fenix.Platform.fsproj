@@ -3,6 +3,7 @@
     <Compile Include="Types.fs" />
     <Compile Include="IClipboard.fs" />
     <Compile Include="Contracts.fs" />
+    <Compile Include="ScaledWindow.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />

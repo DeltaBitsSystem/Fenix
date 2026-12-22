@@ -329,6 +329,7 @@ type App<'model, 'msg> =
       Size: Size
       Program: Program<'model, 'msg, Element>
       Theme: 'model -> Theme
+      Scale: 'model -> float32
       MapInput: InputEvent -> 'msg option
       Scenes: Scene<'model, 'msg> list
       Scene3D: SceneHost<'model> option
@@ -348,6 +349,7 @@ module App =
           Size = ({ Width = 960f; Height = 640f }: Size)
           Program = program
           Theme = fun _ -> Themes.dark
+          Scale = fun _ -> 1f
           MapInput = fun _ -> None
           Scenes = []
           Scene3D = None
@@ -359,6 +361,10 @@ module App =
             Size = ({ Width = width; Height = height }: Size) }
 
     let withTheme theme (app: App<'model, 'msg>) = { app with Theme = theme }
+
+    /// Interface scale read from the model: 1.25 draws the whole UI a quarter larger. Viewport
+    /// scenes keep rendering at the pixels they cover. See ScaledWindow for the accepted range.
+    let withScale scale (app: App<'model, 'msg>) = { app with Scale = scale }
 
     let withInput mapInput (app: App<'model, 'msg>) = { app with MapInput = mapInput }
 
@@ -556,11 +562,16 @@ module App =
         use presenter =
             new WebGpuSdlPresenter(window, app.Scene3D |> Option.map (fun scene -> scene.Create))
 
-        let initialTheme = app.Program.Init() |> fst |> app.Theme
+        let initialModel = app.Program.Init() |> fst
+        let initialTheme = app.Theme initialModel
+        let mutable scale = app.Scale initialModel
+        let scaledWindow = ScaledWindow.create (fun () -> scale) window
 
         // Automation input joins the platform's stream, so scripted clicks, drags and wheel
-        // turns take the same path through the runtime as a user's.
+        // turns take the same path through the runtime as a user's. Scripts take their points
+        // from laid-out elements, which are already in scaled units.
         let injected = Event<InputEvent>()
+        let inputEvents = Observable.merge scaledWindow.InputEvents injected.Publish
 
         let inputWindow =
             { new IWindow with
@@ -570,10 +581,10 @@ module App =
                     with get () = window.Title
                     and set value = window.Title <- value
 
-                member _.Metrics = window.Metrics
+                member _.Metrics = scaledWindow.Metrics
                 member _.ApplicationEvents = window.ApplicationEvents
-                member _.WindowEvents = window.WindowEvents
-                member _.InputEvents = Observable.merge window.InputEvents injected.Publish
+                member _.WindowEvents = scaledWindow.WindowEvents
+                member _.InputEvents = inputEvents
                 member _.Clipboard = window.Clipboard
                 member _.Cursor = window.Cursor
                 member _.TextInput = window.TextInput
@@ -582,7 +593,7 @@ module App =
                 member _.Show() = window.Show()
                 member _.Hide() = window.Hide()
                 member _.RequestFrame() = window.RequestFrame()
-                member _.Resize size = window.Resize size
+                member _.Resize size = scaledWindow.Resize size
                 member _.SetFullscreen value = window.SetFullscreen value
                 member _.Close() = window.Close()
                 member _.Dispose() = () }
@@ -613,6 +624,21 @@ module App =
                                 host.Sync model
 
                             app.Program.View model dispatch }
+
+        // Set as the model changes, not in the view: the frame reads the metrics before it
+        // computes the view, and both must use the same scale.
+        let program =
+            { program with
+                Init =
+                    fun () ->
+                        let model, command = program.Init()
+                        scale <- app.Scale model
+                        model, command
+                Update =
+                    fun message model ->
+                        let next, command = program.Update message model
+                        scale <- app.Scale next
+                        next, command }
 
         let mutable automationRef: Automation<'model, 'msg> option = None
 
