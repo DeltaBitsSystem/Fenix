@@ -18,9 +18,7 @@ metadata are authoritative; see the package page on NuGet.org.
 | Expecto | 11.1.0 | MIT | Test framework. Used only by test projects. |
 | FsCheck | 2.16.6 | BSD-3-Clause | Property-based testing. Used only by test projects. |
 | FSharp.Core | 11.0.102 | MIT | F# runtime library. |
-| FSharp.Compiler.Service | 43.14.102 | MIT | F# compiler services. |
 | BenchmarkDotNet | 0.14.0 | MIT | Benchmark project only (`benchmarks/`). |
-| Vezel.Zig.Sdk | 7.0.115 | 0BSD | Build-time MSBuild SDK for the terminal PTY helper. The Zig toolset is restored at build time and is not shipped as a runtime package. |
 
 Transitive packages are not enumerated here. They are listed by
 `dotnet list package --include-transitive`.

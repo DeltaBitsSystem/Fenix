@@ -115,27 +115,11 @@ module Theme =
         let disabledText = palette.DisabledText
         let accent = palette.Accent
         let onAccent = palette.OnAccent
-        let _, accentChroma, accentHue = Oklch.ofColor accent
+        let _, _, accentHue = Oklch.ofColor accent
         let accentSubtle = mix (if dark then 0.22 else 0.14) accent surface
-        let _, neutralChroma, neutralHue = Oklch.ofColor background
-
-        let neutral lightness =
-            Oklch.toColor lightness neutralChroma neutralHue
 
         let syntax offset =
             Oklch.toColor (if dark then 0.8 else 0.47) (if dark then 0.12 else 0.15) ((accentHue + offset) % 360.0)
-
-        let ansi bright hue =
-            let lightness =
-                match dark, bright with
-                | true, false -> 0.72
-                | true, true -> 0.82
-                | false, false -> 0.5
-                | false, true -> 0.42
-
-            Oklch.toColor lightness (if dark then 0.15 else 0.16) hue
-
-        ignore accentChroma
 
         let metrics =
             let baseline =
@@ -448,33 +432,6 @@ module Theme =
               Error = palette.Danger
               Text = primaryText
               Background = surface }
-          Terminal =
-            { Background = surface
-              Foreground = primaryText
-              Cursor = accent
-              CursorText = onAccent
-              Selection = withAlpha 90uy accent
-              SelectionText = primaryText
-              Black = neutral (if dark then 0.3 else 0.25)
-              Red = ansi false 25.0
-              Green = ansi false 145.0
-              Yellow = ansi false 90.0
-              Blue = ansi false 255.0
-              Magenta = ansi false 325.0
-              Cyan = ansi false 200.0
-              White = neutral (if dark then 0.8 else 0.55)
-              BrightBlack = neutral (if dark then 0.5 else 0.4)
-              BrightRed = ansi true 25.0
-              BrightGreen = ansi true 145.0
-              BrightYellow = ansi true 90.0
-              BrightBlue = ansi true 255.0
-              BrightMagenta = ansi true 325.0
-              BrightCyan = ansi true 200.0
-              BrightWhite = neutral (if dark then 0.96 else 0.18)
-              FontFamily = palette.MonoFamily
-              FontSize = 13f
-              LineHeight = 1.3f
-              Padding = 8f }
           Icons =
             { Tint = secondaryText
               HoverTint = primaryText

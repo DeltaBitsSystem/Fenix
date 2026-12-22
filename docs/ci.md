@@ -12,9 +12,9 @@ step is platform-specific.
 
 | Runner | Build and tests | Desktop smoke |
 |---|---|---|
-| `ubuntu-latest` | `Fenix.slnx` Debug build, 9 Expecto suites, format check, Silk grep gate | IDE, `Sample.TaskTracker` and `Sample.Counter` under `xvfb-run` with `SDL_VIDEODRIVER=x11`; the log must contain `First frame rendered successfully` |
-| `windows-latest` | Same build and 9 suites | IDE and both samples for 20 seconds; staying alive at the timeout passes, a nonzero exit before it fails |
-| `macos-latest` | Same build and 9 suites | IDE and both samples with a 20 second `gtimeout` window; timeout passes, a nonzero exit before it fails |
+| `ubuntu-latest` | `Fenix.slnx` Debug build, every Expecto suite, format check, Silk grep gate | `Sample.TaskTracker` and `Sample.Counter` under `xvfb-run` with `SDL_VIDEODRIVER=x11`; the log must contain `First frame rendered successfully` |
+| `windows-latest` | Same build and suites | Both samples for 20 seconds; staying alive at the timeout passes, a nonzero exit before it fails |
+| `macos-latest` | Same build and suites | Both samples with a 20 second `gtimeout` window; timeout passes, a nonzero exit before it fails |
 
 The workflow uses:
 
@@ -24,8 +24,8 @@ The workflow uses:
   `TreatWarningsAsErrors` comes from `Directory.Build.props`; CI does not
   override it.
 - `dotnet run --project tests/Fenix.<Suite>.Tests --no-build -c Debug` for
-  `Core`, `Layout`, `Dsl`, `Elmish`, `Controls`, `Designer`, `IDE`, `Platform`
-  and `Ai`. Expecto suites are console apps, so `dotnet test` is never used.
+  `Core`, `Layout`, `Dsl`, `Elmish`, `Controls` and `Platform`,
+  plus `Fenix.Engine.Core.Tests`. Expecto suites are console apps, so `dotnet test` is never used.
 - `fail-fast: false`, so one platform does not cancel the others.
 - A concurrency group keyed on workflow and ref. Superseded pull request runs
   are cancelled; push runs are not.
@@ -49,14 +49,13 @@ xvfb-run -a --server-args="-screen 0 1280x1024x24" \
   scripts/ci-smoke.sh \
     --timeout 45 \
     --pattern "First frame rendered successfully" \
-    --log /tmp/fenix-ide.log \
-    -- dotnet run --project src/Fenix.IDE --no-build -c Debug
+    --log /tmp/fenix-counter.log \
+    -- dotnet run --project samples/Sample.Counter --no-build -c Debug
 ```
 
-Replace the command after `--` to smoke a sample:
+Replace the command after `--` to smoke another sample:
 
 ```bash
-dotnet run --project samples/Sample.Counter --no-build -c Debug
 dotnet run --project samples/Sample.TaskTracker --no-build -c Debug
 ```
 

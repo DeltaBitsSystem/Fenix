@@ -1,5 +1,5 @@
 name: Feature request
-description: Propose a capability for the toolkit, designer, Studio, or AI layer
+description: Propose a capability for the toolkit or the engine
 title: "[Feature]: "
 labels:
   - enhancement
@@ -41,9 +41,7 @@ body:
         - Fenix.Dsl
         - Fenix.Controls
         - Fenix.Elmish
-        - Fenix.Designer
-        - Fenix Studio (IDE)
-        - Fenix.Ai
+        - Fenix.Engine
         - Fenix.Platform / rendering backend
         - Samples and documentation
         - Ecosystem integration
@@ -53,8 +51,8 @@ body:
     id: roadmap
     attributes:
       label: Roadmap task
-      description: Phase and task ID if this is already planned, for example P3.T2.
-      placeholder: P3.T2
+      description: Phase and task ID if this is already planned, for example P8.T3.
+      placeholder: P8.T3
     validations:
       required: false
   - type: textarea

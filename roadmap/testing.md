@@ -1,29 +1,26 @@
 # Testing Strategy
 
-> Last updated: 2026-11-17. Counts verified by running every suite.
+> Last updated: 2026-12-21. Counts verified by running every suite.
 > Roadmap context: [ROADMAP.md](../ROADMAP.md). Baseline: [audit-2026-10-17.md](audit-2026-10-17.md).
 
 All test projects are Expecto console applications. Run them with
 `dotnet run`; `dotnet test` does not discover these tests and silently passes
 with zero tests.
 
-## Current coverage (2026-11-17)
+## Current coverage (2026-12-21)
 
 | Project | Tests | Status |
 |---|---:|---|
-| `Fenix.Core.Tests` | 33 | Passing; includes WCAG contrast |
-| `Fenix.Layout.Tests` | 150 | Passing; incremental layout and text layout |
-| `Fenix.Dsl.Tests` | 50 | Passing; paint states, wrapping and truncation, semantic tree, theme and contrast audit |
-| `Fenix.Elmish.Tests` | 93 | Passing; fresh handlers between frames, explicit focus, raw key routing, disabled buttons, keyboard audit, runtime and interaction suite |
-| `Fenix.Controls.Tests` | 399 | Passing; typed property inputs, editing, splitter proportions, vector icons, diff, tabs, trees, grids, dialogs, terminal view, accessibility snapshots and keyboard reachability |
-| `Fenix.Designer.Tests` | 64 | Passing; clipboard IDs, resize snap/minimum, selection and atomic gesture undo |
-| `Fenix.IDE.Tests` | 141 | Passing; real controller edit/save/design/build/run, protected batch save/close, stale gesture rejection, local runners, NuGet argv, persistence and terminal runtime/integration; sequenced because runtime process ownership is shared |
-| `Fenix.Platform.Tests` | 53 | Passing; SDL input mapping, services and native PTY integration; 5 Windows-only tests ignored on Linux |
-| `Fenix.Ai.Tests` | 120 | Passing against fake providers; no paid API calls |
-| `Fenix.Terminal.Tests` | 128 | Passing; parser, screen, UTF-8, reflow, selection and key encoding, including FsCheck groups |
-| `Fenix.Engine.Core.Tests` | 7 | Passing |
-| `Fenix.Render.Tests` | 6 | Passing with GPU required on Linux/Vulkan |
-| **Executable total** | **1238** | All green in the normal gate; GPU adds 6 tests with `FENIX_GPU_SMOKE=1` |
+| `Fenix.Core.Tests` | 36 | Passing; includes WCAG contrast |
+| `Fenix.Layout.Tests` | 173 | Passing; incremental layout and text layout |
+| `Fenix.Dsl.Tests` | 82 | Passing; paint states, wrapping and truncation, semantic tree, theme and contrast audit |
+| `Fenix.Elmish.Tests` | 126 | Passing; fresh handlers between frames, explicit focus, raw key routing, disabled buttons, keyboard audit, runtime and interaction suite |
+| `Fenix.Controls.Tests` | 455 | Passing; typed property inputs, editing, splitter proportions, diff, tabs, trees, grids, dialogs, accessibility snapshots and keyboard reachability |
+| `Fenix.Platform.Tests` | 30 | Passing; SDL input mapping and services |
+| `Fenix.Engine.Core.Tests` | 55 | Passing |
+| `Fenix.Render.Tests` | 115 | Passing; 4 more are skipped unless the GPU run is requested |
+| `Fenix.Engine.Render.Tests` | 2 | Passing; 7 more are skipped unless the GPU run is requested |
+| **Executable total** | **1074** | Without the 11 GPU cases, which need `FENIX_GPU_SMOKE=1 scripts/gates.sh` |
 
 ## Required commands
 
@@ -36,11 +33,7 @@ dotnet run --project tests/Fenix.Layout.Tests
 dotnet run --project tests/Fenix.Dsl.Tests
 dotnet run --project tests/Fenix.Elmish.Tests
 dotnet run --project tests/Fenix.Controls.Tests
-dotnet run --project tests/Fenix.Designer.Tests
-dotnet run --project tests/Fenix.IDE.Tests
 dotnet run --project tests/Fenix.Platform.Tests
-dotnet run --project tests/Fenix.Ai.Tests
-dotnet run --project tests/Fenix.Terminal.Tests
 ```
 
 Filter with Expecto arguments:
@@ -62,7 +55,7 @@ dotnet run --project tests/Fenix.Layout.Tests -- --filter "Align.Stretch"
 ## Test ownership by phase
 
 The roadmap assigns coverage growth explicitly; a feature without an acceptance
-test does not exist for agents.
+test does not exist.
 
 | Area | Owning phase | Target |
 |---|---|---|
@@ -70,9 +63,6 @@ test does not exist for agents.
 | Layout invalidation queues | P1.T7 | `Fenix.Layout.Tests` |
 | Text editing model, tokenizer, text layout | P2.T5..T9 | `Fenix.Controls.Tests`, `Fenix.Layout.Tests` |
 | Control interaction (synthetic input) | P2.T20 | `Fenix.Controls.Tests` driven through the headless runtime |
-| Designer geometry and gestures | P3.T1..T15 | `Fenix.Designer.Tests` plus CLI tests in `Fenix.IDE.Tests` |
-| Studio commands, diagnostics, build/run | P4.T11 | `Fenix.IDE.Tests` |
-| AI providers, agent permissions, tools | P5.* | new provider/agent suites with fake servers |
 | Packaging and template smoke | P6.T2, P7.T2/T3 | template smoke test in CI |
 
 ## Current gaps
@@ -91,5 +81,3 @@ test does not exist for agents.
   `Expect.isTrue`, `Expect.hasLength`) or FsCheck for properties.
 - Backend-specific tests stay behind the corresponding abstraction or backend
   project; runtime tests use headless fakes, never a native window.
-- Tests that shell out (`dotnet build`) write under `/tmp/opencode` and clean
-  after themselves, as `Fenix.IDE.Tests` already does.

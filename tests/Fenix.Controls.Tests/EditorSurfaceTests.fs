@@ -1,4 +1,4 @@
-module Fenix.Controls.Tests.StudioSurfaceTests
+module Fenix.Controls.Tests.EditorSurfaceTests
 
 open Expecto
 open Fenix.Controls
@@ -8,7 +8,7 @@ open Fenix.Core
 
 let tests =
     testList
-        "Studio surfaces"
+        "Editor surfaces"
         [ test "typed property inputs reject invalid numbers and colors" {
               Expect.equal (NumberInput.tryValue 0f 100f "42.5") (Some 42.5f) "Invariant numeric input"
 
@@ -21,16 +21,6 @@ let tests =
 
               for invalid in [ "red"; "#123"; "#gggggg"; "" ] do
                   Expect.isNone (ColorInput.tryColor invalid) "Hex validation"
-          }
-          test "icons use one bounded 24 unit vector grid" {
-              for icon in [ FilesIcon; SearchIcon; ChangesIcon; PackagesIcon; SettingsIcon ] do
-                  let segments = StudioIcon.segments icon
-                  Expect.isNonEmpty segments "Nonempty geometry"
-
-                  for x1, y1, x2, y2 in segments do
-                      Expect.isTrue
-                          ([ x1; y1; x2; y2 ] |> List.forall (fun value -> value >= 0f && value <= 24f))
-                          "One scale"
           }
           test "diff separates metadata additions removals and hunks" {
               let theme = Theme.Default

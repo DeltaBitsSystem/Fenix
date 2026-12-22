@@ -43,7 +43,6 @@ Describe where a token was exposed instead of pasting it.
 In scope:
 
 - Fenix source, packages, templates, and samples.
-- The designer, Studio, and AI layer, including credential handling.
 - Native interop and platform integration code maintained in this repository.
 
 Out of scope:
@@ -55,9 +54,5 @@ Out of scope:
 
 ## Handling secrets
 
-Fenix is BYOK. Provider keys and ChatGPT plan tokens are kept outside the
-workspace: in the operating system credential store where one is used, otherwise
-in a file under the user's profile (protected with DPAPI on Windows). They must
-never appear in logs, design documents, code, or commits. Report any place where
-a token was written unexpectedly as a vulnerability. See `docs/ai-chatgpt.md`
-for the token storage model.
+Fenix stores no credentials. Secrets must never appear in logs, code, issues or
+commits; report any place where Fenix writes one unexpectedly as a vulnerability.

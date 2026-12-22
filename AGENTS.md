@@ -17,10 +17,7 @@ dotnet run --project tests/Fenix.Controls.Tests
 dotnet run --project tests/Fenix.Core.Tests
 dotnet run --project tests/Fenix.Dsl.Tests
 dotnet run --project tests/Fenix.Elmish.Tests
-dotnet run --project tests/Fenix.Designer.Tests
-dotnet run --project tests/Fenix.IDE.Tests
 dotnet run --project tests/Fenix.Platform.Tests
-dotnet run --project tests/Fenix.Ai.Tests
 
 # WRONG — this produces NO output and exits silently
 dotnet test tests/Fenix.Layout.Tests   # DO NOT DO THIS
@@ -37,18 +34,18 @@ To filter tests, use Expecto's own CLI args: `dotnet run --project tests/Fenix.L
 
 Read the decision principles at the end of `roadmap/vision.md` before changing
 anything. In short: simple first, rigor where it matters (safety, data, hot
-paths), pragmatism elsewhere, and the toolkit and Studio evolve together.
+paths), pragmatism elsewhere, and the toolkit grows from what real apps need.
 
 ---
 
 ## Project Identity
 
-- **Fenix** is a native desktop application toolkit and IDE for F#.
-- It is **F#-first**: the product surface, public APIs, controls, DSL, IDE and samples are F#. Users never install or configure a non-F# runtime.
+- **Fenix** is a native UI toolkit and 3D engine for F#.
+- It is **F#-first**: the product surface, public APIs, controls, DSL, engine and samples are F#. Users never install or configure a non-F# runtime.
 - A bounded non-F# internal component is allowed when an OS or toolchain boundary requires it, provided it ships with Fenix, stays behind an F# contract and is recorded in an ADR (see `roadmap/decisions/architecture-decisions.md`, ADR-0021).
-- The **visual GUI designer** (drag-and-drop, property inspector, code generation) is the flagship feature.
-- Inspired by Visual Studio WPF Designer, Lazarus, and Qt Creator.
-- Target: F# developers building native desktop applications.
+- Fenix is a library, not an environment: the visual designer, the Studio IDE, the AI layer and the embedded terminal were removed (ADR-0026). Do not bring them back.
+- FootballEngine is the reference consumer. A generic capability it needs is built here first.
+- Target: F# developers building native desktop and Android applications, and games.
 
 ---
 
@@ -70,15 +67,12 @@ dotnet run --project tests/Fenix.Controls.Tests
 dotnet run --project tests/Fenix.Core.Tests
 dotnet run --project tests/Fenix.Dsl.Tests
 dotnet run --project tests/Fenix.Elmish.Tests
-dotnet run --project tests/Fenix.Designer.Tests
-dotnet run --project tests/Fenix.IDE.Tests
 dotnet run --project tests/Fenix.Platform.Tests
-dotnet run --project tests/Fenix.Ai.Tests
 
 # DO NOT use `dotnet test` with Expecto — it produces no output and exits silently.
 # Expecto tests are console apps with [<EntryPoint>]. Use `dotnet run` instead.
 
-# Run every gate in order (format check, build, all 7 suites, smoke runs)
+# Run every gate in order (format check, build, all suites, smoke runs)
 scripts/gates.sh
 
 # Pack every library into the local NuGet feed (~/.fenix/packages) and verify a consumer
@@ -86,9 +80,6 @@ scripts/pack-local.sh --verify
 
 # Run a sample
 dotnet run --project samples/Sample.Counter
-
-# Run the IDE
-dotnet run --project src/Fenix.IDE
 
 # Format code
 dotnet fantomas src/ tests/ samples/
@@ -111,7 +102,7 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 ### Architecture & layering
 - `Fenix.Core` is the base. `Fenix.Render` and `Fenix.Platform` are independent siblings that must not reference each other.
 - `Fenix.Presentation` is the only abstraction allowed to compose a platform window with a render canvas.
-- Higher layers: `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Elmish`, `Fenix.Designer`, `Fenix.IDE`.
+- Higher layers: `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Elmish`.
 - A lower layer must never reference a higher layer.
 - WebGPU is the only renderer. Backend implementations (WebGPU, SDL) must only implement interfaces from their abstraction layer.
 - UI and engine scenes share one `GpuContext`, encoder and submission. Engine core in `engine/` must stay GPU-free.
@@ -122,7 +113,6 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 - Prefer F# for all first-party code. F# is the default, the public surface and the language users interact with.
 - A non-F# complement is allowed only for a bounded OS or toolchain boundary where F# is unsafe or impractical. It must have no public API, ship with Fenix so the user installs nothing extra, stay behind an F# contract, and be recorded in an ADR with tests and packaging.
 - Do not add C#, JavaScript or native code to product logic, controls, DSL, samples or public APIs. A complement must not become a second platform.
-- The terminal PTY helper is the current implemented example; see `docs/terminal.md`.
 
 ### F# style
 - Use **records** over classes. Use **DUs** over enums. Use **modules** over static classes.
@@ -166,15 +156,14 @@ dotnet run --project benchmarks/Fenix.Benchmarks -c Release
 - A theme is a value, not CSS or a package. Color tokens, typography, metrics, chrome and component styles live in one record; component states are explicit fields, not a cascade.
 - `Paint` and controls read `theme.*`; do not add visual colors, radii or control sizes outside the theme. `ToLayout` reads `ThemeMetrics` for default control sizes.
 - `Render.runWithTheme` takes the theme from the model; `Render.injectTheme` applies `explicit > inherited > default`.
-- The IDE stores `ThemeSettings` (variant, accent, density) in `IdeState`, persists them in `.fenix/studio.json` and resolves the `Theme` value when settings change. The Designer and `StudioCapture` receive the active theme.
-- `ThemeSettings` is the persisted shape; never persist a resolved `Theme` record.
+- `ThemeSettings` (recipe, accent, density) is the shape an app persists; `Themes.resolve` turns it into a `Theme`; never persist a resolved `Theme` record.
 
 ### Layout architecture
 - **LayoutNode** has a `Parent: LayoutNode option` field — always set by `ToLayout.toLayoutNode` or `Combinators`.
 - **LayoutManager** owns incremental layout: `InvalidateMeasure(node)` propagates up to the root; `ExecutePass` re-measures. Note: the invalidation queues are currently drained without processing — P1.T7 fixes this before relying on incremental behavior.
 - **Measure.measure** checks `IsMeasureValid` + constraint equality before recursing — skip clean subtrees.
 - **Engine.compute** uses a shared `LayoutManager` instance — calls `Reset()`, `InvalidateMeasure(root)`, then `ExecutePass()`.
-- **Direction.Overlay** stacks children in the same content rect. Measure uses the largest child; arrange places each child at the content origin, honoring `Fill` and explicit sizes. The IDE menu layer uses it to paint menus above the workspace without shifting content.
+- **Direction.Overlay** stacks children in the same content rect. Measure uses the largest child; arrange places each child at the content origin, honoring `Fill` and explicit sizes. Use it to paint menus above content without shifting it.
 - **Render.fs** caches `LayoutNode` separately from layout computation — only rebuilds LayoutNode when the Element tree changes, not on resize.
 
 ---
@@ -188,8 +177,9 @@ src/
 ├── Fenix.Dsl/                     UI DSL (Element, Prop, builders, paint, hittest)
 ├── Fenix.Elmish/                  MVU runtime (Cmd, Program, Render)
 ├── Fenix.Controls/                Widget library
-├── Fenix.Designer/                Visual designer
-├── Fenix.IDE/                     Fenix Studio
+├── Fenix.Icons/                   Generated vector icons
+├── Gpu/Fenix.Gpu/                 Shared WebGPU context and resource ownership
+├── Packages/Fenix.Desktop/        App.run and the desktop meta-package
 ├── Rendering/
 │   ├── Fenix.Render/              Rendering interfaces (ICanvas)
 │   └── Fenix.Render.WebGPU/       WebGPU canvas and FreeType text
@@ -239,33 +229,6 @@ src/
 - `src/Fenix.Controls/TabControl.fs` — tab headers + active tab painting
 - `src/Fenix.Controls/DataGrid.fs` — headers, rows, columns, cell rendering
 - `src/Fenix.Controls/CodeEditor.fs` — F# tokenizer, syntax highlighting, line numbers
-- `src/Fenix.Controls/StudioIcon.fs` — rail icons; embeds 48px PNGs from `assets/icons` and tints them per theme through `DrawImage`
-
-### Designer
-- `src/Fenix.Designer/DesignerTypes.fs` — DesignerNode, SelectionState, ControlKind
-- `src/Fenix.Designer/DesignerDocument.fs` — validation, transactions, undo history
-- `src/Fenix.Designer/DesignerCommands.fs` — JSON deserialization of operations
-- `src/Fenix.Designer/DesignRuntime.fs` — design document runtime (bindings, actions, slots, theme tokens)
-- `src/Fenix.Designer/DesignerCanvas.fs` — designer preview built on DesignRuntime, selection/hover borders
-- `src/Fenix.Designer/ToolboxPalette.fs` — categorized palette
-- `src/Fenix.Designer/PropertyInspector.fs` — property editing
-- `src/Fenix.Designer/CodeGenerator.fs` — JSON serialization + F# code generation
-
-### IDE
-- `src/Fenix.IDE/Program.fs` — IDE entry point, workspace modes, message handling (split into modules in P4)
-- `src/Fenix.IDE/DesignCli.fs` — headless design commands (validate, inspect, apply, export)
-- `src/Fenix.IDE/AiRuntime.fs` — provider/model resolution from AI settings
-- `src/Fenix.IDE/AppInspection.fs` — candidate app semantic inspection
-- `src/Fenix.IDE/EvalCli.fs` — repeatable AI loop evaluation harness
-- `src/Fenix.IDE/Studio.fenix.json` — self-hosted Studio shell (slots for menu, toolbar, rail, workspace, status)
-- `src/Fenix.IDE/StudioDesign.fs` — loads the embedded/source Studio shell document
-- `src/Fenix.IDE/FSharpCompiler.fs` — compilation wrapper (rewired in P4)
-
-### IDE and semantic tooling
-- `src/Fenix.IDE/FSharpSemantic.fs` — FCS project loading, diagnostics, symbols, references and transactional rename.
-- `src/Fenix.IDE/TaskRuntime.fs` — agent tool loop and budgets.
-- `src/Fenix.IDE/TaskWorkspace.fs` — worktrees, safe paths, diffs and apply/revert.
-- `src/Fenix.IDE/TaskRunner.fs` — DeepSeek task host and candidate capture.
 
 ### Rendering backends and platform
 - `src/Rendering/Fenix.Render/ICanvas.fs` — ICanvas interface
@@ -340,19 +303,13 @@ A lower layer must never reference a higher layer. Controls must never import We
 3. Define an internal state record (if stateful) in `Types.fs` using a unique key
 4. Implement `create` that returns `Element` with internal handlers
 5. Add tests in `tests/Fenix.Controls.Tests/`
-6. Add the control to the designer toolbox palette (`ToolboxPalette.fs`)
+6. Show it in `samples/Sample.Gallery`
 
 ### Adding a new prop
 1. Add the field to the `Element` record in `Fenix.Dsl/Types.fs`
 2. Add a prop function in `Fenix.Dsl/Props.fs`
 3. Handle it in `Fenix.Dsl/ToLayout.fs` (if layout-related)
 4. Handle it in `Fenix.Dsl/Paint.fs` (if rendering-related)
-
-### Adding a new designer feature
-1. Add designer types in `Fenix.Designer/DesignerTypes.fs`
-2. Implement visual rendering in `Fenix.Designer/DesignerCanvas.fs`
-3. Wire up interactions in `DesignerCanvas.fs` mouse handlers
-4. Add to `Fenix.IDE/Program.fs` message handling
 
 ---
 
@@ -372,7 +329,6 @@ When making changes:
 - [ ] Are the types immutable?
 - [ ] Are functions pure (no side effects unless explicitly needed)?
 - [ ] Are there tests?
-- [ ] Does the designer need to know about it?
 - [ ] Does it need a sample update?
 
 ---
@@ -426,7 +382,6 @@ This section captures project git conventions. Since this is a new project, conv
 | Silk.NET.WebGPU / Native.Wgpu | 2.23.0 | Fenix.Gpu and GPU backends |
 | AlvorKit.FreeType.Native | 2.14.3.9 | Fenix.Render.WebGPU; per-RID native assets |
 | SDL3-CS | 3.4.x | Fenix.Platform.Sdl (declared; final binding decided by P1.T1) |
-| FSharp.Compiler.Service | 43.14.x | Fenix.IDE (semantic diagnostics, symbols, references, rename) |
 | Expecto | 11.1.x | All test projects |
 | FsCheck | 2.16.x | Test projects |
 | BenchmarkDotNet | 0.14.x | Fenix.Benchmarks |

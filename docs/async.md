@@ -156,8 +156,8 @@ The request runs off the UI thread, the result is dispatched through
 
 `tests/Fenix.Elmish.Tests/CmdTests.fs` covers dispatcher delivery, task
 results, keyed cancellation, explicit cancellation, failure isolation and
-registry disposal. HTTP integration tests should use a local `HttpListener` or
-the `FakeServer` pattern from `Fenix.Ai.Tests`; never hit the network in CI.
+registry disposal. HTTP integration tests should use a local `HttpListener`;
+never hit the network in CI.
 
 ## Porting from Elmish
 

@@ -120,26 +120,6 @@ let tests =
                           (sprintf "%s %s" name role))
           }
 
-          test "terminal palettes follow the recipe variant" {
-              Expect.notEqual Themes.light.Terminal.Background Themes.dark.Terminal.Background "Background differs"
-              Expect.notEqual Themes.light.Terminal.Foreground Themes.dark.Terminal.Foreground "Foreground differs"
-
-              forEachStockTheme (fun name theme ->
-                  let terminal = theme.Terminal
-
-                  let colors =
-                      [ terminal.Black
-                        terminal.Red
-                        terminal.Green
-                        terminal.Yellow
-                        terminal.Blue
-                        terminal.Magenta
-                        terminal.Cyan
-                        terminal.White ]
-
-                  Expect.hasLength (List.distinct colors) 8 (name + " ANSI base colors are distinct"))
-          }
-
           test "resolved settings select recipe, accent and density" {
               let settings =
                   { Recipe = "Paper"

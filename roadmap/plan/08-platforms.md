@@ -15,7 +15,7 @@ architecture.
 
 - [ ] Windows and macOS builds, tests and smoke runs pass in CI for the desktop
       stack; platform-specific behavior documented in a support matrix.
-- [ ] Native file dialogs are available to Studio on all three desktop systems.
+- [ ] Native file dialogs are available to apps on all three desktop systems.
 - [ ] Multi-monitor and per-monitor DPI changes are handled by metrics,
       layout and presentation.
 - [ ] `docs/platforms.md` states exactly what is supported, validated and
@@ -28,7 +28,7 @@ architecture.
 |---|---|---|---|
 | P8.T1 | Windows desktop | Validate SDL/Skia path on Windows: DPI awareness and scale changes, IME composition, clipboard formats, font availability, native asset packaging per RID. Fix findings; add smoke to CI. Acceptance: audit checklist plus CI green | L |
 | P8.T2 | macOS desktop | Validate on macOS: Retina scale factor, `Cmd` modifier semantics (raw modifiers preserved by Platform; policy maps Cmd/Ctrl above it), menu bar conventions (minimal), font availability, packaging. Acceptance: audit checklist plus CI green | L |
-| P8.T3 | Native dialogs | Use SDL3 file dialog APIs for open/save/folder selection; expose through a thin service so in-app fallbacks remain possible; wire into Studio project open/save and designer export. Acceptance: tests with a fake dialog service; manual validation per platform | M |
+| P8.T3 | Native dialogs | Use SDL3 file dialog APIs for open/save/folder selection; expose through a thin service so in-app fallbacks remain possible. Acceptance: tests with a fake dialog service; manual validation per platform | M |
 | P8.T4 | Multi-monitor and DPI | Window moves across monitors update scale and metrics; layout and presentation react without artifacts; document per-monitor behavior. Acceptance: manual validation protocol plus metric tests | M |
 | P8.T5 | Accessibility bridges | Continue P7.T5: Windows UIA and macOS NSAccessibility bridges as spikes with ADRs; implement the one that proves feasible. Acceptance: ADR plus spike result | L |
 | [x] P8.T6 | Wayland decision | Against `roadmap/integration/wayland-native.md`, decide pursue or defer with an ADR that names the trigger conditions (for example: shell integration demand). If pursued, spike layer-shell with the existing contracts. Acceptance: ADR merged. Done 2026-10-21: ADR-0014 defers native layer-shell; SDL remains the Wayland app-window backend and Wayland stays experimental. Revisit triggers: a Fenix shell/panel/dock product, SDL gaps in layer/exclusive-zone/keyboard/damage behavior, two downstream consumers, and a maintainer able to run a wlroots compositor matrix. If triggered, a spike implements the existing window/presenter contracts over wayland-client + layer-shell + wl_shm without replacing SDL. | M |
@@ -50,5 +50,5 @@ architecture.
 dotnet build Fenix.slnx -c Release
 dotnet run --project tests/Fenix.Elmish.Tests
 timeout 20s dotnet run --project samples/Sample.Counter
-timeout 20s dotnet run --project src/Fenix.IDE
+timeout 20s dotnet run --project samples/Sample.Counter
 ```

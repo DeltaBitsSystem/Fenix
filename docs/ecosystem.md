@@ -54,22 +54,20 @@ exceptions.
 | `Saturn` | Web | `untested` | Choose for an opinionated MVC-style server application; more structure than a desktop companion server needs. |
 | `System.Net.Http.HttpClient` | Web | `core` | BCL client. Use one long-lived instance and route calls through the `Cmd` async helpers; [Sample.Http](../samples/Sample.Http) proves the command pattern. |
 | `FsHttp` | Web | `untested` | Scripting and test convenience only; not a core or production app dependency. |
-| `System.Text.Json` | Serialization | `core` | BCL serializer; designer documents and command envelopes already use it. |
+| `System.Text.Json` | Serialization | `core` | BCL serializer. |
 | `FSharp.SystemTextJson` | Serialization | `untested` | F# records, options and unions on top of `System.Text.Json`; adopt for app contracts in P6.T5. |
 | `Thoth.Json` | Serialization | `untested` | Only for projects already standardized on it; never in Fenix core and not in new Fenix samples by default. |
-| `Expecto` | Testing | `core` | Version 11.1.0 pinned; all nine suites are Expecto console apps run with `dotnet run`, never `dotnet test`. |
+| `Expecto` | Testing | `core` | Version 11.1.0 pinned; all suites are Expecto console apps run with `dotnet run`, never `dotnet test`. |
 | `FsCheck` | Testing | `core` | Version 2.16.6 pinned; use for properties where an invariant is clearer than an example. |
 | `Microsoft.Extensions.Logging.Abstractions` | Logging | `untested` | `ILogger` contracts for the P6.T6 adapter; `Fenix.Core.ILogSink` remains the app-facing seam. |
 | `SkiaSharp` | Rendering | `core` | Version 4.148.0 pinned; only `Fenix.Render.Skia` references the package, and everything else uses `ICanvas`. |
 | `SkiaSharp.NativeAssets.Linux` | Rendering | `core` | Version 4.148.0 pinned; Linux native assets. Windows and macOS asset packaging is P7 work. |
 | `SDL3` | Platform | `core` | System library through the hand-written P/Invoke layer; no managed binding package (ADR-0002). |
 | `FSharp.Core` | Runtime | `core` | Version 10.1.301 pinned centrally for every project. |
-| `FSharp.Compiler.Service` | Tooling | `core` | Version 43.9.300 pinned; compiler integration lands in P4.T5. |
 | `BenchmarkDotNet` | Tooling | `core` | Version 0.14.0 pinned for `Fenix.Benchmarks`. |
 | `.NET SDK` | Packaging | `core` | Version 10.0.300 pinned by `global.json`; MSBuild and NuGet remain the build and package systems. |
 | `NuGet` | Packaging | `core` | Only package source; versions are central in `Directory.Packages.props`, never in a project file. |
 | `Fantomas` | Tooling | `core` | Version 6.0.4 local tool; formatting is required before commit. |
-| `Vezel.Zig.Sdk` | Native tooling | `core` | Version 7.0.115 MSBuild SDK; builds the terminal PTY helper from Zig and ships no runtime package. Linux is validated; Windows/macOS are compile-verified. |
 
 No row is `sample` yet. P6.T3 (SQLite), P6.T4 (web), P6.T5 (serialization and
 configuration) and P6.T6 (logging) add the first sample-level integrations.
@@ -196,10 +194,7 @@ Rules:
 - Keep one shared options value per application (naming policy, converters,
   number handling) and use it for HTTP contracts and configuration.
 - Prefer explicit DTO records at process and HTTP boundaries. Do not serialize
-  designer internals, controls or live application state.
-- The designer document is its own versioned JSON format. Keep its DTOs and
-  options separate from application contracts; do not change its format as a
-  side effect of an app serialization choice.
+  controls or live application state.
 - `Thoth.Json` is allowed only when a project already standardizes on it. It is
   not added to Fenix core and not chosen for new Fenix samples: a second
   serializer increases inconsistency, and Fenix is not a Fable target where
@@ -219,8 +214,7 @@ dotnet run --project tests/Fenix.Layout.Tests -- --filter "Align.Stretch"
 `dotnet test` does not discover Expecto suites and silently reports success with
 zero tests. Never use it. This applies to local runs and CI; see
 [Continuous integration](ci.md). HTTP integration tests use a local
-`HttpListener` or the `FakeServer` pattern from `Fenix.Ai.Tests`, never the
-public network.
+`HttpListener`, never the public network.
 
 Use FsCheck for invariants (for example layout arithmetic), and Expecto example
 tests for named behavior and regressions. A recommendation in this document
@@ -373,7 +367,7 @@ The recommendations above become supported as these tasks land:
 | P6.T2 | Templates build and run against Fenix packages without a checkout reference. |
 | P6.T3 | `Sample.DataApp` exercises SQLite CRUD, repository boundaries, configuration and migrations; `docs/data.md` documents PostgreSQL and SQL Server. |
 | P6.T4 | `Sample.WebDesktop` exercises a Falco (or Giraffe) local server and the `HttpClient`/`Cmd` client path. |
-| P6.T5 | `FSharp.SystemTextJson` handles app contracts; configuration precedence is documented; the designer format stays separate. |
+| P6.T5 | `FSharp.SystemTextJson` handles app contracts; configuration precedence is documented. |
 | P6.T6 | The `Microsoft.Extensions.Logging` adapter shares one log story with `Fenix.Core.ILogSink`. |
 | P6.T8 | ADR-0010 fixes package names and the runtime dependency graph. |
 

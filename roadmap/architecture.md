@@ -1,6 +1,6 @@
 # Fenix Architecture
 
-> Last updated: 2026-11-05
+> Last updated: 2026-12-21
 > Status: WebGPU is the only renderer. UI, 2D and 3D share one device and one frame. Linux desktop is validated; Windows/macOS and mobile remain follow-up work.
 
 Single source of truth for all architectural information. Do not duplicate this content in other files.
@@ -20,10 +20,9 @@ Fenix.Presentation (Platform, Render)
 └── Fenix.Presentation.WebGPU.Sdl (SDL3 surface + WebGPU)
 
 Fenix.Dsl (Core, Layout, Render, Platform)
-├── Fenix.Controls (Core, Layout, Render, Platform)
-│   └── Fenix.Elmish (Core, Layout, Render, Platform, Presentation, Dsl, Controls)
-└── Fenix.Designer (Core, Layout, Render, Dsl, Controls)
-    └── application heads (IDE and samples)
+└── Fenix.Controls (Core, Layout, Render, Platform)
+    └── Fenix.Elmish (Core, Layout, Render, Platform, Presentation, Dsl, Controls)
+        └── application heads (samples and apps)
 
 engine/ (separate solution, builds on Fenix)
 ├── Fenix.Engine.Core (no GPU dependency)
@@ -31,7 +30,7 @@ engine/ (separate solution, builds on Fenix)
     └── samples/Sample.Scene3D
 ```
 
-**Dependency direction**: `Fenix.Core` is the base. Platform and Render are independent sibling abstractions and must not reference each other. Presentation is the only abstraction allowed to compose a platform window with a render canvas. Backend projects implement one abstraction or compose concrete backends without leaking native types upward. DSL, controls, Elmish, designer, and application heads add higher-level references. A lower-level project must never reference a higher-level project.
+**Dependency direction**: `Fenix.Core` is the base. Platform and Render are independent sibling abstractions and must not reference each other. Presentation is the only abstraction allowed to compose a platform window with a render canvas. Backend projects implement one abstraction or compose concrete backends without leaking native types upward. DSL, controls, Elmish, and application heads add higher-level references. A lower-level project must never reference a higher-level project.
 
 ---
 
@@ -54,10 +53,6 @@ engine/ (separate solution, builds on Fenix)
 **Fenix.Dsl** provides the UI DSL with the `Element` record, `Prop` composition (`Element -> Element`), `vstack` and `hstack` builders, paint rendering, and hit testing.
 
 **Fenix.Controls** contains the current widget implementations (`TextInput`, `Slider`, `TabControl`, `DataGrid`, `CodeEditor`, and others) that use the DSL to create interactive UI components. Their unit tests are in `tests/Fenix.Controls.Tests`.
-
-**Fenix.Designer** implements a visual designer prototype with selection, hover, drag-drop, resize, and multi-select capabilities. It uses `DesignerNode` trees and provides property inspection and code generation.
-
-**Fenix.IDE** integrates the current components into a Fenix Studio prototype with workspace modes, a code editor, and basic project operations. It is not production tooling.
 
 ---
 
@@ -106,13 +101,13 @@ The Elmish runtime receives an `IWindow`, platform services and an `IPresenter` 
 
 ## Backend Strategy
 
-The supported platform set is Windows, Linux, macOS, Android and iOS. Support means architectural support and a buildable application head, not identical IDE capabilities on restricted mobile systems.
+The supported platform set is Windows, Linux, macOS, Android and iOS. Support means architectural support and a buildable application head.
 
 Desktop uses SDL3 for lifecycle, windows and input, and WebGPU through wgpu-native for presentation. Surface extraction (currently Wayland, Xlib and Win32) stays in Presentation. macOS surface integration remains pending. Native asset availability does not establish runtime validation on Windows/macOS.
 
 Planned Android and iOS heads use official .NET workloads and native lifecycle with WebGPU presentation, not desktop-window emulation. Feasibility and AOT/native asset validation must precede implementation. Repository source remains F#; native SDKs may be consumed as libraries.
 
-Mobile application heads must account for suspend/resume, surface loss/restoration, safe areas, density changes, orientation, touch and native text composition. iOS code must be trimming and Native AOT compatible: no runtime code generation, assembly scanning as required behavior, dynamic plugin loading or unbounded reflection. IDE features requiring process creation or arbitrary compilation are desktop capabilities and must not contaminate the shared runtime.
+Mobile application heads must account for suspend/resume, surface loss/restoration, safe areas, density changes, orientation, touch and native text composition. iOS code must be trimming and Native AOT compatible: no runtime code generation, assembly scanning as required behavior, dynamic plugin loading or unbounded reflection.
 
 Silk.NET.WebGPU is a backend detail of `Fenix.Gpu`, not an application-facing API. No Silk type, WebGPU handle, or Skia type may appear above the backend project that owns it. The old `IWindowHost` facade, `ISurface`, `IRenderBackend`, `SkiaBridge` and compatibility namespaces remain rejected.
 
@@ -164,7 +159,6 @@ Headless fakes implement the same contracts for deterministic tests without a na
 | Renderer tests cover basics, not full parity or presentation lifecycle | Medium | P9 | Medium |
 | Image cache lifetime and glyph atlas capacity are bounded only by renderer lifetime/capacity | Medium | P9 | Medium |
 | Engine is a first slice (no shadows, assets, ECS or editor) | High | Engine roadmap | High |
-| Designer and IDE are prototypes | Medium | Designer/IDE | High |
 | No database or persistence layer | Medium | Future | High |
 
 ---

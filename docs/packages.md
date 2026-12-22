@@ -60,9 +60,6 @@ change, so after `scripts/pack-local.sh` refresh the app once:
 dotnet restore --force-evaluate
 ```
 
-Studio does this for you: its build and run commands force re-evaluation
-when the feed has a pack newer than the project's last restore.
-
 ## What the packages contain
 
 | Package | Contents |

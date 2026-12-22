@@ -1,6 +1,6 @@
 # P7 — Production
 
-> Status: planned. Depends on: P1 (desktop validation), P5 for AI packaging.
+> Status: planned. Depends on: P1 (desktop validation).
 > May run in slices starting after P1.
 
 ## Goal
@@ -36,9 +36,9 @@ accessibility baseline, generated documentation and a release process.
 | [x] P7.T6 | Internationalization groundwork | Framework text stays localizable: no hardcoded user-visible strings in controls beyond defaults; document the app-side string table approach; RTL support recorded as future work with an ADR decision. Done 2026-10-27: audited controls and removed the remaining Spanish `Buscar...`/`Reemplazar...` literals; `SearchPanelLabels` (English defaults) plus `createWithLabels` expose every built-in label; `TextInput` publishes its placeholder as `ElementKeys.Placeholder` for semantics/tests; `docs/i18n.md` documents the app-owned string-table pattern, culture-aware formatting and the audit; ADR-0015 defers RTL/bidi with explicit triggers. 2 Controls tests added (suite 363 green). | S |
 | P7.T7 | Documentation generation | XML docs on all public APIs; docs site generated (for example `fsdocs`) with guides, samples and API reference; broken-link check in CI. Acceptance: site builds in CI; no broken links | M |
 | P7.T8 | Release process | `CHANGELOG.md`, semver policy, breaking-change policy, release checklist script (`scripts/release.sh`), version bump procedure, third-party license notice generation. Acceptance: dry-run release produces packages, notes and tag | M |
-| P7.T9 | IDE diagnostics | Log file by default (bounded), crash report dialog with environment info and log path, opt-in only for any sharing. Acceptance: simulated crash produces a report | S |
-| P7.T10 | Long-run validation | Hour-long run of IDE and samples with fixed workloads: memory growth bounded (PaintPool, FontCache, subscriptions, documents); leaks fixed. Acceptance: report with before/after numbers | M |
-| P7.T11 | Security review | Workspace trust prompt for commands and agent execution; path-safety audit; command approval defaults; document the threat model (`docs/security.md`). Acceptance: review checklist against P4/P5 features | M |
+| P7.T9 | App diagnostics | Opt-in bounded log file and crash report with environment info and log path for apps built on `Fenix.Desktop`; nothing is shared automatically. Acceptance: simulated crash produces a report | S |
+| P7.T10 | Long-run validation | Hour-long run of samples with fixed workloads: memory growth bounded (PaintPool, FontCache, subscriptions, documents); leaks fixed. Acceptance: report with before/after numbers | M |
+| P7.T11 | Security review | Asset, image, font and path parsing audit on untrusted input; native interop bounds; document the threat model (`docs/security.md`). Acceptance: review checklist against `Fenix.Render`, `Fenix.Engine.Core` and the native bindings | M |
 | P7.T12 | Public API review | Freeze review of public APIs in `Core`, `Layout`, `Dsl`, `Elmish`, `Controls`, `Presentation`, `Platform`: naming, signatures, XML docs, `internal` where possible. Acceptance: API review checklist signed off in the ADR log | M |
 
 ## Notes

@@ -8,7 +8,7 @@ runs below pass on that platform and the date is recorded here.
 
 | Platform | Status | Window/input | Renderer | Notes |
 |---|---|---|---|---|
-| Linux X11 | Validated | SDL3 | WebGPU (wgpu) | Primary development path; samples and Studio smoke-run here |
+| Linux X11 | Validated | SDL3 | WebGPU (wgpu) | Primary development path; samples smoke-run here |
 | Linux headless | Validated | `Fenix.Platform.Headless` | Fake canvas in tests | Used by the Expecto suites; no display or native assets |
 | Linux Wayland | Experimental | SDL3 (SDL-selected backend) | WebGPU (wgpu) | No native Wayland validation; decision tracked by P8.T6 |
 | Windows | CI-authored, not executed | SDL3 | WebGPU (wgpu) | CI matrix exists but no runner has executed it yet; DPI/IME/clipboard unverified |
@@ -30,9 +30,8 @@ Status meanings:
 
 | Platform | Date | Evidence |
 |---|---|---|
-| Linux X11 | 2026-10-21 | All nine suites green; `Sample.Counter`, `Sample.TodoApp`, `Sample.TaskTracker`, `Sample.Http` and Studio smoke-run under X11 |
+| Linux X11 | 2026-10-21 | All nine suites green; `Sample.Counter`, `Sample.TodoApp`, `Sample.TaskTracker` and `Sample.Http` smoke-run under X11 |
 | Linux headless | 2026-10-21 | All nine Expecto suites, including the headless runtime and interaction suites |
-| Linux headless (terminal) | 2026-11-17 | 128 terminal tests, real PTY integration with TTY/size/resize/Ctrl+C/exit, Studio terminal runtime/integration tests and a headless terminal capture |
 | Windows | — | CI authored, never executed |
 | macOS | — | CI authored, never executed |
 | Wayland | — | SDL backend starts, no native validation |
@@ -50,7 +49,6 @@ Status meanings:
 | Cursor changes | Yes | Untested | Untested | `ICursorService` |
 | Native file dialogs | Planned | Planned | Planned | P8.T3, SDL3 dialog APIs |
 | Accessibility bridge | Planned | Planned | Planned | P7.T5/P8.T5 |
-| Embedded terminal (PTY) | Yes (base) | Compile-only | Compile-only | Desktop only; Linux PTY validated, Windows/macOS runtime smoke pending; see [terminal.md](terminal.md) |
 
 ## Rendering
 
@@ -125,8 +123,6 @@ file. Record the date, OS version, run command and observed result.
 ## Known gaps
 
 - Native open/save/folder dialogs are not implemented (P8.T3).
-- The embedded terminal is implemented on Linux; Windows and macOS runtime
-  smoke runs are still pending ([terminal.md](terminal.md)).
 - Multi-monitor moves and per-monitor DPI are not validated (P8.T4).
 - Accessibility semantics are not exposed to platform APIs (P7.T5/P8.T5).
 - Wayland native surfaces and layer-shell are a research decision, not a

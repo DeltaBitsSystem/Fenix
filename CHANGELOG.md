@@ -13,6 +13,13 @@ change. The repository tag `baseline-2026-10` marks the git baseline reset
 
 Entries summarize the git history by area. Short commit IDs are in parentheses.
 
+### Scope
+
+- Fenix is a UI toolkit and an engine. The visual designer, Studio, the AI layer
+  and the embedded terminal are gone, together with their plans and guides
+  (ADR-0026). Entries below that mention them describe removed code.
+- Removed `StudioIcon` with its bitmaps (use `Fenix.Icons`) and `Theme.Terminal`.
+
 ### Engine
 
 - `GpuPassTimer` measures GPU time per pass with timestamp queries and

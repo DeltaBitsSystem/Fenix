@@ -23,20 +23,18 @@ Record in the report:
 - `winver` build / `[System.Environment]::OSVersion`, CPU, RAM.
 - GPU model and driver version:
   `Get-CimInstance Win32_VideoController | Select Name,DriverVersion`.
-- `dotnet --info` (the repository pins SDK 10.0.300, roll-forward latestMinor).
+- `dotnet --info` (the repository pins the SDK in `global.json`).
 - Display scale (100%, 125%, 150%...) and resolution of each monitor.
 
 ## 2. Prerequisites
 
-- .NET SDK 10.0.300 or later 10.0.x. If missing, ask the user before installing.
+- The .NET SDK pinned by `global.json`. If missing, ask the user before installing.
 - `SDL3.dll` (x64). Fenix loads SDL3 as a system library and Windows has none.
   If it is not on `PATH` or next to the executables, ask the user before
   downloading the official `SDL3-<version>-win32-x64.zip` from
   `https://github.com/libsdl-org/SDL/releases`. Put `SDL3.dll` in a folder such
   as `C:\fenix-native` and prepend it to `PATH` for this session only. Record
   the SDL version used.
-- Zig is fetched by `Vezel.Zig.Sdk` through NuGet during the build; nothing to
-  install manually.
 
 ## 3. Build and tests
 
@@ -50,7 +48,7 @@ dotnet build Fenix.slnx -c Debug
 Tests are Expecto console apps: use `dotnet run`, never `dotnet test`.
 
 ```powershell
-foreach ($p in 'Core','Layout','Dsl','Elmish','Controls','Designer','IDE','Platform','Ai','Terminal') {
+foreach ($p in 'Core','Layout','Dsl','Elmish','Controls','Platform') {
   dotnet run --project "tests/Fenix.$p.Tests"
   "Fenix.$p.Tests exit=$LASTEXITCODE"
 }
@@ -82,7 +80,6 @@ they see before closing it. Record exit code and any console output.
 | TodoApp | `dotnet run --project samples/Sample.TodoApp` |
 | Dashboard | `dotnet run --project samples/Sample.Dashboard` |
 | Scene3D | `dotnet run --project engine/samples/Sample.Scene3D` |
-| Studio | `dotnet run --project src/Fenix.IDE` |
 
 ## 5. Manual checklist (ask the user, record each answer)
 
@@ -95,36 +92,13 @@ Rendering and window:
   re-render at the right size?
 - Minimize and restore: does content come back?
 
-Input (Counter, TodoApp, Studio):
+Input (Counter, TodoApp):
 - Clicks, hover, scroll wheel, and keyboard focus with Tab work?
 - Typing in a text box, including accents (`á é ñ`) and dead keys?
 - Copy/paste between a Fenix text box and Notepad, both directions?
 - Ctrl+A, Ctrl+Z, arrow keys, Home/End in text boxes?
 
-Studio:
-- Opens a project, designer preview renders, edits apply?
-- Embedded terminal (bottom panel) starts a shell through ConPTY? Type `dir`,
-  resize the panel, run `ping -t localhost` and stop it with Ctrl+C.
-- Ctrl+Shift+A toggles the agent chat?
-
-## 6. Terminal helper (ConPTY) checks
-
-The Windows helper in `native/Fenix.Pty/windows.zig` was rewritten on Linux
-and has only been cross-compiled. Confirm each point explicitly in the report:
-
-- `dotnet run --project tests/Fenix.Platform.Tests` runs the seven
-  "Pty integration (Windows)" cases instead of ignoring them. Record each one.
-  "a bare program name is resolved on PATH" and "a large paste reaches the
-  console without deadlocking" are new.
-- Output arrives only as `Data` frames. If a test reports an invalid frame
-  header, the child is writing into the helper's stdout: note it, because it
-  points at the `STARTF_USESTDHANDLES` setup in `spawn`.
-- Exit latency: in Studio's terminal, run `exit` and estimate how long the
-  panel takes to show the session ended. It should feel immediate, not ~2 s.
-- Idle CPU: with an idle shell open in Studio, `fenix-pty.exe` should show
-  0% CPU in Task Manager.
-
-## 7. Report format
+## 6. Report format
 
 ```markdown
 # Windows validation — <date>

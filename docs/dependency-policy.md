@@ -41,7 +41,7 @@ the lowest layer that needs it:
 - Only backend projects reference a graphics or platform library. Silk.NET is
   restricted to the GPU backend projects. `scripts/gates.sh` enforces this with
   a grep over `src/`, `tests/`, `samples/` and `engine/`.
-- Controls, DSL, Elmish and Designer code never reference a backend library.
+- Controls, DSL and Elmish code never reference a backend library.
 - Samples and templates may use a package at their own boundary. They must not
   be referenced from `src/`.
 - Test-only and benchmark-only packages are referenced only from their test or

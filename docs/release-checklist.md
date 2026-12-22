@@ -23,7 +23,7 @@ is run by hand.
 ## Gates
 
 - [ ] `scripts/gates.sh` passes on a clean checkout (format check, build, all
-      suites, IDE and `Sample.Counter` smoke runs).
+      suites and the `Sample.Counter` smoke run).
 - [ ] `FENIX_GPU_SMOKE=1 scripts/gates.sh` passes on a host with a compatible
       WebGPU adapter.
 - [ ] CI is green on Linux, Windows and macOS for the release commit

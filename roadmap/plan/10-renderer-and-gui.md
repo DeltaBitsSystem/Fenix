@@ -3,7 +3,6 @@
 > Status: planned. Depends: P1, P2 and the P9 renderer baseline.
 > Normative architecture: [architecture.md](../architecture.md).
 > This plan proposes ADR-0018 through ADR-0025.
-> Run P10 before P3/P4 while the toolkit is the product focus.
 
 ## Goal
 
@@ -194,7 +193,7 @@ before `RenderStats` proves the GPU is the bottleneck.
 - Cache tessellated meshes by path hash, scale, stroke width and fill rule.
   Bound the cache.
 - Add `ICanvas.DrawPath(path, fill, stroke)`. Paths unlock icons, charts,
-  designer shapes and custom drawing without a second renderer.
+  custom shapes and drawing without a second renderer.
 - Test the tessellator without a GPU, then verify the GPU output with golden
   images.
 
@@ -242,7 +241,7 @@ Add a renderer-neutral `RenderStats` record in `Fenix.Render`:
 - resource counts and estimated GPU bytes.
 
 Expose stats through the presenter or a diagnostics contract. Use them in the
-IDE debug overlay, samples and tests. A feature without a counter is not
+debug overlay, samples and tests. A feature without a counter is not
 observable and therefore not finished.
 
 ### Public API

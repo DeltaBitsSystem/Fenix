@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Fenix. This guide covers everythi
 
 ### Prerequisites
 
-- .NET SDK 10.0.300 or a later 10.0.x (pinned by `global.json`)
+- .NET SDK 11.0.100 (pinned by `global.json`)
 - Git
 
 ### Setup
@@ -30,10 +30,7 @@ dotnet run --project tests/Fenix.Layout.Tests
 dotnet run --project tests/Fenix.Dsl.Tests
 dotnet run --project tests/Fenix.Controls.Tests
 dotnet run --project tests/Fenix.Elmish.Tests
-dotnet run --project tests/Fenix.Designer.Tests
-dotnet run --project tests/Fenix.IDE.Tests
 dotnet run --project tests/Fenix.Platform.Tests
-dotnet run --project tests/Fenix.Ai.Tests
 
 dotnet run --project engine/tests/Fenix.Engine.Core.Tests
 
@@ -67,14 +64,14 @@ Use descriptive prefixes:
 3. **Build before committing** — Run `dotnet build Fenix.slnx` to check for type errors.
 4. **Test before committing** — Run `dotnet run --project <test-project>` for the affected test project(s).
 5. **Format with fantomas** — Run `dotnet fantomas src/ tests/ samples/` on changed files.
-6. **Run the gates** — `scripts/gates.sh` runs the format check, build, all nine test suites, and the smoke runs in order, failing on the first error.
+6. **Run the gates** — `scripts/gates.sh` runs the format check, build, every test suite, and the smoke runs in order, failing on the first error.
 
 ### Commit Messages
 
 - Use the imperative mood: "Add feature", not "Added feature".
 - Keep the subject line under 72 characters.
 - Reference the task or issue when applicable: `Fix layout overflow #42`.
-- For roadmap work, start the subject with the task ID: `P3.T2 Add real drop targets`.
+- For roadmap work, start the subject with the task ID: `P8.T3 Add native file dialogs`.
 
 ### Roadmap Work
 
@@ -113,7 +110,7 @@ The full rules are in [AGENTS.md](AGENTS.md) and `roadmap/architecture.md`:
 
 - `Fenix.Core` is the base; `Fenix.Render` and `Fenix.Platform` are independent siblings that must not reference each other.
 - `Fenix.Presentation` is the only abstraction allowed to compose a platform window with a render canvas.
-- `Fenix.Dsl`, `Fenix.Controls`, and `Fenix.Elmish` build above the core layers; `Fenix.Designer` and `Fenix.IDE` sit on top.
+- `Fenix.Dsl`, `Fenix.Controls`, and `Fenix.Elmish` build above the core layers.
 - Backend implementations (WebGPU, SDL) must only implement interfaces from their abstraction layer, and only `Fenix.Presentation.WebGPU.Sdl` may reference both a platform backend and a renderer backend.
 - Silk.NET may be referenced only from the GPU backend projects; `scripts/gates.sh` enforces this. See [docs/dependency-policy.md](docs/dependency-policy.md).
 - Use interfaces (`ICanvas`, `IWindow`, `IApplicationHost`, `IFrameScheduler`, `IDispatcher`, `IPresenter`) for all backend abstractions.
@@ -166,7 +163,7 @@ Use the pull request template. It mirrors the checklist below.
 ### Before Submitting
 
 - [ ] Code compiles without warnings (`TreatWarningsAsErrors=true` is on)
-- [ ] All nine suites pass (`scripts/gates.sh`)
+- [ ] All suites pass (`scripts/gates.sh`)
 - [ ] Code is formatted with fantomas
 - [ ] New features have tests
 - [ ] The roadmap row is updated when this completes a task
@@ -201,8 +198,7 @@ src/
 ├── Fenix.Dsl/                     UI DSL (Element, Prop, builders, paint, hittest)
 ├── Fenix.Elmish/                  MVU runtime (Cmd, Program, Render)
 ├── Fenix.Controls/                Widget library
-├── Fenix.Designer/                Visual designer
-├── Fenix.IDE/                     Fenix Studio
+├── Fenix.Icons/                   Generated vector icons
 ├── Gpu/
 │   └── Fenix.Gpu/                 Shared WebGPU context and resource ownership
 ├── Rendering/

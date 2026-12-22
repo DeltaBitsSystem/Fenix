@@ -353,34 +353,6 @@ type ThemeOutput =
       Text: Color
       Background: Color }
 
-type ThemeTerminal =
-    { Background: Color
-      Foreground: Color
-      Cursor: Color
-      CursorText: Color
-      Selection: Color
-      SelectionText: Color
-      Black: Color
-      Red: Color
-      Green: Color
-      Yellow: Color
-      Blue: Color
-      Magenta: Color
-      Cyan: Color
-      White: Color
-      BrightBlack: Color
-      BrightRed: Color
-      BrightGreen: Color
-      BrightYellow: Color
-      BrightBlue: Color
-      BrightMagenta: Color
-      BrightCyan: Color
-      BrightWhite: Color
-      FontFamily: string
-      FontSize: float32
-      LineHeight: float32
-      Padding: float32 }
-
 type ThemeIcons =
     { Tint: Color
       HoverTint: Color
@@ -469,7 +441,6 @@ type Theme =
       Syntax: ThemeSyntax
       Diff: ThemeDiff
       Output: ThemeOutput
-      Terminal: ThemeTerminal
       Icons: ThemeIcons
       Focus: ThemeFocus
       Overlay: Color

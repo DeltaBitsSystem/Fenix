@@ -5,7 +5,6 @@
   <ItemGroup>
     <Compile Include="Types.fs" />
     <Compile Include="Splitter.fs" />
-    <Compile Include="StudioIcon.fs" />
     <Compile Include="DocumentTabs.fs" />
     <Compile Include="Editor\Position.fs" />
     <Compile Include="Editor\TextBuffer.fs" />
@@ -49,7 +48,6 @@
     <ProjectReference Include="..\Platform\Fenix.Platform\Fenix.Platform.fsproj" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="..\..\assets\icons\*.png" LogicalName="Fenix.Controls.Icons.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\assets\flags\*.png" LogicalName="Fenix.Controls.Flags.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

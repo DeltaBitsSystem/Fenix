@@ -17,7 +17,7 @@ roadmap task IDs belong in the issue title or body, not in labels.
 ## Area
 
 `area:core`, `area:layout`, `area:dsl`, `area:elmish`, `area:controls`,
-`area:designer`, `area:studio`, `area:ai`, `area:platform`, `area:render`,
+`area:engine`, `area:platform`, `area:render`,
 `area:docs`, `area:build`.
 
 Use one area when possible. Cross-cutting work can carry two.
@@ -31,7 +31,7 @@ Use the phase label plus the task ID in the title:
 | `phase:p0` .. `phase:p8` | Work that belongs to a roadmap phase |
 | `phase:post` | Explicitly deferred or future research |
 
-Example title: `P3.T4 Drag controls from the toolbox`.
+Example title: `P8.T3 Add native file dialogs`.
 
 Do not create one label per task. The phase plan is the task index, and the
 issue body links to it.

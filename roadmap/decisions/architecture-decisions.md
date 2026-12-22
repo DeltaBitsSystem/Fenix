@@ -135,7 +135,7 @@
 
 ## ADR-0007 — Dual interface: every IDE operation is a command
 
-- Status: accepted (2026-10-21, P4.T1).
+- Status: superseded by ADR-0026 (2026-12-21). Previously: accepted (2026-10-21, P4.T1).
 - Context: the vision requires human/AI parity; today some operations exist
   only in the GUI and some only in scripts. Before P4.T1, export lived in the
   IDE update function, while validate/inspect/apply/export lived in
@@ -207,7 +207,7 @@
 
 ## ADR-0008 — Compiler integration for Studio
 
-- Status: proposed; owned by P4.T5.
+- Status: superseded by ADR-0026 (2026-12-21). Previously: proposed; owned by P4.T5.
 - Context: `FSharpCompiler` shells out to `dotnet build` and cannot produce
   located diagnostics; the editor needs completion, go-to-definition and
   fast feedback.
@@ -218,7 +218,7 @@
 
 ## ADR-0009 — BYOK provider abstraction for the AI layer
 
-- Status: accepted (2026-10-17, P5.T1).
+- Status: superseded by ADR-0026 (2026-12-21). Previously: accepted (2026-10-17, P5.T1).
 - Context: the vision requires any model, user-owned keys, local-first use and
   no resale of subscriptions. Consumers pay per token with their own API keys,
   run local models, or use a subscription only through an official provider
@@ -319,7 +319,7 @@
 
 ## ADR-0013 — ChatGPT plan usage via Sign in with ChatGPT
 
-- Status: proposed; owned by P5.T17.
+- Status: superseded by ADR-0026 (2026-12-21). Previously: proposed; owned by P5.T17.
 - Context: since 2026-09-29 (DevDay), OpenAI officially supports spending an
   eligible ChatGPT Plus/Pro plan inside third-party apps through Sign in with
   ChatGPT plan usage, scope `chatgpt.tokens.use.direct`. The developer docs
@@ -475,7 +475,7 @@
 
 ## ADR-0019 — Design documents are rendered by one runtime, including Studio itself
 
-- Status: accepted; implemented for `Sample.Counter` and the Studio shell (2026-11-13).
+- Status: superseded by ADR-0026 (2026-12-21). Previously: accepted; implemented for `Sample.Counter` and the Studio shell (2026-11-13).
 - Context: the designer had its own interpreter while applications were
   hand-written F#. The two views drifted, and static code generation could not
   represent runtime bindings, actions or named slots. A design document that the
@@ -500,7 +500,7 @@
 
 ## ADR-0020 — Agents edit through typed commands and verify by semantic inspection
 
-- Status: proposed; implementation plan P5.T18-P5.T24 (2026-11-15).
+- Status: superseded by ADR-0026 (2026-12-21). Previously: proposed; implementation plan P5.T18-P5.T24 (2026-11-15).
 - Context: Fenix has deterministic verifiers (FCS, build, tests, design
   transactions, semantic tree, golden frames) but the agent loop does not use
   them as one closed system. Agent file tools can edit `.fenix.json` directly,
@@ -562,7 +562,7 @@
 
 ## ADR-0022 — The embedded terminal is a VT emulator over a native PTY
 
-- Status: accepted; implemented base 2026-11-17. Linux is validated end to end;
+- Status: superseded by ADR-0026 (2026-12-21). Previously: accepted; implemented base 2026-11-17. Linux is validated end to end;
   Windows and macOS are compile-verified and still need runtime smoke runs.
 - Context: Studio needs a terminal for interactive commands. `ProcessRunner`
   redirects pipes, which is correct for build/run logs but cannot provide a
@@ -690,3 +690,26 @@
   a frame graph that allocates transient targets is deferred until GPU timings
   show it is needed.
 
+## ADR-0026 — Fenix is a UI toolkit and an engine, without its own tools
+
+- Status: accepted (2026-12-21).
+- Context: Fenix also carried a visual designer, the Studio IDE, an AI layer and
+  an embedded terminal. Their source was removed when the repository was focused
+  on libraries (`e57fd3a`), but the plans, guides and agent instructions still
+  presented them as the product. Existing editors and agents already work on
+  Fenix apps, and the capabilities that proved useful came from building
+  FootballEngine.
+- Decision:
+  1. Fenix ships the UI toolkit and the 2D/3D engine. The designer, Studio, the
+     AI layer and the terminal are out of scope and are not planned.
+  2. ADR-0007, ADR-0008, ADR-0009, ADR-0013, ADR-0019, ADR-0020 and ADR-0022 are
+     superseded. Where ADR-0010 and ADR-0021 name the removed packages or the
+     terminal helper, that part no longer applies.
+  3. Phases P3, P4 and P5 are cancelled and their numbers are not reused.
+  4. General controls that Studio used (`CodeEditor`, `DiffViewer`,
+     `OutputPanel`, `SearchPanel`, `DocumentTabs`, `TreeView`) stay in
+     `Fenix.Controls`. `StudioIcon` and `Theme.Terminal` are deleted;
+     `Fenix.Icons` is the icon source.
+- Consequences: views are written in F# with no design document or generated
+  code. New toolkit work is justified by an app that needs it. The removed plans
+  and source remain in the git history.
