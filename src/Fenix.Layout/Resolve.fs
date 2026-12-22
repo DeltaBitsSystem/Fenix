@@ -142,6 +142,22 @@ let gridCells (columnCount: int) (children: LayoutNode[]) =
 
         cell)
 
+/// The template with its columns settled for `contentWidth`: an auto-fitting grid becomes equal tracks.
+let fitColumns (template: GridTemplate) (gap: float32) (contentWidth: float32) (childCount: int) =
+    match template.MinColumn with
+    | None -> template
+    | Some minimum ->
+        let most = max 1 childCount
+
+        let count =
+            if isFinite contentWidth then
+                int ((contentWidth + gap) / (max 1f minimum + gap)) |> max 1 |> min most
+            else
+                most
+
+        { template with
+            Columns = List.replicate count (Dim.Fr 1f) }
+
 /// Track widths for a grid `contentWidth` wide. `autoWidth column` gives the widest single-span
 /// cell in a column; it is used for `Auto` tracks, and for `Fr` and `Percent` tracks when the
 /// width is unbounded, since a share of infinity has no meaning.

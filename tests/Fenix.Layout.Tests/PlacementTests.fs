@@ -251,6 +251,30 @@ let gridTests =
               close result.Children[0].Rect.Height 45f "stretched to the row"
               close result.Children[2].Rect.Y 45f "second row"
               close result.Children[2].Rect.Bottom 55f "grid content ends after both rows"
+          }
+
+          test "An auto grid fits as many equal columns as the width allows" {
+              let at width' =
+                  let root = autoGrid 100f 10f (Array.init 5 (fun _ -> cell 10f)) |> width (Px width')
+
+                  (compute width' 300f root).Children |> Array.map _.Rect
+
+              let wide = at 340f
+              close wide[0].Width (320f / 3f) "three columns share the width"
+              close wide[2].Right 340f "the last column reaches the edge"
+              close wide[3].X 0f "the fourth child starts the second row"
+              close wide[3].Y 30f "below the first row"
+
+              let narrow = at 90f
+              close narrow[0].Width 90f "one column when not even one fits"
+              close narrow[4].Y 120f "every child on its own row"
+          }
+
+          test "An auto grid with few children stretches them instead of leaving empty columns" {
+              let root = autoGrid 100f 10f [| cell 10f; cell 10f |] |> width (Px 810f)
+              let result = compute 810f 300f root
+              close result.Children[0].Rect.Width 400f "half each"
+              close result.Children[1].Rect.Right 810f "no empty track"
           } ]
 
 let flexTests =

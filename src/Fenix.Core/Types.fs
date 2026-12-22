@@ -54,6 +54,9 @@ type GridTemplate =
         Columns: Dim list
         /// Space between rows; `None` uses the container's gap, which always separates columns.
         RowGap: float32 option
+        /// When set, the grid ignores `Columns` and fits as many equal columns of at least this width
+        /// as there is room for, never more than it has children.
+        MinColumn: float32 option
     }
 
 type Direction =

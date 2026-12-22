@@ -225,7 +225,19 @@ let grid (columns: Dim list) (gap: float32) (children: LayoutNode[]) : LayoutNod
     { defaultNode with
         Layout =
             { LayoutProps.Default with
-                Direction = Direction.Grid { Columns = columns; RowGap = None }
+                Direction = Direction.Grid { Columns = columns; RowGap = None; MinColumn = None }
+                Gap = gap }
+        Children = children }
+
+let autoGrid (minColumn: float32) (gap: float32) (children: LayoutNode[]) : LayoutNode =
+    { defaultNode with
+        Layout =
+            { LayoutProps.Default with
+                Direction =
+                    Direction.Grid
+                        { Columns = [ Fr 1f ]
+                          RowGap = None
+                          MinColumn = Some minColumn }
                 Gap = gap }
         Children = children }
 

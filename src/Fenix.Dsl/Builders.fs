@@ -47,7 +47,29 @@ module Build =
                 Kind = Box
                 Style =
                     { LayoutProps.Default with
-                        Direction = Direction.Grid { Columns = columns; RowGap = None } } }
+                        Direction =
+                            Direction.Grid
+                                { Columns = columns
+                                  RowGap = None
+                                  MinColumn = None } } }
+
+        let elem = List.fold (fun e p -> p e) elem props
+        { elem with Children = children }
+
+    /// Equal columns that always fill the width: as many as fit at `minColumn` wide, fewer when there
+    /// are fewer children. Cards laid out this way leave no gap on the right and
+    /// reflow when the window or the UI scale changes.
+    let autoGrid (minColumn: float32) (props: Prop list) (children: Element list) : Element =
+        let elem =
+            { Element.Default with
+                Kind = Box
+                Style =
+                    { LayoutProps.Default with
+                        Direction =
+                            Direction.Grid
+                                { Columns = [ Dim.Fr 1f ]
+                                  RowGap = None
+                                  MinColumn = Some minColumn } } }
 
         let elem = List.fold (fun e p -> p e) elem props
         { elem with Children = children }

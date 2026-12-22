@@ -540,6 +540,8 @@ let gridSolve
     (contentWidth: float32)
     (children: LayoutNode[])
     =
+    let template = Resolve.fitColumns template columnGap contentWidth children.Length
+
     let columnCount = max 1 template.Columns.Length
     let cells = Resolve.gridCells columnCount children
 
