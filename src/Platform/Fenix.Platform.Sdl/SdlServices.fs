@@ -40,7 +40,7 @@ type internal SdlClipboard() =
                     Logger.warn
                         LogArea.Platform
                         (obj ())
-                        (sprintf "Clipboard write failed: %s" (SdlNative.SDL_GetError()))
+                        (sprintf "Clipboard write failed: %s" (SdlNative.lastError ()))
 
                 ValueTask()
 
@@ -89,7 +89,7 @@ type internal SdlTextInputService(nativeWindow: nativeint) =
                     Logger.verbose
                         LogArea.Platform
                         (obj ())
-                        (sprintf "Text input start deferred: %s" (SdlNative.SDL_GetError()))
+                        (sprintf "Text input start deferred: %s" (SdlNative.lastError ()))
 
         member _.Update _ = ()
 

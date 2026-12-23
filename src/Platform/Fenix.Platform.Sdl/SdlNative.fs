@@ -124,7 +124,13 @@ module internal SdlNative =
     extern bool SDL_Init(uint32 flags)
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
-    extern string SDL_GetError()
+    extern nativeint SDL_GetError()
+
+    /// SDL owns the text, so it is copied: marshalled as a returned string, .NET would free SDL's memory.
+    let lastError () =
+        match Marshal.PtrToStringUTF8(SDL_GetError()) with
+        | null -> ""
+        | message -> message
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern uint32 SDL_RegisterEvents(int numevents)

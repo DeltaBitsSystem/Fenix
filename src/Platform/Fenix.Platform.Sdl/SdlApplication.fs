@@ -12,7 +12,7 @@ type SdlApplicationHost() =
 
     do
         if not (SdlNative.SDL_Init(SdlNative.InitVideo ||| SdlNative.InitEvents)) then
-            failwithf "SDL3 initialization failed: %s" (SdlNative.SDL_GetError())
+            failwithf "SDL3 initialization failed: %s" (SdlNative.lastError ())
 
     interface IApplicationHost with
         member _.Dispatcher = dispatcher :> IDispatcher

@@ -243,6 +243,7 @@ src/
 - `engine/src/Fenix.Engine.Render.WebGPU/` — `SceneRenderer` (reference renderer), `DirectionalShadowPass`, `HdrOutputPass`, `ReversedDepth`
 - FootballEngine's `FootballEngine.Match3D` is the reference consumer; a capability it needs and others could use belongs here, not in the game
 - `src/Platform/Fenix.Platform/Contracts.fs` — IWindow, IApplicationHost, IFrameScheduler, IDispatcher, services
+- `src/Platform/Fenix.Platform/Audio.fs` — `AudioMixer`, `IAudioOutput`; `Fenix.Platform.Sdl/SdlAudio.fs` plays it on the default device
 - `src/Platform/Fenix.Platform.Sdl/SdlWindow.fs` — SDL3 IWindow (under completion in P1)
 - `src/Presentation/Fenix.Presentation/IPresenter.fs` — window-to-canvas bridge contract
 - `src/Presentation/Fenix.Presentation.WebGPU.Sdl/WebGpuSdlPresenter.fs` — WebGPU-over-SDL presenter

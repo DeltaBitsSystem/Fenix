@@ -7,4 +7,9 @@ let main argv =
     runTestsWithCLIArgs
         []
         argv
-        (testList "Fenix.Platform" [ SdlInputTests.tests; ServiceTests.tests; ScaledWindowTests.tests ])
+        (testList
+            "Fenix.Platform"
+            [ SdlInputTests.tests
+              ServiceTests.tests
+              ScaledWindowTests.tests
+              AudioTests.tests ])

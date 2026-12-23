@@ -4,6 +4,7 @@
     <Compile Include="IClipboard.fs" />
     <Compile Include="Contracts.fs" />
     <Compile Include="ScaledWindow.fs" />
+    <Compile Include="Audio.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />

@@ -713,3 +713,18 @@
 - Consequences: views are written in F# with no design document or generated
   code. New toolkit work is justified by an app that needs it. The removed plans
   and source remain in the git history.
+
+## ADR-0027 — Audio is a small software mixer behind a platform contract
+
+- Status: accepted (2026-12-22).
+- Context: FootballEngine needed match sounds and Fenix had no audio. SDL3, which
+  Fenix already ships, opens a device and takes samples, but does not mix.
+- Decision:
+  1. `Fenix.Platform` owns `AudioClip`, `AudioMixer` and the `IAudioOutput`
+     contract. The mixer is F#, plays mono clips with gain, pan, pitch and loop,
+     allocates nothing while it renders and limits its output.
+  2. `Fenix.Platform.Sdl` owns `SdlAudioOutput`, which feeds the mixer to the
+     default device from its own thread. A machine without a device gets an
+     `Error` with the reason, never an exception.
+  3. File decoding, music streaming and effects wait for an app that needs them.
+- Consequences: no new dependency. Mixing is tested without a sound card.
