@@ -76,6 +76,20 @@ type internal SdlEventLoop() =
             | true, binding -> Some binding
             | _ -> None)
 
+    let dispatchEvent (windows: SdlWindowBinding[]) =
+        let eventType = uint32 (Marshal.ReadInt32(buffer, 0))
+
+        if eventType = SdlNative.EventQuit then
+            for binding in windows do
+                binding.HandleEvent eventType buffer
+        else
+            let windowId = uint32 (Marshal.ReadInt32(buffer, SdlInput.windowIdOffset eventType))
+
+            match findByWindowId windowId with
+            | Some binding -> binding.HandleEvent eventType buffer
+            | None when windows.Length = 1 -> windows[0].HandleEvent eventType buffer
+            | None -> ()
+
     member _.Elapsed = clock.Elapsed
 
     member _.Register(binding) =
@@ -118,6 +132,8 @@ type internal SdlEventLoop() =
             started |> Array.iter (fun binding -> binding.PublishApplicationEvent Started)
 
             try
+                // Before a paced frame this polls thousands of times per second: a turn without events
+                // must not allocate.
                 while running do
                     let windows = snapshot ()
 
@@ -130,34 +146,25 @@ type internal SdlEventLoop() =
                             timeout <- delay
 
                     if SdlNative.SDL_WaitEventTimeout(buffer, timeout) then
-                        let dispatchEvent () =
-                            let eventType = uint32 (Marshal.ReadInt32(buffer, 0))
-
-                            if eventType = SdlNative.EventQuit then
-                                windows |> Array.iter (fun binding -> binding.HandleEvent eventType buffer)
-                            else
-                                let windowId = uint32 (Marshal.ReadInt32(buffer, SdlInput.windowIdOffset eventType))
-
-                                let target =
-                                    match findByWindowId windowId with
-                                    | Some binding -> Some binding
-                                    | None -> if windows.Length = 1 then Some windows[0] else None
-
-                                target |> Option.iter (fun binding -> binding.HandleEvent eventType buffer)
-
-                        dispatchEvent ()
+                        dispatchEvent windows
 
                         while SdlNative.SDL_PollEvent buffer do
-                            dispatchEvent ()
+                            dispatchEvent windows
 
                     let windows = snapshot ()
-                    windows |> Array.iter (fun binding -> binding.Drain())
-                    windows |> Array.iter (fun binding -> binding.FireFrame())
+                    let mutable isOpen = windows.Length = 0
 
-                    if
-                        windows.Length > 0
-                        && (windows |> Array.forall (fun binding -> binding.IsClosed()))
-                    then
+                    for binding in windows do
+                        binding.Drain()
+
+                    for binding in windows do
+                        binding.FireFrame()
+
+                    for binding in windows do
+                        if not (binding.IsClosed()) then
+                            isOpen <- true
+
+                    if not isOpen then
                         running <- false
             finally
                 let windows = snapshot ()
