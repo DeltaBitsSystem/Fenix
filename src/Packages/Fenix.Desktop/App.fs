@@ -326,6 +326,7 @@ type Automation<'model, 'msg> internal (window: IWindow, presenter: WebGpuSdlPre
 
 type App<'model, 'msg> =
     { Title: string
+      Icon: ImageData option
       Size: Size
       Program: Program<'model, 'msg, Element>
       Theme: 'model -> Theme
@@ -346,6 +347,7 @@ type internal SnapshotOptions =
 module App =
     let create title (program: Program<'model, 'msg, Element>) : App<'model, 'msg> =
         { Title = title
+          Icon = None
           Size = ({ Width = 960f; Height = 640f }: Size)
           Program = program
           Theme = fun _ -> Themes.dark
@@ -359,6 +361,9 @@ module App =
     let withSize width height (app: App<'model, 'msg>) =
         { app with
             Size = ({ Width = width; Height = height }: Size) }
+
+    /// The window's picture in the task bar and the window switcher. A square of 256 pixels scales down well everywhere.
+    let withIcon (icon: ImageData) (app: App<'model, 'msg>) = { app with Icon = Some icon }
 
     let withTheme theme (app: App<'model, 'msg>) = { app with Theme = theme }
 
@@ -558,6 +563,7 @@ module App =
     let private runWindow (app: App<'model, 'msg>) =
         use host = new SdlApplicationHost()
         let window = (host :> IApplicationHost).CreateWindow(app.Title, app.Size)
+        app.Icon |> Option.iter (fun icon -> window.SetIcon(icon.Width, icon.Height, icon.Pixels))
 
         use presenter =
             new WebGpuSdlPresenter(window, app.Scene3D |> Option.map (fun scene -> scene.Create))
@@ -595,6 +601,7 @@ module App =
                 member _.RequestFrame() = window.RequestFrame()
                 member _.Resize size = scaledWindow.Resize size
                 member _.SetFullscreen value = window.SetFullscreen value
+                member _.SetIcon(width, height, rgba) = window.SetIcon(width, height, rgba)
                 member _.Close() = window.Close()
                 member _.Dispose() = () }
 

@@ -559,6 +559,32 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
                 )
                 |> ignore
 
+        member _.SetIcon(width, height, rgba: byte[]) =
+            if
+                nativeWindow <> nativeint 0
+                && width > 0
+                && height > 0
+                && rgba.Length = width * height * 4
+            then
+                let pinned = GCHandle.Alloc(rgba, GCHandleType.Pinned)
+
+                try
+                    let surface =
+                        SdlNative.SDL_CreateSurfaceFrom(
+                            width,
+                            height,
+                            SdlNative.PixelFormatRgbaBytes,
+                            pinned.AddrOfPinnedObject(),
+                            width * 4
+                        )
+
+                    if surface <> nativeint 0 then
+                        // The window keeps its own copy.
+                        SdlNative.SDL_SetWindowIcon(nativeWindow, surface) |> ignore
+                        SdlNative.SDL_DestroySurface surface
+                finally
+                    pinned.Free()
+
         member _.SetFullscreen(fullscreen: bool) =
             if nativeWindow <> nativeint 0 then
                 SdlNative.SDL_SetWindowFullscreen(nativeWindow, fullscreen) |> ignore

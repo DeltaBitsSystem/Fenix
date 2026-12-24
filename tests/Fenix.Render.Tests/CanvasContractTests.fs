@@ -100,6 +100,37 @@ let private textTests =
               Expect.isTrue (List.min rows >= 10 && List.min rows < 20) $"a capital rises above it, got {List.min rows}"
           }
 
+          test "a picture on a transparent background keeps it, with straight colour in what shows through" {
+              if not (gpuEnabled ()) then
+                  Tests.skiptest "Set FENIX_GPU_SMOKE=1 to check offscreen transparency."
+
+              let width, _, pixels =
+                  CanvasCapture.renderPixels 32 16 1f Color.Transparent (fun canvas ->
+                      let left: Rect =
+                          { X = 0f
+                            Y = 0f
+                            Width = 8f
+                            Height = 16f }
+
+                      canvas.DrawRect(left, Some { Color = Color.rgb 200uy 100uy 50uy }, None)
+
+                      canvas.DrawRect(
+                          { left with X = 12f },
+                          Some { Color = (Color.rgb 200uy 100uy 50uy).WithOpacity 0.5f },
+                          None
+                      ))
+
+              let at x channel =
+                  int pixels[(8 * width + x) * 4 + channel]
+
+              Expect.equal (at 28 3) 0 "nothing was drawn there"
+              Expect.equal (at 4 3) 255 "a solid fill is solid"
+              Expect.isTrue (abs (at 16 3 - 128) <= 2) $"half covered, got {at 16 3}"
+
+              for channel, expected in [ 0, 200; 1, 100; 2, 50 ] do
+                  Expect.isTrue (abs (at 16 channel - expected) <= 3) $"its colour is not darkened, got {at 16 channel}"
+          }
+
           test "drawTopLeft keeps WebGPU ink inside the line box" {
               if not (gpuEnabled ()) then
                   Tests.skiptest "Set FENIX_GPU_SMOKE=1 to check the GPU text contract."

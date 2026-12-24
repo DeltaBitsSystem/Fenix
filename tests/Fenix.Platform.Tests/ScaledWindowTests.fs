@@ -36,6 +36,14 @@ let tests =
               Expect.equal metrics.PixelSize { Width = 1200; Height = 900 } "the surface keeps its pixels"
           }
 
+          test "an icon given to a scaled window reaches the platform's window" {
+              let inner = window ()
+              let scaled = ScaledWindow.create (fun () -> 1.5f) inner
+              let pixels = Array.init 16 byte
+              scaled.SetIcon(2, 2, pixels)
+              Expect.equal inner.Icon (Some(2, 2, pixels)) "the same picture, unscaled"
+          }
+
           test "pointer positions follow the scale and the wheel does not" {
               let inner = window ()
               let scaled = ScaledWindow.create (fun () -> 1.5f) inner

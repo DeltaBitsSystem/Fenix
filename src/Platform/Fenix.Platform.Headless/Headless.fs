@@ -106,6 +106,7 @@ type HeadlessWindow(id, title, size) =
     let textInputService = HeadlessTextInputService()
     let mutable disposed = false
     let mutable closed = false
+    let mutable icon: (int * int * byte[]) option = None
 
     member _.SetMetrics value =
         metrics <- value
@@ -118,6 +119,9 @@ type HeadlessWindow(id, title, size) =
     member _.IsClosed = closed
     member _.CursorService = cursorService
     member _.TextInputService = textInputService
+
+    /// The last picture given to the window, as width, height and RGBA8 rows.
+    member _.Icon = icon
 
     interface IWindow with
         member _.Id = id
@@ -136,6 +140,7 @@ type HeadlessWindow(id, title, size) =
                         { Width = int (round (size.Width * scale))
                           Height = int (round (size.Height * scale)) } }
 
+        member _.SetIcon(width, height, rgba) = icon <- Some(width, height, rgba)
         member _.SetFullscreen _ = ()
 
         member _.Metrics = metrics
