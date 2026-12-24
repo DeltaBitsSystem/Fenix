@@ -45,6 +45,8 @@ type internal SdlEventLoop() =
     let wakeBuffer = Marshal.AllocHGlobal SdlNative.eventSize
     let pushLock = obj ()
     let bindings = Dictionary<uint32, SdlWindowBinding>()
+    // Replaced, never written: the loop reads it several times per frame without copying.
+    let mutable windows: SdlWindowBinding[] = [||]
     let gate = obj ()
     let stopped = new ManualResetEventSlim(false)
     let clock = Stopwatch.StartNew()
@@ -66,8 +68,7 @@ type internal SdlEventLoop() =
             Marshal.WriteInt32(wakeBuffer, 0, int wakeType.Value)
             SdlNative.SDL_PushEvent wakeBuffer |> ignore)
 
-    let snapshot () =
-        lock gate (fun () -> bindings.Values |> Seq.toArray)
+    let snapshot () = Volatile.Read &windows
 
     let findByWindowId windowId =
         lock gate (fun () ->
@@ -78,10 +79,14 @@ type internal SdlEventLoop() =
     member _.Elapsed = clock.Elapsed
 
     member _.Register(binding) =
-        lock gate (fun () -> bindings[binding.WindowId] <- binding)
+        lock gate (fun () ->
+            bindings[binding.WindowId] <- binding
+            Volatile.Write(&windows, Seq.toArray bindings.Values))
 
     member _.Unregister(windowId) =
-        lock gate (fun () -> bindings.Remove windowId |> ignore)
+        lock gate (fun () ->
+            bindings.Remove windowId |> ignore
+            Volatile.Write(&windows, Seq.toArray bindings.Values))
 
     member _.Wake() = wake ()
 
