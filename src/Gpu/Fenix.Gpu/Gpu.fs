@@ -57,6 +57,9 @@ type GpuSurface
     let mutable alphaMode = CompositeAlphaMode.Auto
     let mutable presentMode = PresentMode.Fifo
     let mutable disposed = false
+    // Between `Acquire` and `Release` the surface cannot be configured; the last request waits.
+    let mutable acquired = false
+    let mutable waiting = ValueNone
     do tracker.Add("surface", 0L)
 
     member _.Handle = handle
@@ -75,8 +78,11 @@ type GpuSurface
     member _.AlphaMode = alphaMode
     member _.PresentMode = presentMode
 
+    /// Asked for during a frame, it happens when the frame ends.
     member this.Configure(requestedWidth: int, requestedHeight: int) =
-        if requestedWidth > 0 && requestedHeight > 0 then
+        if acquired then
+            waiting <- ValueSome(struct (requestedWidth, requestedHeight))
+        elif requestedWidth > 0 && requestedHeight > 0 then
             let mutable capabilities = SurfaceCapabilities()
             api.SurfaceGetCapabilities(handle, adapter, &capabilities)
 
@@ -130,9 +136,23 @@ type GpuSurface
     member _.Acquire() =
         let mutable current = SurfaceTexture()
         api.SurfaceGetCurrentTexture(handle, &current)
+        acquired <- not (Native.isNull current.Texture)
         struct (current.Status, current.Texture)
 
     member _.Present() = api.SurfacePresent handle
+
+    /// Gives back what `Acquire` returned.
+    member internal this.Release(texture: nativeptr<Texture>) =
+        if not (Native.isNull texture) then
+            api.TextureRelease texture
+
+        acquired <- false
+
+        match waiting with
+        | ValueSome(struct (width, height)) ->
+            waiting <- ValueNone
+            this.Configure(width, height)
+        | ValueNone -> ()
 
     interface IDisposable with
         member _.Dispose() =

@@ -458,22 +458,20 @@ type GpuFrame
             let encoder = api.DeviceCreateCommandEncoder(gpu.Handle, &descriptor)
 
             if Native.isNull encoder then
-                api.TextureRelease texture
+                surface.Release texture
                 None
             else
                 let view = api.TextureCreateView(texture, NativePtr.nullPtr<TextureViewDescriptor>)
 
                 if Native.isNull view then
                     api.CommandEncoderRelease encoder
-                    api.TextureRelease texture
+                    surface.Release texture
                     None
                 else
                     Some(new GpuFrame(gpu, surface, encoder, texture, view, timestamp, elapsed))
         | struct (SurfaceGetCurrentTextureStatus.Outdated, texture)
         | struct (SurfaceGetCurrentTextureStatus.Lost, texture) ->
-            if not (Native.isNull texture) then
-                api.TextureRelease texture
-
+            surface.Release texture
             Logger.debug LogArea.Render (obj ()) "WebGPU surface was outdated or lost; reconfiguring."
 
             if surface.Width > 0 && surface.Height > 0 then
@@ -481,9 +479,7 @@ type GpuFrame
 
             None
         | struct (_, texture) ->
-            if not (Native.isNull texture) then
-                api.TextureRelease texture
-
+            surface.Release texture
             None
 
     interface IDisposable with
@@ -494,12 +490,11 @@ type GpuFrame
                 if not (Native.isNull view) then
                     api.TextureViewRelease view
 
-                if not (Native.isNull texture) then
-                    api.TextureRelease texture
-
                 if not (Native.isNull commandEncoder) then
                     api.CommandEncoderRelease commandEncoder
                     commandEncoder <- NativePtr.nullPtr<CommandEncoder>
+
+                surface.Release texture
 
 /// One scene submission: the encoder the UI also uses, the offscreen target and the frame clock.
 /// Keeping time explicit makes simulation and rendering separable.
