@@ -198,6 +198,79 @@ let tests =
                       "a short upload is rejected")
           }
 
+          test "compressed textures upload every mip and sample their colour" {
+              withGpu (fun gpu ->
+                  if not gpu.Capabilities.BlockCompression then
+                      Tests.skiptest "The adapter has no BC textures."
+
+                  use texture =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "compressed"
+                              8
+                              8
+                              TextureFormat.BC1RgbaUnorm
+                              (TextureUsage.CopyDst ||| TextureUsage.TextureBinding)
+                          |> TextureSpec.withMips 4
+                      )
+
+                  // Both end points are RGB565 pure green, so every texel of the block is green.
+                  let green = [| 0xE0uy; 0x07uy; 0xE0uy; 0x07uy; 0uy; 0uy; 0uy; 0uy |]
+
+                  for level, blocks in [ 0, 4; 1, 1; 2, 1; 3, 1 ] do
+                      texture.WriteMip(level, ReadOnlySpan(Array.init blocks (fun _ -> green) |> Array.concat))
+
+                  Expect.equal texture.Bytes 56L "seven blocks of eight bytes"
+
+                  use values = StorageBuffer<float32>.Create(gpu, "sampled", 16)
+
+                  use layout =
+                      gpu.CreateBindGroupLayout(
+                          "sample",
+                          [| BindGroupLayouts.texture2d 0u ShaderStage.Compute
+                             BindGroupLayouts.storage 1u ShaderStage.Compute false |]
+                      )
+
+                  use shader =
+                      gpu.CreateShader(
+                          "sample",
+                          """
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var<storage, read_write> colours: array<vec4<f32>>;
+
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    colours[id.x] = textureLoad(source, vec2<i32>(0), i32(id.x));
+}
+"""
+                      )
+
+                  use pipelineLayout = gpu.CreatePipelineLayout("sample", [| layout |])
+
+                  use pipeline =
+                      gpu.CreateComputePipeline
+                          { Label = "sample"
+                            Layout = pipelineLayout
+                            Shader = shader
+                            Entry = "main" }
+
+                  use group =
+                      gpu.CreateBindGroup("sample", layout, [| BindGroups.texture 0u texture; values.Binding 1u |])
+
+                  use encoder = GpuEncoder.Create(gpu, "sample")
+                  let pass = encoder.BeginComputePass()
+                  pass.SetPipeline pipeline
+                  pass.SetBindGroup(0, group)
+                  pass.Dispatch(4, 1, 1)
+                  pass.End()
+                  encoder.Submit()
+
+                  Expect.equal
+                      (values.ReadBack())
+                      (Array.init 4 (fun _ -> [| 0f; 1f; 0f; 1f |]) |> Array.concat)
+                      "green at every level")
+          }
+
           test "the pass timer reports GPU time per named pass without blocking" {
               withGpu (fun gpu ->
                   match GpuPassTimer.TryCreate(gpu, 4) with

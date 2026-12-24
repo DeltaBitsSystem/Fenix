@@ -301,15 +301,13 @@ type GpuDevice
             let mutable total = 0L
 
             for level in 0 .. spec.MipLevels - 1 do
-                total <- total + int64 (max 1 (width >>> level)) * int64 (max 1 (height >>> level))
+                total <-
+                    total
+                    + TextureFormats.bytesPerImage spec.Format (width >>> level) (height >>> level)
 
             total
 
-        let bytes =
-            mipBytes
-            * int64 layers
-            * int64 spec.Samples
-            * int64 (TextureFormats.bytesPerPixel spec.Format)
+        let bytes = mipBytes * int64 layers * int64 spec.Samples
 
         new GpuTexture(api, queue, handle, view, spec, bytes, tracker)
 
@@ -815,6 +813,7 @@ type GpuDevice
           DeviceId = properties.DeviceID
           Features = features
           Timestamps = List.contains "TimestampQuery" features
+          BlockCompression = api.AdapterHasFeature(adapter, FeatureName.TextureCompressionBC)
           Limits =
             { MaxTextureDimension1D = int limits.MaxTextureDimension1D
               MaxTextureDimension2D = int limits.MaxTextureDimension2D
@@ -947,14 +946,13 @@ type GpuDevice
         required.Limits <- supported.Limits
         descriptor.RequiredLimits <- &&required
 
-        let mutable timestampFeature = FeatureName.TimestampQuery
+        let features =
+            [| FeatureName.TimestampQuery; FeatureName.TextureCompressionBC |]
+            |> Array.filter (fun feature -> api.AdapterHasFeature(adapterPointer, feature))
 
-        let hasTimestamps: bool =
-            api.AdapterHasFeature(adapterPointer, FeatureName.TimestampQuery)
-
-        if hasTimestamps then
-            descriptor.RequiredFeatureCount <- 1un
-            descriptor.RequiredFeatures <- &&timestampFeature
+        use requiredFeatures = fixed features
+        descriptor.RequiredFeatureCount <- unativeint features.Length
+        descriptor.RequiredFeatures <- requiredFeatures
 
         api.AdapterRequestDevice(adapterPointer, &descriptor, deviceCallbackPtr, Native.nullVoid)
 

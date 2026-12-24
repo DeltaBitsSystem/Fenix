@@ -74,15 +74,19 @@ type GpuLimits =
       MaxComputeWorkgroupsPerDimension: int }
 
 type GpuCapabilities =
-    { Backend: string
-      AdapterName: string
-      DriverDescription: string
-      AdapterType: string
-      VendorId: uint32
-      DeviceId: uint32
-      Features: string list
-      Timestamps: bool
-      Limits: GpuLimits }
+    {
+        Backend: string
+        AdapterName: string
+        DriverDescription: string
+        AdapterType: string
+        VendorId: uint32
+        DeviceId: uint32
+        Features: string list
+        Timestamps: bool
+        /// The device samples BC-compressed textures: every desktop GPU does, most phones do not.
+        BlockCompression: bool
+        Limits: GpuLimits
+    }
 
     member this.MaxTextureSize = this.Limits.MaxTextureDimension2D
 
@@ -254,6 +258,44 @@ module TextureFormats =
         | TextureFormat.Rgba32float -> 16
         | _ -> 4
 
+    /// Side, in texels, of the blocks a format stores: 4 for the BC family, 1 for the rest.
+    let blockSize format =
+        match format with
+        | TextureFormat.BC1RgbaUnorm
+        | TextureFormat.BC1RgbaUnormSrgb
+        | TextureFormat.BC3RgbaUnorm
+        | TextureFormat.BC3RgbaUnormSrgb
+        | TextureFormat.BC4RUnorm
+        | TextureFormat.BC5RGUnorm
+        | TextureFormat.BC7RgbaUnorm
+        | TextureFormat.BC7RgbaUnormSrgb -> 4
+        | _ -> 1
+
+    let bytesPerBlock format =
+        match format with
+        | TextureFormat.BC1RgbaUnorm
+        | TextureFormat.BC1RgbaUnormSrgb
+        | TextureFormat.BC4RUnorm -> 8
+        | TextureFormat.BC3RgbaUnorm
+        | TextureFormat.BC3RgbaUnormSrgb
+        | TextureFormat.BC5RGUnorm
+        | TextureFormat.BC7RgbaUnorm
+        | TextureFormat.BC7RgbaUnormSrgb -> 16
+        | _ -> bytesPerPixel format
+
+    /// Blocks that cover `texels` along one side.
+    let blocks format texels =
+        let side = blockSize format
+        (max 1 texels + side - 1) / side
+
+    /// Bytes of a row of texels, tightly packed.
+    let bytesPerRow format width =
+        blocks format width * bytesPerBlock format
+
+    /// Bytes of an image, tightly packed.
+    let bytesPerImage format width height =
+        int64 (bytesPerRow format width) * int64 (blocks format height)
+
     let isDepth format =
         match format with
         | TextureFormat.Depth16Unorm
@@ -271,4 +313,10 @@ module TextureFormats =
         | _ -> false
 
     let isSrgb format =
-        format = TextureFormat.Rgba8UnormSrgb || format = TextureFormat.Bgra8UnormSrgb
+        match format with
+        | TextureFormat.Rgba8UnormSrgb
+        | TextureFormat.Bgra8UnormSrgb
+        | TextureFormat.BC1RgbaUnormSrgb
+        | TextureFormat.BC3RgbaUnormSrgb
+        | TextureFormat.BC7RgbaUnormSrgb -> true
+        | _ -> false

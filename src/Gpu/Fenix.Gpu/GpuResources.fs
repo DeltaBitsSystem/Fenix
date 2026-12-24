@@ -144,12 +144,15 @@ type GpuTexture
     member _.MipLevels = spec.MipLevels
     member _.Samples = spec.Samples
 
-    /// Uploads tightly packed texel rows into `region`. `bytesPerRow` is the source pitch.
+    /// Uploads tightly packed texel rows into `region`. `bytesPerRow` is the source pitch, of a row of
+    /// blocks when the format is compressed; a compressed region starts on a block.
     member this.Write(region: TextureRegion, bytesPerRow: int, data: ReadOnlySpan<byte>) =
         this.ThrowIfDisposed()
 
         if region.Width > 0 && region.Height > 0 && region.Layers > 0 && data.Length > 0 then
-            let required = int64 bytesPerRow * int64 region.Height * int64 region.Layers
+            let side = TextureFormats.blockSize spec.Format
+            let blockRows = TextureFormats.blocks spec.Format region.Height
+            let required = int64 bytesPerRow * int64 blockRows * int64 region.Layers
 
             if int64 data.Length < required then
                 invalidArg
@@ -171,10 +174,15 @@ type GpuTexture
             let mutable layout = TextureDataLayout()
             layout.Offset <- 0UL
             layout.BytesPerRow <- uint32 bytesPerRow
-            layout.RowsPerImage <- uint32 region.Height
+            layout.RowsPerImage <- uint32 blockRows
 
             let mutable extent =
-                Extent3D(uint32 region.Width, uint32 region.Height, uint32 region.Layers)
+                // The last mips of a compressed texture still occupy a whole block.
+                Extent3D(
+                    uint32 (TextureFormats.blocks spec.Format region.Width * side),
+                    uint32 (blockRows * side),
+                    uint32 region.Layers
+                )
 
             api.QueueWriteTexture(
                 queue,
@@ -188,7 +196,7 @@ type GpuTexture
     /// Uploads a whole mip level of layer 0, rows tightly packed.
     member this.WriteMip(level: int, data: ReadOnlySpan<byte>) =
         let region = TextureRegion.mip level spec.Width spec.Height
-        this.Write(region, region.Width * TextureFormats.bytesPerPixel spec.Format, data)
+        this.Write(region, TextureFormats.bytesPerRow spec.Format region.Width, data)
 
     /// Creates a view over part of the texture, owned by the caller.
     member this.CreateView(viewSpec: TextureViewSpec) =
