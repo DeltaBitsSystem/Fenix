@@ -26,12 +26,17 @@ module VertexBufferSpec =
         | VertexFormat.Snorm8x4
         | VertexFormat.Unorm16x2
         | VertexFormat.Uint16x2
+        | VertexFormat.Snorm16x2
+        | VertexFormat.Sint16x2
+        | VertexFormat.Sint8x4
         | VertexFormat.Float16x2 -> 4UL
         | VertexFormat.Float32x2
         | VertexFormat.Uint32x2
         | VertexFormat.Sint32x2
         | VertexFormat.Unorm16x4
         | VertexFormat.Uint16x4
+        | VertexFormat.Snorm16x4
+        | VertexFormat.Sint16x4
         | VertexFormat.Float16x4 -> 8UL
         | VertexFormat.Float32x3
         | VertexFormat.Uint32x3
