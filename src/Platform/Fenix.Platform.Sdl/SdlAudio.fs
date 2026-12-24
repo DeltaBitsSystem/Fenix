@@ -46,11 +46,9 @@ module internal SdlAudioNative =
     extern void SDL_DestroyAudioStream(nativeint stream)
 
 /// The system's default speakers. SDL follows the user when the default device changes.
-type SdlAudioOutput private (stream: nativeint, mixer: AudioMixer) =
-    // Ten milliseconds at a time and fifty ahead: soon enough to hear a kick with its picture, far enough ahead to
-    // outlast a garbage collection.
-    let frames = mixer.SampleRate / 100
-    let ahead = 5 * frames * 2 * sizeof<float32>
+type SdlAudioOutput private (stream: nativeint, mixer: AudioMixer, milliseconds: int) =
+    let frames = mixer.SampleRate * max 1 (milliseconds / 5) / 1000
+    let ahead = mixer.SampleRate * milliseconds / 1000 * 2 * sizeof<float32>
     let block = GC.AllocateArray<float32>(2 * frames, pinned = true)
     let address = Marshal.UnsafeAddrOfPinnedArrayElement(block, 0)
     let mutable running = true
@@ -63,7 +61,7 @@ type SdlAudioOutput private (stream: nativeint, mixer: AudioMixer) =
                 if not (SdlAudioNative.SDL_PutAudioStreamData(stream, address, block.Length * sizeof<float32>)) then
                     Volatile.Write(&running, false)
 
-            Thread.Sleep 5
+            Thread.Sleep(max 1 (milliseconds / 10))
 
     let thread =
         Thread(feed, IsBackground = true, Name = "fenix audio", Priority = ThreadPriority.AboveNormal)
@@ -73,8 +71,11 @@ type SdlAudioOutput private (stream: nativeint, mixer: AudioMixer) =
         thread.Start()
 
     /// Opens the default device. A machine without one is an error to report, not to crash on.
-    static member Open(?sampleRate: int) : Result<IAudioOutput, string> =
+    /// `milliseconds` is how much sound waits ahead of the device: the default outlasts a long garbage
+    /// collection; a game that reacts to every click wants 15 to 25.
+    static member Open(?sampleRate: int, ?milliseconds: int) : Result<IAudioOutput, string> =
         let sampleRate = defaultArg sampleRate 48000
+        let milliseconds = max 5 (defaultArg milliseconds 50)
 
         try
             if not (SdlAudioNative.SDL_InitSubSystem SdlAudioNative.InitAudio) then
@@ -93,7 +94,7 @@ type SdlAudioOutput private (stream: nativeint, mixer: AudioMixer) =
                     SdlAudioNative.SDL_QuitSubSystem SdlAudioNative.InitAudio
                     Error reason
                 else
-                    Ok(new SdlAudioOutput(stream, AudioMixer sampleRate) :> IAudioOutput)
+                    Ok(new SdlAudioOutput(stream, AudioMixer sampleRate, milliseconds) :> IAudioOutput)
         with
         | :? DllNotFoundException as error -> Error error.Message
         | :? EntryPointNotFoundException as error -> Error error.Message
