@@ -271,6 +271,52 @@ let tests =
                   Expect.isGreaterThan glowing 10uy "bloom lights the neighbour")
           }
 
+          test "a scene drawn smaller than its target is enlarged to fill it" {
+              withGpu (fun gpu ->
+                  use source =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "small scene"
+                              2
+                              1
+                              SceneTargets.hdrFormat
+                              (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
+                      )
+
+                  source.WriteMip(0, ReadOnlySpan(halfBytes [| 0f; 0f; 0f; 1f; 1f; 1f; 1f; 1f |]))
+
+                  use target =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "large output"
+                              8
+                              4
+                              TextureFormat.Rgba8Unorm
+                              (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
+                      )
+
+                  use pass =
+                      new HdrOutputPass(
+                          gpu,
+                          TextureFormat.Rgba8Unorm,
+                          { HdrOutputSettings.Default with
+                              ToneMapping = ToneMapping.Clamp
+                              Bloom = BloomSettings.Off }
+                      )
+
+                  pass.Bind source
+                  use encoder = GpuEncoder.Create(gpu, "enlarged output")
+                  pass.Encode(encoder, target.View)
+                  encoder.Submit()
+                  let pixels = gpu.ReadTexture target
+                  let red x y = int pixels[(y * 8 + x) * 4]
+
+                  for y in 0..3 do
+                      Expect.isLessThan (red 0 y) 5 "the dark half reaches the left edge"
+                      Expect.isGreaterThan (red 7 y) 250 "the bright half reaches the right edge"
+                      Expect.isTrue (red 3 y > red 0 y && red 3 y < red 4 y) "the step between them is smooth")
+          }
+
           test "ambient occlusion darkens a wall beside a nearer box and nothing without depth" {
               withGpu (fun gpu ->
                   let size = 16
