@@ -569,6 +569,45 @@ let tests =
                   expectPixel second 16 16 (255uy, 0uy, 0uy, 255uy) 2
                   Expect.isGreaterThan renderer.Stats.ImageCacheHits 0L "image cache hit")
 
+          testCase "An image drawn at an eighth of its size keeps the lines thinner than a pixel" (fun _ ->
+              match tryGpu () with
+              | None -> ()
+              | Some gpu ->
+                  use gpu = gpu
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+
+                  let image: ImageData =
+                      { Width = 64
+                        Height = 64
+                        Pixels =
+                          Array.init (64 * 64 * 4) (fun index ->
+                              if index % 4 = 3 || index / 4 % 8 = 0 then 255uy else 0uy) }
+
+                  let target =
+                      renderFrameOver
+                          gpu
+                          renderer
+                          8
+                          8
+                          1f
+                          (Microsoft.FSharp.NativeInterop.NativePtr.nullPtr<TextureView>)
+                          (fun canvas ->
+                              canvas.DrawImage(ImageHandle image, { X = 0f; Y = 0f; Width = 8f; Height = 8f }))
+
+                  let middle = int target.Pixels[(4 * 8 + 4) * 4]
+                  // One column in eight is white. Reading a single level finds only the black between them.
+                  Expect.isTrue (middle > 24 && middle < 42) $"an eighth of white, not {middle}")
+
+          testCase "A smaller copy of an image ignores the colour of its transparent pixels" (fun _ ->
+              let image: ImageData =
+                  { Width = 2
+                    Height = 1
+                    Pixels = [| 200uy; 100uy; 50uy; 255uy; 0uy; 255uy; 0uy; 0uy |] }
+
+              let half = ImageLevels.halve image
+              Expect.equal (half.Width, half.Height) (1, 1) "one pixel"
+              Expect.equal half.Pixels [| 200uy; 100uy; 50uy; 128uy |] "its colour kept, half as opaque")
+
           testCase "The GPU image cache evicts old textures under its byte budget" (fun _ ->
               match tryGpu () with
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
@@ -576,7 +615,7 @@ let tests =
                   use gpu = gpu
 
                   use renderer =
-                      new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm, imageCacheBytes = 16_384L)
+                      new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm, imageCacheBytes = 22_000L)
 
                   for index in 1..20 do
                       renderFrame gpu renderer 32 32 (fun canvas ->
@@ -593,7 +632,7 @@ let tests =
 
                   let stats = renderer.Stats
                   Expect.isGreaterThan stats.ImageCacheEvictions 0L "evictions"
-                  Expect.isLessThanOrEqual stats.ImageCacheBytes 16_384L "image byte budget")
+                  Expect.isLessThanOrEqual stats.ImageCacheBytes 22_000L "image byte budget")
 
           testCase "Filled and stroked paths render through the path pipeline" (fun _ ->
               match tryGpu () with
