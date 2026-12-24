@@ -10,6 +10,7 @@ let main argv =
         (testList
             "Fenix.Platform"
             [ SdlInputTests.tests
+              DeviceInputTests.tests
               ServiceTests.tests
               ScaledWindowTests.tests
               AudioTests.tests ])

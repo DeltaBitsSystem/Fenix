@@ -728,3 +728,27 @@
      `Error` with the reason, never an exception.
   3. File decoding, music streaming and effects wait for an app that needs them.
 - Consequences: no new dependency. Mixing is tested without a sound card.
+
+## ADR-0028 — Games read raw devices, and a UI that did not change is not painted again
+
+- Status: accepted (2026-12-24).
+- Context: StrikeSharp, a first-person shooter, is the second game on Fenix. UI
+  input events have no key release and give absolute pointer positions, every
+  scene frame painted the whole UI again, and the surface always waited for the
+  display.
+- Decision:
+  1. `IDeviceInput` is a second, optional contract next to `IWindow`: relative
+     unaccelerated motion, key and button releases, and the time of each
+     transition, read from a queue. While the pointer is captured the device
+     events reach only that queue. `InputEvent` does not change.
+  2. The scene is composed straight into the surface and the UI over it. The
+     painted UI is kept, and a frame that only the scene asked for
+     (`ISceneFrames`) composes it again without running the view, the layout or
+     the paint (`IRetainedPresenter`). A UI that blurs or blends with its
+     backdrop is still painted with the scene.
+  3. `PresentPreference` picks VSync, low latency or immediate presentation with
+     a fallback, and a frame limit paces a scene. `App.withPresentation` reads
+     both from the model.
+- Consequences: a control that animates must request its frames with
+  `IWindow.RequestFrame`, as before; frames requested by the scene do not repaint
+  it. VSync stays the default.

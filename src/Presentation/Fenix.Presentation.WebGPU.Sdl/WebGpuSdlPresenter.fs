@@ -242,7 +242,87 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
 
         uiRenderer.IsSome && sceneTexture.IsSome && width > 0 && height > 0
 
+    let sceneFrames =
+        match window with
+        | :? ISceneFrames as frames -> Some frames
+        | _ -> None
+
+    // A scene that animates drives its own loop, paced by the present mode and the frame limit.
+    let continueScene () =
+        let anyViewportWantsFrame =
+            not lastActiveViewports.IsEmpty
+            && lock viewportSync (fun () ->
+                lastActiveViewports
+                |> List.exists (fun (key, _) ->
+                    match viewportScenes.TryGetValue key with
+                    | true, vpScene -> vpScene.WantsNextFrame
+                    | false, _ -> false))
+
+        let wantsFrame =
+            match sceneRenderer with
+            | Some renderer -> renderer.WantsNextFrame || anyViewportWantsFrame
+            | None -> anyViewportWantsFrame
+
+        if wantsFrame then
+            match sceneFrames with
+            | Some frames -> frames.RequestSceneFrame()
+            | None -> window.RequestFrame()
+
+    let beginGpuFrame (info: FrameInfo) =
+        match
+            surface
+            |> Option.bind (fun surface -> GpuFrame.Begin(device, surface, info.Timestamp, info.Elapsed))
+        with
+        | Some current -> Some current
+        | None ->
+            Logger.debug LogArea.Render (obj ()) "Frame skipped: WebGPU surface unavailable."
+            continueScene ()
+            None
+
+    let renderScene (current: GpuFrame) (info: FrameInfo) (target: GpuTexture) =
+        match sceneRenderer with
+        | Some renderer ->
+            renderer.Render
+                { Device = device
+                  Encoder = current.Encoder
+                  Target = target
+                  Width = width
+                  Height = height
+                  Timestamp = info.Timestamp
+                  Elapsed = info.Elapsed }
+        | None -> ()
+
+    let submit (current: GpuFrame) =
+        let submitted = current.Submit()
+
+        if submitted then
+            presentedFrames <- presentedFrames + 1L
+            recordPresentInterval ()
+        else
+            Logger.error LogArea.Render (obj ()) "WebGPU could not submit the frame command buffer."
+
+        submitted
+
     member _.Gpu = device
+
+    /// How frames reach the screen; the surface is configured again when it changes.
+    member _.PresentPreference
+        with get () =
+            surface
+            |> Option.map (fun surface -> surface.PresentPreference)
+            |> Option.defaultValue PresentPreference.VSync
+        and set value =
+            match surface with
+            | Some surface when surface.PresentPreference <> value ->
+                surface.PresentPreference <- value
+
+                if width > 0 && height > 0 then
+                    surface.Configure(width, height)
+
+                    uiRenderer
+                    |> Option.iter (fun renderer -> renderer.PresentMode <- Some(string surface.PresentMode))
+            | _ -> ()
+
     member _.Surface = surface
     member _.Window = window
     member _.SceneRenderer: ISceneRenderer option = sceneRenderer
@@ -328,29 +408,12 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
             if not (ensureResources info.Metrics) then
                 None
             else
-                match
-                    surface
-                    |> Option.bind (fun surface -> GpuFrame.Begin(device, surface, info.Timestamp, info.Elapsed))
-                with
-                | None ->
-                    Logger.debug LogArea.Render (obj ()) "Frame skipped: WebGPU surface unavailable."
-                    None
+                match beginGpuFrame info with
+                | None -> None
                 | Some current ->
                     frame <- Some current
                     let scene = sceneTexture.Value
-
-                    sceneRenderer
-                    |> Option.iter (fun renderer ->
-                        renderer.Render(
-                            { Device = device
-                              Encoder = current.Encoder
-                              Target = scene
-                              Width = width
-                              Height = height
-                              Timestamp = info.Timestamp
-                              Elapsed = info.Elapsed }
-                        ))
-
+                    renderScene current info scene
                     let renderer = uiRenderer.Value
 
                     let sourceFn = lock viewportSync (fun () -> viewportSource)
@@ -461,11 +524,13 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                     renderer.Finish(current.Encoder, current.ColorView)
 
                     captureTarget
-                    |> Option.iter (fun target -> renderer.Finish(current.Encoder, target.View))
+                    |> Option.iter (fun target ->
+                        if renderer.CanCompose then
+                            renderer.Compose(current.Encoder, target.View, sceneTexture.Value.View)
+                        else
+                            renderer.Finish(current.Encoder, target.View))
 
-                    if not (current.Submit()) then
-                        Logger.error LogArea.Render (obj ()) "WebGPU could not submit the frame command buffer."
-                    else
+                    if submit current then
                         match captureTarget with
                         | Some target ->
                             device.Poll true
@@ -494,8 +559,6 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                                 waiter.TrySetResult captured |> ignore
                         | None -> ()
 
-                        presentedFrames <- presentedFrames + 1L
-                        recordPresentInterval ()
                         presented.Trigger presentedFrames
                 finally
                     // A frame that failed before its pixels were read still answers every waiter.
@@ -506,20 +569,39 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                     captureTarget |> Option.iter (fun target -> (target :> IDisposable).Dispose())
                     (current :> IDisposable).Dispose()
 
-                // A scene that animates drives its own loop, paced by the surface's present mode.
-                let anyViewportWantsFrame =
-                    lock viewportSync (fun () ->
-                        lastActiveViewports
-                        |> List.exists (fun (key, _) ->
-                            match viewportScenes.TryGetValue key with
-                            | true, vpScene -> vpScene.WantsNextFrame
-                            | false, _ -> false))
+                continueScene ()
 
-                if
-                    sceneRenderer |> Option.exists (fun renderer -> renderer.WantsNextFrame)
-                    || anyViewportWantsFrame
-                then
-                    window.RequestFrame()
+    interface IRetainedPresenter with
+        member _.TryPresentRetained(info) =
+            let unchanged =
+                info.Metrics.PixelSize.Width = width
+                && info.Metrics.PixelSize.Height = height
+                && info.Metrics.ScaleFactor = scale
+
+            match sceneFrames, uiRenderer, sceneTexture with
+            | Some frames, Some renderer, Some scene when
+                frames.FrameIsSceneOnly
+                && unchanged
+                && renderer.CanCompose
+                && lastActiveViewports.IsEmpty
+                && capturePath.IsNone
+                && captureWaiters.Count = 0
+                ->
+                match beginGpuFrame info with
+                | None -> true
+                | Some current ->
+                    try
+                        renderScene current info scene
+                        renderer.Compose(current.Encoder, current.ColorView, scene.View)
+
+                        if submit current then
+                            presented.Trigger presentedFrames
+                    finally
+                        (current :> IDisposable).Dispose()
+
+                    continueScene ()
+                    true
+            | _ -> false
 
     interface IDisposable with
         member _.Dispose() =

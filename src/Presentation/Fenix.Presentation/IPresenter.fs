@@ -66,6 +66,14 @@ type IPresenter =
     abstract member BeginFrame: FrameInfo -> ICanvas option
     abstract member EndFrame: unit -> unit
 
+/// Implemented by presenters that keep the last painted UI, so a scene can animate under a UI
+/// that does not change without painting it again.
+type IRetainedPresenter =
+    /// Presents the scene's next frame under the UI of the last `EndFrame`. False when the UI has
+    /// to be painted: something other than the scene asked for this frame, the window changed, or
+    /// the UI blends with the scene behind it.
+    abstract member TryPresentRetained: FrameInfo -> bool
+
 /// Implemented by presenters that can write the next submitted frame to a PPM
 /// file. Inspection calls PrepareCapture before EndFrame; the interactive path
 /// can keep using its own request/capture scheduling.

@@ -1128,6 +1128,11 @@ module Render =
 
         let mutable frameCount = 0
 
+        let retainedPresenter =
+            match presenter with
+            | :? IRetainedPresenter as retained -> Some retained
+            | _ -> None
+
         let frameSubscription =
             window.Scheduler.FrameRequested.Subscribe(fun (timestamp, elapsed) ->
                 if surfaceAvailable then
@@ -1157,7 +1162,18 @@ module Render =
 
                     let frameStart = System.Diagnostics.Stopwatch.GetTimestamp()
 
-                    match presenter.BeginFrame frameInfo with
+                    let uiUnchanged =
+                        not viewDirty
+                        && cachedResult.IsSome
+                        && flingState.IsNone
+                        && not overlayConfig.Enabled
+
+                    let canvas =
+                        match retainedPresenter with
+                        | Some retained when uiUnchanged && retained.TryPresentRetained frameInfo -> None
+                        | _ -> presenter.BeginFrame frameInfo
+
+                    match canvas with
                     | None -> ()
                     | Some canvas ->
                         try

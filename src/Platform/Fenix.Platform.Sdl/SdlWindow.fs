@@ -29,13 +29,16 @@ type internal SdlDispatcher(wake: unit -> unit) =
             wake ()
 
 type internal SdlWindowBinding =
-    { WindowId: uint32
-      HasPendingFrame: unit -> bool
-      HandleEvent: uint32 -> nativeint -> unit
-      FireFrame: unit -> unit
-      Drain: unit -> unit
-      PublishApplicationEvent: ApplicationEvent -> unit
-      IsClosed: unit -> bool }
+    {
+        WindowId: uint32
+        /// Milliseconds until a requested frame is due, or -1 when none was requested.
+        FrameDelay: unit -> int
+        HandleEvent: uint32 -> nativeint -> unit
+        FireFrame: unit -> unit
+        Drain: unit -> unit
+        PublishApplicationEvent: ApplicationEvent -> unit
+        IsClosed: unit -> bool
+    }
 
 type internal SdlEventLoop() =
     let buffer = Marshal.AllocHGlobal SdlNative.eventSize
@@ -113,10 +116,13 @@ type internal SdlEventLoop() =
                 while running do
                     let windows = snapshot ()
 
-                    let pendingFrame =
-                        windows |> Array.exists (fun binding -> binding.HasPendingFrame())
+                    let mutable timeout = -1
 
-                    let timeout = if pendingFrame then 0 else -1
+                    for binding in windows do
+                        let delay = binding.FrameDelay()
+
+                        if delay >= 0 && (timeout < 0 || delay < timeout) then
+                            timeout <- delay
 
                     if SdlNative.SDL_WaitEventTimeout(buffer, timeout) then
                         let dispatchEvent () =
@@ -198,7 +204,15 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
     let appEvents = new Event<ApplicationEvent>()
     let windowEvents = new Event<WindowEvent>()
     let inputEvents = new Event<InputEvent>()
+    let deviceInputs = DeviceInputQueue 256
+    let mutable captured = false
+    // Bit set of who asked for the next frame.
+    let uiFrame = 1
+    let sceneFrame = 2
     let mutable pendingFrame = 0
+    let mutable frameIsSceneOnly = false
+    let mutable maxSceneFrames = 0
+    let mutable sceneFrameDue = 0L
     let mutable closed = false
     let mutable disposed = false
     let mutable titleValue = title
@@ -281,12 +295,45 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
         | _ -> inputEvents.Trigger event
 
     let requestFrame () =
-        if Interlocked.Exchange(&pendingFrame, 1) = 0 then
+        if Interlocked.Or(&pendingFrame, uiFrame) &&& uiFrame = 0 then
             loop.Wake()
 
+    let ticksUntilDue () =
+        let pending = Volatile.Read(&pendingFrame)
+
+        if pending = sceneFrame && maxSceneFrames > 0 then
+            max 0L (sceneFrameDue - Stopwatch.GetTimestamp())
+        else
+            0L
+
+    // The wait has millisecond precision and may wake late, so the last two milliseconds poll.
+    let frameDelay () =
+        if Volatile.Read(&pendingFrame) = 0 then
+            -1
+        else
+            max 0 (int (ticksUntilDue () * 1000L / Stopwatch.Frequency) - 1)
+
     let fireFrame () =
-        if Interlocked.Exchange(&pendingFrame, 0) = 1 then
+        if Volatile.Read(&pendingFrame) <> 0 && ticksUntilDue () = 0L then
+            let requested = Interlocked.Exchange(&pendingFrame, 0)
+            frameIsSceneOnly <- requested = sceneFrame
+
+            if maxSceneFrames > 0 then
+                let interval = Stopwatch.Frequency / int64 maxSceneFrames
+                sceneFrameDue <- FramePace.next interval sceneFrameDue (Stopwatch.GetTimestamp())
+
             frameEvents.Trigger(int64 (SdlNative.SDL_GetTicks()), loop.Elapsed)
+
+    let now () = int64 (SdlNative.SDL_GetTicksNS())
+
+    let setCaptured value =
+        if captured <> value then
+            captured <- value
+
+            if nativeWindow <> nativeint 0 then
+                SdlNative.SDL_SetWindowRelativeMouseMode(nativeWindow, value) |> ignore
+
+            deviceInputs.Enqueue(DeviceInput.create DeviceInputKind.Released 0 (now ()))
 
     let closeRequested () =
         if not closed then
@@ -317,6 +364,10 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
         let currentModifiers () = int (SdlNative.SDL_GetModState())
 
         match eventType with
+        | _ when captured && SdlInput.isDeviceEvent eventType ->
+            match SdlInput.readDeviceInput eventType buffer with
+            | ValueSome input -> deviceInputs.Enqueue input
+            | ValueNone -> ()
         | SdlNative.EventQuit
         | SdlNative.EventWindowCloseRequested -> closeRequested ()
         | SdlNative.EventWindowShown ->
@@ -340,6 +391,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
             appEvents.Trigger Activated
             windowEvents.Trigger(FocusChanged true)
         | SdlNative.EventWindowFocusLost ->
+            setCaptured false
             appEvents.Trigger Deactivated
             windowEvents.Trigger(FocusChanged false)
         | eventType when SdlInput.publishesKeyEvent eventType ->
@@ -527,7 +579,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
 
     let binding =
         { WindowId = windowId
-          HasPendingFrame = (fun () -> Volatile.Read(&pendingFrame) = 1)
+          FrameDelay = frameDelay
           HandleEvent = handleEvent
           FireFrame = fireFrame
           Drain = (fun () -> dispatcher.Drain())
@@ -537,6 +589,25 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
     do loop.Register binding
 
     member _.NativeHandle = nativeWindow
+
+    interface IDeviceInput with
+        member _.Captured
+            with get () = captured
+            and set value = setCaptured value
+
+        member _.TryRead() = deviceInputs.TryDequeue()
+        member _.Post input = deviceInputs.Enqueue input
+        member _.Now = now ()
+
+    interface ISceneFrames with
+        member _.RequestSceneFrame() =
+            Interlocked.Or(&pendingFrame, sceneFrame) |> ignore
+
+        member _.FrameIsSceneOnly = frameIsSceneOnly
+
+        member _.MaxSceneFramesPerSecond
+            with get () = maxSceneFrames
+            and set value = maxSceneFrames <- max 0 value
 
     interface IWindow with
         member _.Id = if windowId = 0u then title else string windowId

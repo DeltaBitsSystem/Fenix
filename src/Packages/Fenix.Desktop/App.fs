@@ -47,6 +47,15 @@ type SceneHost<'model> =
     { Create: GpuDevice -> ISceneRenderer
       Sync: 'model -> unit }
 
+/// How a window that animates presents: the mode, and the highest frame rate of its scene (0 for no limit).
+type FramePresentation =
+    { Preference: PresentPreference
+      MaxFramesPerSecond: int }
+
+    static member Default =
+        { Preference = PresentPreference.VSync
+          MaxFramesPerSecond = 0 }
+
 /// Drives a running window from a script: send messages, wait for a state, capture what
 /// the window presents. Every member is safe to call from the script's thread. Used for
 /// screenshot runs, recordings and end-to-end checks of real frames, 3D scene included.
@@ -330,6 +339,8 @@ type App<'model, 'msg> =
       Program: Program<'model, 'msg, Element>
       Theme: 'model -> Theme
       Scale: 'model -> float32
+      Presentation: 'model -> FramePresentation
+      DeviceInput: (IDeviceInput -> unit) option
       MapInput: InputEvent -> 'msg option
       Scenes: Scene<'model, 'msg> list
       Scene3D: SceneHost<'model> option
@@ -350,6 +361,8 @@ module App =
           Program = program
           Theme = fun _ -> Themes.dark
           Scale = fun _ -> 1f
+          Presentation = fun _ -> FramePresentation.Default
+          DeviceInput = None
           MapInput = fun _ -> None
           Scenes = []
           Scene3D = None
@@ -365,6 +378,13 @@ module App =
     /// Interface scale read from the model: 1.25 draws the whole UI a quarter larger. Viewport
     /// scenes keep rendering at the pixels they cover. See ScaledWindow for the accepted range.
     let withScale scale (app: App<'model, 'msg>) = { app with Scale = scale }
+
+    /// Present mode and frame limit read from the model, applied while the window runs.
+    let withPresentation presentation (app: App<'model, 'msg>) =
+        { app with Presentation = presentation }
+
+    /// Hands the window's raw keyboard and mouse to `attach` once, before the program starts.
+    let withDeviceInput (attach: IDeviceInput -> unit) (app: App<'model, 'msg>) = { app with DeviceInput = Some attach }
 
     let withInput mapInput (app: App<'model, 'msg>) = { app with MapInput = mapInput }
 
@@ -567,6 +587,20 @@ module App =
         let mutable scale = app.Scale initialModel
         let scaledWindow = ScaledWindow.create (fun () -> scale) window
 
+        let applyPresentation model =
+            let presentation = app.Presentation model
+            presenter.PresentPreference <- presentation.Preference
+
+            match window with
+            | :? ISceneFrames as frames -> frames.MaxSceneFramesPerSecond <- presentation.MaxFramesPerSecond
+            | _ -> ()
+
+        applyPresentation initialModel
+
+        match app.DeviceInput, window with
+        | Some attach, (:? IDeviceInput as device) -> attach device
+        | _ -> ()
+
         // Automation input joins the platform's stream, so scripted clicks, drags and wheel
         // turns take the same path through the runtime as a user's. Scripts take their points
         // from laid-out elements, which are already in scaled units.
@@ -638,6 +672,7 @@ module App =
                     fun message model ->
                         let next, command = program.Update message model
                         scale <- app.Scale next
+                        applyPresentation next
                         next, command }
 
         let mutable automationRef: Automation<'model, 'msg> option = None

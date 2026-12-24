@@ -3,6 +3,7 @@
     <Compile Include="Types.fs" />
     <Compile Include="IClipboard.fs" />
     <Compile Include="Contracts.fs" />
+    <Compile Include="DeviceInput.fs" />
     <Compile Include="ScaledWindow.fs" />
     <Compile Include="Audio.fs" />
   </ItemGroup>

@@ -151,6 +151,13 @@ module internal SdlNative =
     extern uint64 SDL_GetTicks()
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern uint64 SDL_GetTicksNS()
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_SetWindowRelativeMouseMode(nativeint window, [<MarshalAs(UnmanagedType.I1)>] bool enabled)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern uint16 SDL_GetModState()
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]

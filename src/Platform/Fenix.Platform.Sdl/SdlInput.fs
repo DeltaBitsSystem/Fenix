@@ -1,5 +1,7 @@
 namespace Fenix.Platform.Sdl
 
+open System
+open System.Runtime.InteropServices
 open Fenix.Core
 open Fenix.Platform
 
@@ -291,3 +293,48 @@ module internal SdlInput =
           WheelDelta = zeroPoint
           Modifiers = mapModifiers modifiers
           Timestamp = timestamp }
+
+    /// Reads a keyboard or mouse event as a device transition. Key repeats and mouse events SDL
+    /// synthesizes from touch or pen are not device transitions.
+    let readDeviceInput (eventType: uint32) (buffer: nativeint) : DeviceInput voption =
+        let readFloat offset =
+            BitConverter.Int32BitsToSingle(Marshal.ReadInt32(buffer, offset))
+
+        let timestamp = Marshal.ReadInt64(buffer, 8)
+
+        let fromMouse () =
+            not (isSyntheticMouse (uint32 (Marshal.ReadInt32(buffer, 20))))
+
+        match eventType with
+        | SdlNative.EventKeyDown when Marshal.ReadByte(buffer, 37) = 0uy ->
+            ValueSome(DeviceInput.create DeviceInputKind.KeyDown (Marshal.ReadInt32(buffer, 24)) timestamp)
+        | SdlNative.EventKeyUp ->
+            ValueSome(DeviceInput.create DeviceInputKind.KeyUp (Marshal.ReadInt32(buffer, 24)) timestamp)
+        | SdlNative.EventMouseMotion when fromMouse () ->
+            ValueSome(DeviceInput.motion (readFloat 36) (readFloat 40) timestamp)
+        | SdlNative.EventMouseButtonDown when fromMouse () ->
+            ValueSome(DeviceInput.create DeviceInputKind.ButtonDown (int (Marshal.ReadByte(buffer, 24))) timestamp)
+        | SdlNative.EventMouseButtonUp when fromMouse () ->
+            ValueSome(DeviceInput.create DeviceInputKind.ButtonUp (int (Marshal.ReadByte(buffer, 24))) timestamp)
+        | SdlNative.EventMouseWheel when fromMouse () ->
+            let delta =
+                mapWheelDelta (Marshal.ReadInt32(buffer, 32)) (readFloat 24) (readFloat 28)
+
+            ValueSome
+                { DeviceInput.create DeviceInputKind.Wheel 0 timestamp with
+                    DeltaX = delta.X
+                    DeltaY = delta.Y }
+        | _ -> ValueNone
+
+    /// Events that belong to the device queue while the pointer is captured, repeats included.
+    let isDeviceEvent (eventType: uint32) =
+        match eventType with
+        | SdlNative.EventKeyDown
+        | SdlNative.EventKeyUp
+        | SdlNative.EventTextInput
+        | SdlNative.EventTextEditing
+        | SdlNative.EventMouseMotion
+        | SdlNative.EventMouseButtonDown
+        | SdlNative.EventMouseButtonUp
+        | SdlNative.EventMouseWheel -> true
+        | _ -> false
