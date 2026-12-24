@@ -276,13 +276,20 @@ module Banner =
                     themed (fun theme -> [ foreground (Tone.color theme tone) ]) ]
               vstack
                   [ gap 3f; flex 1f ]
-                  [ text title [ textAlign TextAlign.Left; typography _.Body; bold; textTone tone ]
-                    text
-                        message
+                  [ text
+                        title
                         [ textAlign TextAlign.Left
                           typography _.Body
-                          textColor _.Secondary
-                          textWrap true ] ] ]
+                          bold
+                          textTone tone
+                          textWrap true ]
+                    if message <> "" then
+                        text
+                            message
+                            [ textAlign TextAlign.Left
+                              typography _.Body
+                              textColor _.Secondary
+                              textWrap true ] ] ]
         |> Semantics.withDefaults
             { Semantics.Default with
                 Role = Some(Role.Custom "status")

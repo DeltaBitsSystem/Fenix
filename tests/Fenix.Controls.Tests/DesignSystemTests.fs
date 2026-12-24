@@ -190,6 +190,20 @@ let tests =
                     Expect.equal element.Semantics.Name (Some "Careful") "name"
                     Expect.equal (textColor (paint element) "Careful") theme.Warning "tone"
                 }
+                test "a banner wraps a long title and has no line for an empty message" {
+                    let column (element: Element) = element.Children |> List.last
+
+                    let titled =
+                        column (Banner.create Tone.Danger glyph "A title longer than its card" "" [])
+
+                    Expect.hasLength titled.Children 1 "the title alone"
+                    Expect.equal (titled.Children.Head.Extra.TryFind ElementKeys.TextWrap) (Some(box true)) "it wraps"
+
+                    Expect.hasLength
+                        (column (Banner.create Tone.Danger glyph "Title" "Message" [])).Children
+                        2
+                        "title and message"
+                }
                 test "a tone badge tints its fill and colours its text" {
                     let canvas = paint (Badge.create Tone.Danger "OUT" [])
                     let _, _, fill, _ = canvas.RoundedRects.Head
