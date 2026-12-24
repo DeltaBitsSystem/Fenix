@@ -694,7 +694,14 @@ type GpuDevice
                    fileName
                )
                Path.Combine(AppContext.BaseDirectory, fileName)
-               Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-x64", "native", fileName) |]
+               Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-x64", "native", fileName)
+               // A single-file application unpacks its native libraries in a folder of the host's choosing, which only the
+               // host can name.
+               match AppContext.GetData "NATIVE_DLL_SEARCH_DIRECTORIES" with
+               | :? string as folders ->
+                   for folder in folders.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) do
+                       Path.Combine(folder, fileName)
+               | _ -> () |]
 
         match Array.tryFind File.Exists candidates with
         | Some path -> path
