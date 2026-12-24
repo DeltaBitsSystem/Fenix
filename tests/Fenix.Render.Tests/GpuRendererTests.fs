@@ -254,6 +254,89 @@ let tests =
                           let level = if (x + y) % 2 = 0 then 255uy else 0uy
                           expectPixel frame x y (level, level, level, 255uy) 1)
 
+          testCase "A retained UI composed over a new scene matches painting it again" (fun _ ->
+              tryGpu ()
+              |> Option.iter (fun gpu ->
+                  use gpu = gpu
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  renderer.Supersample <- 2f
+                  use scene = onePixelSquares gpu 32 24
+                  use nextScene = onePixelSquares gpu 32 24
+                  nextScene.Write(TextureRegion.rect 0 0 1 1, 4, ReadOnlySpan([| 10uy; 200uy; 30uy; 255uy |]))
+
+                  let paint (canvas: ICanvas) =
+                      canvas.Clear Color.Black
+
+                      canvas.DrawRect(
+                          { X = 8f
+                            Y = 8f
+                            Width = 10f
+                            Height = 6f },
+                          Some { Color = Color.rgba 255uy 0uy 0uy 128uy },
+                          None
+                      )
+
+                  renderFrameOver gpu renderer 32 24 1f scene.View paint |> ignore
+                  Expect.isTrue renderer.CanCompose "a plain UI over a scene is retained"
+
+                  use target =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "composed"
+                              32
+                              24
+                              TextureFormat.Rgba8Unorm
+                              (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
+                      )
+
+                  use encoder = GpuEncoder.Create(gpu, "compose")
+                  renderer.Compose(encoder, target.View, nextScene.View)
+                  encoder.Submit()
+                  let composed = gpu.ReadTexture target
+                  let painted = renderFrameOver gpu renderer 32 24 1f nextScene.View paint
+                  Expect.sequenceEqual composed painted.Pixels "same picture"
+                  gpu.ThrowIfValidationErrors()))
+
+          testCase "A layer that blurs its backdrop is painted with its scene" (fun _ ->
+              tryGpu ()
+              |> Option.iter (fun gpu ->
+                  use gpu = gpu
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use scene = onePixelSquares gpu 32 24
+
+                  let blurred =
+                      renderFrameOver gpu renderer 32 24 1f scene.View (fun canvas ->
+                          canvas.Clear Color.Black
+
+                          canvas.PushLayer
+                              { LayerOptions.Default with
+                                  BackdropBlur = 4f }
+
+                          canvas.PopLayer())
+
+                  Expect.isFalse renderer.CanCompose "the UI depends on the scene behind it"
+                  let red, _, _, _ = pixel blurred 16 12
+                  Expect.isTrue (near 128uy red 40) $"the squares blur to grey, found {red}"))
+
+          testCase "Present preferences fall back to what the surface offers" (fun _ ->
+              let all = [| PresentMode.Fifo; PresentMode.Mailbox; PresentMode.Immediate |]
+
+              Expect.equal (PresentPreference.choose PresentPreference.VSync all) PresentMode.Fifo "vsync"
+
+              Expect.equal
+                  (PresentPreference.choose PresentPreference.LowLatency all)
+                  PresentMode.Mailbox
+                  "low latency"
+
+              Expect.equal (PresentPreference.choose PresentPreference.Immediate all) PresentMode.Immediate "immediate"
+
+              Expect.equal
+                  (PresentPreference.choose PresentPreference.LowLatency [| PresentMode.Fifo |])
+                  PresentMode.Fifo
+                  "fallback"
+
+              Expect.equal (PresentPreference.choose PresentPreference.Immediate [||]) PresentMode.Fifo "no answer")
+
           testCase "A viewport scene keeps its exact pixels at a fractional position and scale" (fun _ ->
               match tryGpu () with
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."

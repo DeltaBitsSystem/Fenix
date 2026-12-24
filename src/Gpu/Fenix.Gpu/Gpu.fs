@@ -16,6 +16,29 @@ open Silk.NET.WebGPU
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type internal WgpuDevicePoll = delegate of device: nativeint * wait: byte * submission: nativeint -> byte
 
+/// How finished frames reach the screen. The surface uses the first mode the platform offers.
+[<RequireQualifiedAccess>]
+type PresentPreference =
+    /// Waits for the display and never drops a frame: the least power, the most latency.
+    | VSync
+    /// Shows the newest finished frame at each refresh without tearing or blocking the renderer.
+    | LowLatency
+    /// Shows each frame at once and may tear.
+    | Immediate
+
+module PresentPreference =
+    let private candidates preference =
+        match preference with
+        | PresentPreference.VSync -> [ PresentMode.Fifo ]
+        | PresentPreference.LowLatency -> [ PresentMode.Mailbox; PresentMode.Immediate; PresentMode.Fifo ]
+        | PresentPreference.Immediate -> [ PresentMode.Immediate; PresentMode.Mailbox; PresentMode.Fifo ]
+
+    let choose (preference: PresentPreference) (available: PresentMode[]) =
+        candidates preference
+        |> List.tryFind (fun mode -> Array.contains mode available)
+        |> Option.orElse (Array.tryHead available)
+        |> Option.defaultValue PresentMode.Fifo
+
 /// One window surface: native surface handle, chosen configuration and present lifecycle.
 /// A GpuDevice can own several surfaces.
 type GpuSurface
@@ -41,6 +64,9 @@ type GpuSurface
     /// sRGB surfaces blend in linear light (right for 3D). UI surfaces set this to false so
     /// alpha blends in sRGB space like CSS and design tools.
     member val PreferSrgb = true with get, set
+
+    /// Takes effect at the next `Configure`.
+    member val PresentPreference = PresentPreference.VSync with get, set
 
     member _.Format = format
     member _.IsSrgb = isSrgb
@@ -73,11 +99,7 @@ type GpuSurface
                     | None when formats.Length > 0 -> formats[0]
                     | None -> Gpu.fail (CreationFailed("a surface configuration", "no supported texture formats"))
 
-                let chosenPresentMode =
-                    if Array.contains PresentMode.Fifo presentModes || presentModes.Length = 0 then
-                        PresentMode.Fifo
-                    else
-                        presentModes[0]
+                let chosenPresentMode = PresentPreference.choose this.PresentPreference presentModes
 
                 let chosenAlphaMode =
                     if Array.contains CompositeAlphaMode.Opaque alphaModes then

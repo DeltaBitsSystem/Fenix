@@ -285,7 +285,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         """
 struct Params {
     opacity: f32,
-    padding: vec3<f32>,
+    // 0: none, 1: decode an sRGB-authored scene for a linear target, 2: encode a linear scene.
+    conversion: f32,
+    padding: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -316,6 +318,19 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let value = textureSampleLevel(sourceTexture, sourceSampler, input.uv, 0.0);
+
+    if (params.conversion > 1.5) {
+        let low = value.rgb * 12.92;
+        let high = 1.055 * pow(value.rgb, vec3<f32>(1.0 / 2.4)) - 0.055;
+        return vec4<f32>(select(low, high, value.rgb > vec3<f32>(0.0031308)), 1.0);
+    }
+
+    if (params.conversion > 0.5) {
+        let low = value.rgb / 12.92;
+        let high = pow((value.rgb + 0.055) / 1.055, vec3<f32>(2.4));
+        return vec4<f32>(select(low, high, value.rgb > vec3<f32>(0.04045)), 1.0);
+    }
+
     return value * params.opacity;
 }
 """
@@ -927,6 +942,12 @@ type WebGpuUiRenderer
     let mutable lastBindGroup = 0n
     let mutable frameEncoder = NativePtr.nullPtr<CommandEncoder>
     let mutable uiTarget: GpuTexture option = None
+    // The scene is composed straight into the surface unless a layer blends with what is behind it.
+    let mutable sceneIsFirstItem = false
+    let mutable layerReadsBackdrop = false
+    let mutable retained = false
+    let mutable sceneSource: (nativeint * GpuBindGroup) option = None
+    let mutable uiSource: (nativeint * GpuBindGroup) option = None
 
     let colorToVector (color: Fenix.Core.Color) =
         Vector4(float32 color.R / 255f, float32 color.G / 255f, float32 color.B / 255f, float32 color.A / 255f)
@@ -1896,6 +1917,68 @@ type WebGpuUiRenderer
         finally
             (group :> IDisposable).Dispose()
 
+    let sceneParams =
+        device.CreateBuffer("ui scene params", BufferUsage.Uniform ||| BufferUsage.CopyDst, 32UL)
+
+    let uiParams =
+        device.CreateBuffer("ui surface params", BufferUsage.Uniform ||| BufferUsage.CopyDst, 32UL)
+
+    do uiParams.Write(ReadOnlySpan([| 1f; 0f; 0f; 0f; 0f; 0f; 0f; 0f |]))
+    let sceneParamsData = [| 1f; 0f; 0f; 0f; 0f; 0f; 0f; 0f |]
+    do sceneParams.Write(ReadOnlySpan sceneParamsData)
+
+    let sourceGroup cached label buffer (view: nativeptr<TextureView>) =
+        let address = NativePtr.toNativeInt view
+
+        match cached with
+        | Some(cachedAddress, group) when cachedAddress = address -> cached, group
+        | _ ->
+            cached
+            |> Option.iter (fun (_, group: GpuBindGroup) -> (group :> IDisposable).Dispose())
+
+            let group = makeCompositeGroup label buffer view
+            Some(address, group), group
+
+    /// The groups are cached by view address, which a new texture may reuse, so every painted
+    /// frame starts without them.
+    let releaseSources () =
+        sceneSource |> Option.iter (fun (_, group) -> (group :> IDisposable).Dispose())
+        uiSource |> Option.iter (fun (_, group) -> (group :> IDisposable).Dispose())
+        sceneSource <- None
+        uiSource <- None
+
+    /// Draws the scene and the retained UI over it in one pass on the surface.
+    let compose (targetView: nativeptr<TextureView>) (scene: nativeptr<TextureView>) (ui: GpuTexture) =
+        let conversion =
+            match sceneIsSrgb, targetIsSrgb with
+            | true, false -> 2f
+            | false, true -> 1f
+            | _ -> 0f
+
+        if sceneParamsData[1] <> conversion then
+            sceneParamsData[1] <- conversion
+            sceneParams.Write(ReadOnlySpan sceneParamsData)
+
+        let nextScene, sceneGroup =
+            sourceGroup sceneSource "ui scene source" sceneParams scene
+
+        sceneSource <- nextScene
+        let nextUi, uiGroup = sourceGroup uiSource "ui surface source" uiParams ui.View
+        uiSource <- nextUi
+        let pass = beginPass targetView true clearColor false
+
+        try
+            let draw (pipeline: GpuRenderPipeline) (group: GpuBindGroup) =
+                setPipeline pass pipeline
+                device.Api.RenderPassEncoderSetBindGroup(pass, 0u, group.Handle, 0un, NativePtr.nullPtr<uint32>)
+                device.Api.RenderPassEncoderDraw(pass, 3u, 1u, 0u, 0u)
+                drawCalls <- drawCalls + 1
+
+            draw (getCompositePipeline Normal true false) sceneGroup
+            draw (getCompositePipeline Normal false false) uiGroup
+        finally
+            endPass pass
+
     let compositeTexture
         (source: GpuTexture)
         (targetView: nativeptr<TextureView>)
@@ -1995,7 +2078,11 @@ type WebGpuUiRenderer
         let mutable preparedDepth = 0
         let activeClips: PathBatch option[] = Array.copy inherited
 
-        let layerClearColor = if layer.Options.IsNone then clearColor else Vector4.Zero
+        let layerClearColor =
+            if layer.Options.IsNone && not retained then
+                clearColor
+            else
+                Vector4.Zero
 
         let quadBatches = ResizeArray<QuadBatch>()
         let pathBatches = ResizeArray<PathBatch>()
@@ -2058,6 +2145,9 @@ type WebGpuUiRenderer
                 endPass value
                 pass <- None
             | None -> ()
+
+        if layer.Items.Count = 0 then
+            startPass 0 |> ignore
 
         for item in layer.Items do
             match item with
@@ -2255,6 +2345,10 @@ type WebGpuUiRenderer
         uploadBytes <- 0L
         passCount <- 0
         transientCreated <- 0
+        sceneIsFirstItem <- false
+        layerReadsBackdrop <- false
+        retained <- false
+        releaseSources ()
 
         layers.Add(
             { Items = ResizeArray<LayerItem>()
@@ -2325,29 +2419,49 @@ type WebGpuUiRenderer
         uniformData[4] <- (if sceneIsSrgb then 1f else 0f)
         globalsBuffer.Write(ReadOnlySpan(uniformData))
 
+        if sceneIsFirstItem && not layerReadsBackdrop then
+            layers[0].Items.RemoveAt 0
+            sceneIsFirstItem <- false
+            retained <- true
+
         let target = ensureUiTarget ()
         let baseLayer = renderLayer 0 noClips (Some target)
 
-        // The base layer is rendered into the (possibly supersampled) UI target; the
-        // final composite downsamples it into the surface with a surface-sized scissor.
-        compositeTextureWithScissor
-            baseLayer
-            targetView
-            true
-            clearColor
-            { MinX = 0
-              MinY = 0
-              MaxX = max 1 surfaceWidth
-              MaxY = max 1 surfaceHeight }
-            1f
-            Normal
-            false
-            0
-            noClips
-            false
+        if retained then
+            compose targetView sceneView baseLayer
+        else
+            // The base layer is rendered into the (possibly supersampled) UI target; the
+            // final composite downsamples it into the surface with a surface-sized scissor.
+            compositeTextureWithScissor
+                baseLayer
+                targetView
+                true
+                clearColor
+                { MinX = 0
+                  MinY = 0
+                  MaxX = max 1 surfaceWidth
+                  MaxY = max 1 surfaceHeight }
+                1f
+                Normal
+                false
+                0
+                noClips
+                false
 
         // Release transients acquired by this frame but keep the pool bounded.
         trimTransientPool ()
+
+    /// True when the last `Finish` left a UI that can be composed over a newer scene: it was
+    /// painted over a scene and no layer blended with it.
+    member _.CanCompose = retained && uiTarget.IsSome
+
+    /// Composes `scene` and the UI of the last `Finish` into the target, without painting it again.
+    member _.Compose(encoder: GpuEncoder, targetView: nativeptr<TextureView>, scene: nativeptr<TextureView>) =
+        match uiTarget with
+        | Some ui when retained ->
+            frameEncoder <- encoder.Handle
+            compose targetView scene ui
+        | _ -> invalidOp "There is no retained UI to compose; check CanCompose first."
 
     member private _.DrawPathWith
         (path: Path, fill: FillStyle option, stroke: StrokeStyle option, options: PathStrokeOptions)
@@ -2507,6 +2621,8 @@ type WebGpuUiRenderer
             let group = sceneGroup |> Option.defaultValue defaultQuadGroup
 
             if NativePtr.toNativeInt sceneView <> 0n then
+                let isFirst = currentLayer = 0 && layers[0].Items.Count = 0 && instances.Count = 0
+
                 addInstance
                     Matrix3x2.Identity
                     { X = 0f
@@ -2523,6 +2639,10 @@ type WebGpuUiRenderer
                     0f
                     0f
                     group
+
+                if isFirst then
+                    flushQuads ()
+                    sceneIsFirstItem <- true
             else
                 addQuad
                     { X = 0f
@@ -2834,6 +2954,9 @@ type WebGpuUiRenderer
             flushQuads ()
             let parent = currentLayer
 
+            if options.BackdropBlur > 0f || options.BlendMode <> Normal then
+                layerReadsBackdrop <- true
+
             let clip =
                 match options.Clip with
                 | Some rect ->
@@ -2932,6 +3055,9 @@ type WebGpuUiRenderer
                 (dummyScene :> IDisposable).Dispose()
                 (sampler :> IDisposable).Dispose()
                 (globalsBuffer :> IDisposable).Dispose()
+                releaseSources ()
+                (sceneParams :> IDisposable).Dispose()
+                (uiParams :> IDisposable).Dispose()
 
                 for buffer in deferredBuffers do
                     (buffer :> IDisposable).Dispose()
