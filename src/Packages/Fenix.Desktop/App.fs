@@ -340,6 +340,8 @@ type App<'model, 'msg> =
       Theme: 'model -> Theme
       Scale: 'model -> float32
       Presentation: 'model -> FramePresentation
+      Fullscreen: 'model -> bool
+      Closing: 'model -> bool
       DeviceInput: (IDeviceInput -> unit) option
       MapInput: InputEvent -> 'msg option
       Scenes: Scene<'model, 'msg> list
@@ -362,6 +364,8 @@ module App =
           Theme = fun _ -> Themes.dark
           Scale = fun _ -> 1f
           Presentation = fun _ -> FramePresentation.Default
+          Fullscreen = fun _ -> false
+          Closing = fun _ -> false
           DeviceInput = None
           MapInput = fun _ -> None
           Scenes = []
@@ -382,6 +386,12 @@ module App =
     /// Present mode and frame limit read from the model, applied while the window runs.
     let withPresentation presentation (app: App<'model, 'msg>) =
         { app with Presentation = presentation }
+
+    /// Whether the window covers the screen, read from the model.
+    let withFullscreen fullscreen (app: App<'model, 'msg>) = { app with Fullscreen = fullscreen }
+
+    /// Closes the window, and so ends the program, once the model says so.
+    let withClosing closing (app: App<'model, 'msg>) = { app with Closing = closing }
 
     /// Hands the window's raw keyboard and mouse to `attach` once, before the program starts.
     let withDeviceInput (attach: IDeviceInput -> unit) (app: App<'model, 'msg>) = { app with DeviceInput = Some attach }
@@ -595,6 +605,21 @@ module App =
             | :? ISceneFrames as frames -> frames.MaxSceneFramesPerSecond <- presentation.MaxFramesPerSecond
             | _ -> ()
 
+        let mutable fullscreen = false
+        let mutable closing = false
+
+        let applyWindow model =
+            applyPresentation model
+            let wanted = app.Fullscreen model
+
+            if wanted <> fullscreen then
+                fullscreen <- wanted
+                window.SetFullscreen wanted
+
+            if not closing && app.Closing model then
+                closing <- true
+                window.Dispatcher.Post(fun () -> window.Close())
+
         applyPresentation initialModel
 
         match app.DeviceInput, window with
@@ -667,12 +692,13 @@ module App =
                     fun () ->
                         let model, command = program.Init()
                         scale <- app.Scale model
+                        applyWindow model
                         model, command
                 Update =
                     fun message model ->
                         let next, command = program.Update message model
                         scale <- app.Scale next
-                        applyPresentation next
+                        applyWindow next
                         next, command }
 
         let mutable automationRef: Automation<'model, 'msg> option = None
