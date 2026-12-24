@@ -32,10 +32,9 @@
   `Directory.Packages.props`. Event parsing is testable against raw buffers
   (P1.T8), which makes the direct layer verifiable. Silk is deleted, with no
   compatibility layer.
-- Consequences: SDL3 natives come from the system on Linux development
-  machines (`libSDL3.so`); a clear missing-library error and per-RID native
-  packaging are required before shipping (P7); the direct layer must be kept
-  aligned with the pinned SDL3 version.
+- Consequences: the direct layer must be kept aligned with the pinned SDL3
+  version. The per-RID natives come from the `ppy.SDL3-CS` package since
+  2026-12-24; its managed assembly is not referenced.
 
 ## ADR-0003 — Presentation is the only window-to-canvas bridge
 

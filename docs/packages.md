@@ -73,7 +73,7 @@ dotnet restore --force-evaluate
 | `Fenix.Presentation`, `Fenix.Presentation.WebGPU.Sdl` | Presenter contract and the WebGPU-over-SDL bridge |
 
 Native assets: wgpu comes from `Silk.NET.WebGPU.Native.Wgpu`, FreeType from
-`AlvorKit.FreeType.Native`. SDL3 is loaded from the system on Linux; a
-packaged SDL3 for Windows/macOS is still open (P8.T1/P8.T2).
+`AlvorKit.FreeType.Native`, and SDL3 from `ppy.SDL3-CS` (its native files only),
+so an application needs nothing installed.
 
 Packages declare `FSharp.Core >= 11.0.101`, matching the implicit `.NET 11.0.100` SDK version, so consumer apps need no manual `FSharp.Core` pin or override.

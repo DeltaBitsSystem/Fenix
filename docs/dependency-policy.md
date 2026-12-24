@@ -67,8 +67,8 @@ when the native library is missing.
 - Current native assets:
   - WebGPU: `Silk.NET.WebGPU.Native.Wgpu` (wgpu-native loader).
   - FreeType: `AlvorKit.FreeType.Native`, with per-RID assets.
-  - SDL3: a system library through Fenix's P/Invoke layer (ADR-0002). It is not
-    bundled.
+  - SDL3: the native files of `ppy.SDL3-CS`, called through Fenix's own P/Invoke
+    layer (ADR-0002).
 - Windows and macOS asset coverage is tracked as P7 and P8 work. Do not claim a
   platform as validated until it has been run (see
   [docs/platforms.md](platforms.md)).
