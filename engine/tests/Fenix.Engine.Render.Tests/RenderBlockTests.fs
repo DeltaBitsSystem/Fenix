@@ -128,6 +128,47 @@ let tests =
                   Expect.floatClose Accuracy.medium (float texel) (Math.Round(float texel)) $"origin snapped at x = {x}"
           }
 
+          test "a fitted light matrix holds its points, keeps casters toward the light and zooms in steps" {
+              let light = Vector3.Normalize(Vector3(0.3f, 1f, 0.2f))
+
+              let fitted (size: float32) (x: float32) =
+                  let corners =
+                      [| Vector3(x - size, 0f, -size)
+                         Vector3(x + size, 0f, -size)
+                         Vector3(x + size, 0f, size)
+                         Vector3(x - size, 0f, size) |]
+
+                  struct (corners, DirectionalLight.fit light (ReadOnlySpan corners) 20f 1024)
+
+              let project (matrix: Matrix4x4) (point: Vector3) =
+                  Vector4.Transform(Vector4(point, 1f), matrix)
+
+              for size in [ 0.4f; 5f; 61f ] do
+                  let struct (corners, matrix) = fitted size 7.3f
+
+                  for corner in corners do
+                      let clip = project matrix corner
+                      Expect.isLessThan (abs clip.X) 1f "inside across"
+                      Expect.isLessThan (abs clip.Y) 1f "inside along"
+                      let caster = project matrix (corner + light * 19f)
+                      Expect.isGreaterThan caster.Z 0f "a caster within reach is in front of the near plane"
+                      Expect.isLessThan caster.Z clip.Z "and nearer to the light"
+                      Expect.floatClose Accuracy.medium (float caster.X) (float clip.X) "its shadow falls on the corner"
+
+              let scale (matrix: Matrix4x4) =
+                  Vector3(matrix.M11, matrix.M21, matrix.M31).Length()
+
+              let struct (_, near) = fitted 10f 0f
+              let struct (_, nudged) = fitted 10.02f 0.37f
+              Expect.floatClose Accuracy.medium (float (scale near)) (float (scale nudged)) "a small zoom keeps the texels"
+              let moved = (project nudged Vector3.Zero - project near Vector3.Zero) * 512f
+              Expect.isLessThan (abs (moved.X - MathF.Round moved.X)) 0.01f "a pan moves whole texels"
+              Expect.isLessThan (abs (moved.Y - MathF.Round moved.Y)) 0.01f "on both axes"
+
+              let struct (_, wide) = fitted 60f 0f
+              Expect.isGreaterThan (scale near) (4f * scale wide) "a close view gets finer texels"
+          }
+
           test "the HDR output tone maps, grades and encodes sRGB" {
               withGpu (fun gpu ->
                   use source = hdrSource gpu 0.18f 0.18f 0.18f
@@ -479,6 +520,61 @@ let tests =
                           use encoder = GpuEncoder.Create(gpu, "no wide cascade")
                           plain.Begin(encoder, ShadowCasters.WideStatic) |> ignore)
                       "a pass without a wide cascade refuses wide casters")
+          }
+
+          test "a moving map keeps moving casters apart, and the static map is drawn once" {
+              withGpu (fun gpu ->
+                  use shader = gpu.CreateShader("caster", casterShader)
+
+                  use layout =
+                      gpu.CreateBindGroupLayout("caster", [| BindGroupLayouts.uniform 0u ShaderStage.Vertex 16UL |])
+
+                  use uniform =
+                      gpu.CreateBuffer("caster", BufferUsage.Uniform ||| BufferUsage.CopyDst, 16UL)
+
+                  use group =
+                      gpu.CreateBindGroup("caster", layout, [| BindGroups.buffer 0u uniform |])
+
+                  use shadow =
+                      new DirectionalShadowPass(
+                          gpu,
+                          { DirectionalShadowSettings.Default with
+                              Resolution = 64
+                              DepthBias = 0
+                              SlopeScale = 0f
+                              Moving =
+                                  Some
+                                      { Resolution = 32
+                                        VertexEntry = "caster_wide_vertex" } },
+                          shader,
+                          "caster_vertex",
+                          [||],
+                          [| layout |]
+                      )
+
+                  let draw casters depth =
+                      uniform.Write(ReadOnlySpan [| depth; 0f; 0f; 0f |])
+                      use encoder = GpuEncoder.Create(gpu, "moving shadow test")
+                      let pass = shadow.Begin(encoder, casters)
+                      pass.SetBindGroup(0, group)
+                      pass.Draw 3
+                      pass.End()
+                      encoder.Submit()
+
+                  let moving () =
+                      match shadow.MovingMap with
+                      | Some map -> (depths gpu map)[16 * 32 + 16]
+                      | None -> failtest "a moving map was requested"
+
+                  let still () = (depths gpu shadow.Map)[32 * 64 + 32]
+
+                  draw ShadowCasters.Static 0.8f
+                  Expect.isTrue shadow.StaticReady "the static map needs no second pass"
+                  draw ShadowCasters.Dynamic 0.5f
+                  Expect.floatClose Accuracy.low (float (moving ())) 0.25 "drawn through its own entry"
+                  Expect.floatClose Accuracy.low (float (still ())) 0.8 "the static map is left alone"
+                  draw ShadowCasters.Dynamic 1f
+                  Expect.floatClose Accuracy.low (float (moving ())) 0.5 "the moving map starts empty each frame")
           }
 
           test "the skin palette drives GPU skinning like the CPU reference" {

@@ -14,6 +14,16 @@ type WideShadowCascade =
         VertexEntry: string
     }
 
+/// A map of its own for the casters that move, meant to be fitted to what the camera sees (`DirectionalLight.fit`).
+/// The main map then holds static casters alone and is drawn once, so its texels can stay large without blurring the
+/// contact shadows of small moving things.
+type MovingShadowMap =
+    {
+        Resolution: int
+        /// Vertex entry of the caster shader that projects with the fitted light view-projection.
+        VertexEntry: string
+    }
+
 type DirectionalShadowSettings =
     {
         Resolution: int
@@ -24,6 +34,8 @@ type DirectionalShadowSettings =
         /// Keep static casters in a cached map that each frame copies instead of re-rasterizing.
         CacheStatic: bool
         Wide: WideShadowCascade option
+        /// Moving casters go to this map instead of on top of the static depth, which then needs no copy a frame.
+        Moving: MovingShadowMap option
     }
 
     static member Default =
@@ -31,14 +43,15 @@ type DirectionalShadowSettings =
           DepthBias = 2
           SlopeScale = 2f
           CacheStatic = true
-          Wide = None }
+          Wide = None
+          Moving = None }
 
 /// Which casters a shadow pass draws.
 [<RequireQualifiedAccess>]
 type ShadowCasters =
     /// Geometry that does not move: rendered into the cache once, until `InvalidateStatic`.
     | Static
-    /// Geometry drawn every frame on top of the restored static depth.
+    /// Geometry drawn every frame: on top of the restored static depth, or in the moving map when there is one.
     | Dynamic
     /// Static geometry for the wide cascade: drawn once with the static casters, never per frame.
     | WideStatic
@@ -65,6 +78,53 @@ module DirectionalLight =
 
         Matrix4x4.Multiply(view, projection)
 
+    /// Size steps of a fitted map. A map that followed the camera's zoom exactly would change its texels every frame,
+    /// and shadow edges would crawl.
+    [<Literal>]
+    let private FitStep = 1.25f
+
+    /// Orthographic light view-projection just wide enough for `points`, the corners of what must receive shadows.
+    /// A caster outside them still lands in the map wherever its shadow reaches them; `reach` is how far toward the
+    /// light such a caster may stand. Extents grow in steps and the origin moves in whole texels.
+    let fit (towardLight: Vector3) (points: ReadOnlySpan<Vector3>) (reach: float32) (resolution: int) =
+        let direction = Vector3.Normalize towardLight
+
+        let up =
+            if abs direction.Y > 0.99f then
+                Vector3.UnitZ
+            else
+                Vector3.UnitY
+
+        let view = Matrix4x4.CreateLookAt(direction, Vector3.Zero, up)
+        let mutable low = Vector3(Single.MaxValue)
+        let mutable high = Vector3(Single.MinValue)
+
+        for index = 0 to points.Length - 1 do
+            let point = Vector3.Transform(points[index], view)
+            low <- Vector3.Min(low, point)
+            high <- Vector3.Max(high, point)
+
+        if points.IsEmpty then
+            low <- Vector3(-1f)
+            high <- Vector3.One
+
+        // Two texels of room for the snap below and the receiver's filter.
+        let room = float32 (max 8 resolution) / float32 (max 8 resolution - 4)
+
+        let axis low high =
+            let wanted = max 1f ((high - low) * room)
+            let size = MathF.Pow(FitStep, MathF.Ceiling(MathF.Log wanted / MathF.Log FitStep))
+            let texel = size / float32 (max 1 resolution)
+            let centre = MathF.Round((low + high) * 0.5f / texel) * texel
+            struct (centre - size * 0.5f, centre + size * 0.5f)
+
+        let struct (left, right) = axis low.X high.X
+        let struct (bottom, top) = axis low.Y high.Y
+
+        // The view looks down -z: nearer to the light is a larger z.
+        view
+        * Matrix4x4.CreateOrthographicOffCenter(left, right, bottom, top, -high.Z - reach, -low.Z + 1f)
+
     /// `viewProjection` snapped to whole shadow-map texels, so a moving center does not make shadow
     /// edges shimmer.
     let stableViewProjection (towardLight: Vector3) (center: Vector3) (radius: float32) (resolution: int) =
@@ -80,7 +140,7 @@ module DirectionalLight =
 /// A directional shadow map with an optional static cache and an optional wide static cascade.
 /// Casters render with the caller's shader and bind group layouts; receivers bind `ReceiverGroup`
 /// (binding 0: `texture_depth_2d`, binding 1: `sampler_comparison` with `LessEqual`, binding 2: the
-/// wide cascade's `texture_depth_2d` when `Wide` is set). Caster attachments and receiver bindings are separate, so
+/// wide cascade's `texture_depth_2d` when `Wide` is set, binding 3: the moving map's when `Moving` is set). Caster attachments and receiver bindings are separate, so
 /// the map is never sampled while it is written.
 [<Sealed>]
 type DirectionalShadowPass
@@ -107,7 +167,7 @@ type DirectionalShadowPass
         )
 
     let cache =
-        if settings.CacheStatic then
+        if settings.CacheStatic && settings.Moving.IsNone then
             Some(
                 owner.Own(
                     gpu.CreateTexture(
@@ -144,6 +204,12 @@ type DirectionalShadowPass
                 )
             ))
 
+    let movingMap =
+        settings.Moving
+        |> Option.map (fun moving ->
+            let size = max 16 moving.Resolution
+            owner.Own(gpu.CreateTexture(TextureSpec.create "shadow moving map" size size TextureFormat.Depth32float mapUsage)))
+
     let receiverLayout =
         owner.Own(
             gpu.CreateBindGroupLayout(
@@ -151,7 +217,9 @@ type DirectionalShadowPass
                 [| BindGroupLayouts.depthTexture 0u ShaderStage.Fragment
                    BindGroupLayouts.comparisonSampler 1u ShaderStage.Fragment
                    if wideMap.IsSome then
-                       BindGroupLayouts.depthTexture 2u ShaderStage.Fragment |]
+                       BindGroupLayouts.depthTexture 2u ShaderStage.Fragment
+                   if movingMap.IsSome then
+                       BindGroupLayouts.depthTexture 3u ShaderStage.Fragment |]
             )
         )
 
@@ -164,6 +232,9 @@ type DirectionalShadowPass
                    BindGroups.sampler 1u sampler
                    match wideMap with
                    | Some wide -> BindGroups.texture 2u wide
+                   | None -> ()
+                   match movingMap with
+                   | Some moving -> BindGroups.texture 3u moving
                    | None -> () |]
             )
         )
@@ -191,6 +262,10 @@ type DirectionalShadowPass
         settings.Wide
         |> Option.map (fun wide -> casterPipeline "shadow wide caster" wide.VertexEntry)
 
+    let movingPipeline =
+        settings.Moving
+        |> Option.map (fun moving -> casterPipeline "shadow moving caster" moving.VertexEntry)
+
     let mutable staticReady = false
     let mutable disposed = false
 
@@ -203,18 +278,20 @@ type DirectionalShadowPass
     member _.TexelSize = 1f / float32 resolution
     member _.Map = map
     member _.WideMap = wideMap
+    member _.MovingMap = movingMap
     member _.ReceiverLayout = receiverLayout
     member _.ReceiverGroup = receiverGroup
     member _.Pipeline = pipeline
 
     /// True once static casters are cached and still valid.
-    member _.StaticReady = settings.CacheStatic && staticReady
+    member _.StaticReady = staticReady
 
     /// Forces the static casters to be drawn again (the static geometry or the light moved).
     member _.InvalidateStatic() = staticReady <- false
 
     /// Begins a caster pass with the pipeline set. `Static` clears and fills the cache; `Dynamic`
-    /// restores the cache into the map (or clears it when there is no cache) and draws on top.
+    /// restores the cache into the map (or clears it when there is no cache) and draws on top, or clears and fills the
+    /// moving map, in which case `Static` fills the main map itself.
     /// `WideStatic` clears and fills the wide cascade. The caller binds its groups, draws and calls `End`.
     member _.Begin(encoder: GpuEncoder, casters: ShadowCasters) : RenderPass =
         ensureLive ()
@@ -228,7 +305,18 @@ type DirectionalShadowPass
 
             pass.SetPipeline pipeline
             pass
+        | ShadowCasters.Static, None, _, _ when movingMap.IsSome ->
+            staticReady <- true
+            let pass = encoder.BeginDepthPass(DepthAttachment.clear map.View 1f StoreOp.Store)
+            pass.SetPipeline pipeline
+            pass
         | ShadowCasters.Static, None, _, _ -> invalidOp "Static shadow casters need CacheStatic = true."
+        | ShadowCasters.Dynamic, _, _, _ when movingMap.IsSome ->
+            let pass =
+                encoder.BeginDepthPass(DepthAttachment.clear movingMap.Value.View 1f StoreOp.Store)
+
+            pass.SetPipeline movingPipeline.Value
+            pass
         | ShadowCasters.Dynamic, Some cached, _, _ when staticReady ->
             encoder.CopyTexture(cached, map)
             let pass = encoder.BeginDepthPass(DepthAttachment.load map.View StoreOp.Store)
