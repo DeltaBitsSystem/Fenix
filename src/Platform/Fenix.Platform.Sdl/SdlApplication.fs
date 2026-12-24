@@ -38,4 +38,5 @@ type SdlApplicationHost() =
                 windows <- []
                 loop.Stop()
                 loop.Dispose()
-                SdlNative.SDL_Quit()
+                // Only what this host started: an open audio device outlives the windows.
+                SdlNative.SDL_QuitSubSystem(SdlNative.InitVideo ||| SdlNative.InitEvents)

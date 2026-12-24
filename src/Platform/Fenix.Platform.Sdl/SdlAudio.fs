@@ -26,9 +26,6 @@ module internal SdlAudioNative =
     extern bool SDL_InitSubSystem(uint32 flags)
 
     [<DllImport(SdlNative.Library, CallingConvention = CallingConvention.Cdecl)>]
-    extern void SDL_QuitSubSystem(uint32 flags)
-
-    [<DllImport(SdlNative.Library, CallingConvention = CallingConvention.Cdecl)>]
     extern nativeint SDL_OpenAudioDeviceStream(uint32 device, SdlAudioSpec& spec, nativeint callback, nativeint userdata)
 
     [<DllImport(SdlNative.Library, CallingConvention = CallingConvention.Cdecl)>]
@@ -91,7 +88,7 @@ type SdlAudioOutput private (stream: nativeint, mixer: AudioMixer, milliseconds:
 
                 if stream = 0n then
                     let reason = SdlNative.lastError ()
-                    SdlAudioNative.SDL_QuitSubSystem SdlAudioNative.InitAudio
+                    SdlNative.SDL_QuitSubSystem SdlAudioNative.InitAudio
                     Error reason
                 else
                     Ok(new SdlAudioOutput(stream, AudioMixer sampleRate, milliseconds) :> IAudioOutput)
@@ -107,4 +104,4 @@ type SdlAudioOutput private (stream: nativeint, mixer: AudioMixer, milliseconds:
                 Volatile.Write(&running, false)
                 thread.Join()
                 SdlAudioNative.SDL_DestroyAudioStream stream
-                SdlAudioNative.SDL_QuitSubSystem SdlAudioNative.InitAudio
+                SdlNative.SDL_QuitSubSystem SdlAudioNative.InitAudio

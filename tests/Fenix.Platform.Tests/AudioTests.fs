@@ -2,7 +2,9 @@ module Fenix.Platform.Tests.AudioTests
 
 open System
 open Expecto
+open System.Runtime.InteropServices
 open Fenix.Platform
+open Fenix.Platform.Sdl
 
 let private rate = 1000
 
@@ -14,6 +16,9 @@ let private render (mixer: AudioMixer) frames =
     let output = Array.zeroCreate<float32> (2 * frames)
     mixer.Render(Span output)
     output
+
+[<DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)>]
+extern bool private SDL_SetHint(string name, string value)
 
 [<Tests>]
 let tests =
@@ -121,4 +126,29 @@ let tests =
               // The first round includes what the runtime allocates to compile the loop.
               allocated () |> ignore
               Expect.equal (allocated ()) 0L "no garbage on the audio thread"
+          }
+
+          test "sound outlives the windows" {
+              SDL_SetHint("SDL_VIDEO_DRIVER", "dummy") |> ignore
+              SDL_SetHint("SDL_AUDIO_DRIVER", "dummy") |> ignore
+
+              match SdlAudioOutput.Open(milliseconds = 20) with
+              | Error reason -> failtest reason
+              | Ok output ->
+                  let host = new SdlApplicationHost() :> IApplicationHost
+
+                  let voice =
+                      { constant 0.05 with
+                          SampleRate = output.Mixer.SampleRate }
+
+                  host.Dispose()
+                  output.Mixer.Play(voice, PlayOptions.Default) |> ignore
+                  let waited = Diagnostics.Stopwatch.StartNew()
+
+                  while output.Mixer.ActiveVoices > 0 && waited.ElapsedMilliseconds < 5000L do
+                      Threading.Thread.Sleep 5
+
+                  let left = output.Mixer.ActiveVoices
+                  output.Dispose()
+                  Expect.equal left 0 "it kept playing"
           } ]

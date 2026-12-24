@@ -243,4 +243,4 @@ module internal SdlNative =
     extern void SDL_free(nativeint memory)
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
-    extern void SDL_Quit()
+    extern void SDL_QuitSubSystem(uint32 flags)
