@@ -9,6 +9,7 @@
     <Compile Include="RuntimeTests.fs" />
     <Compile Include="ClipboardTests.fs" />
     <Compile Include="InteractionTests.fs" />
+    <Compile Include="ShortcutTests.fs" />
     <Compile Include="ThemeTests.fs" />
     <Compile Include="SubTests.fs" />
     <Compile Include="ProfilerTests.fs" />

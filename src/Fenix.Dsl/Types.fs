@@ -749,6 +749,9 @@ module ElementKeys =
     let Tooltip = "element.tooltip"
 
     [<Literal>]
+    let Shortcut = "element.shortcut"
+
+    [<Literal>]
     let ButtonVariant = "button.variant"
 
     [<Literal>]
@@ -759,6 +762,50 @@ module ElementKeys =
 
     [<Literal>]
     let Themed = "element.themed"
+
+/// A key with the modifiers held down with it.
+type KeyChord =
+    { Key: Fenix.Platform.Key
+      Ctrl: bool
+      Shift: bool
+      Alt: bool }
+
+module KeyChord =
+    let plain key =
+        { Key = key
+          Ctrl = false
+          Shift = false
+          Alt = false }
+
+    let ctrl key = { plain key with Ctrl = true }
+    let alt key = { plain key with Alt = true }
+
+    /// The command key of a Mac counts as Ctrl, as it does for copy and paste.
+    let ofEvent key (modifiers: Fenix.Platform.KeyModifiers) =
+        { Key = key
+          Ctrl = modifiers.Ctrl || modifiers.Meta
+          Shift = modifiers.Shift
+          Alt = modifiers.Alt }
+
+    /// The chord as a person reads it: "Ctrl+S", "Alt+1".
+    let text (chord: KeyChord) =
+        let name =
+            match chord.Key with
+            | Fenix.Platform.ArrowLeft -> "\u2190"
+            | Fenix.Platform.ArrowRight -> "\u2192"
+            | Fenix.Platform.ArrowUp -> "\u2191"
+            | Fenix.Platform.ArrowDown -> "\u2193"
+            | Fenix.Platform.Escape -> "Esc"
+            | key -> (string key).Replace("Key", "").Replace("Digit", "")
+
+        [ if chord.Ctrl then
+              "Ctrl"
+          if chord.Alt then
+              "Alt"
+          if chord.Shift then
+              "Shift"
+          name ]
+        |> String.concat "+"
 
 /// Typed reads of the element's extension bag, so controls do not each repeat the type tests.
 module ElementExtra =

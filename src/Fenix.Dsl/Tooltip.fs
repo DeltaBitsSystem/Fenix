@@ -24,9 +24,17 @@ module Tooltip =
     let textOf (chain: Element list) =
         chain
         |> List.tryPick (fun element ->
-            match element.Extra.TryFind ElementKeys.Tooltip with
-            | Some(:? string as text) when not (String.IsNullOrWhiteSpace text) -> Some text
-            | _ -> None)
+            let text =
+                ElementExtra.tryGet<string> ElementKeys.Tooltip element
+                |> Option.filter (String.IsNullOrWhiteSpace >> not)
+
+            let chord =
+                ElementExtra.tryGet<KeyChord> ElementKeys.Shortcut element
+                |> Option.map KeyChord.text
+
+            match text, chord with
+            | Some text, Some chord -> Some $"{text} ({chord})"
+            | text, chord -> Option.orElse chord text)
 
     let visible now state =
         state.Text.IsSome && not state.Dismissed && now - state.Since >= delay

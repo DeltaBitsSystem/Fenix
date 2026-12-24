@@ -17,6 +17,7 @@ let main argv =
               RuntimeTests.tests
               ClipboardTests.tests
               InteractionTests.tests
+              ShortcutTests.tests
               ThemeTests.tests
               SubTests.tests
               ProfilerTests.tests

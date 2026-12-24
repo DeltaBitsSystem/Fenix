@@ -473,6 +473,14 @@ module Props =
             { e with
                 Extra = e.Extra.Add(ElementKeys.Tooltip, box text) }
 
+    /// Pressing the chord anywhere in the window clicks this element, or focuses it when it is a text field. A disabled
+    /// element ignores it, one behind a modal is out of reach, and the tooltip shows the chord. A chord without Ctrl or
+    /// Alt gives way to a focused text field.
+    let shortcut (chord: KeyChord) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.Shortcut, box chord) }
+
     let textMaxLines (v: int) : Prop =
         fun e ->
             { e with

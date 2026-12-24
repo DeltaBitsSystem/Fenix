@@ -24,6 +24,21 @@ module KeyboardNavigation =
         walk element
         List.ofSeq result
 
+    let isTextField (element: Element) =
+        element.OnTextChanged.IsSome || element.OnTextCommitted.IsSome
+
+    /// The first enabled element in the tree that answers to the chord.
+    let rec findShortcut (chord: KeyChord) (element: Element) : Element option =
+        if element.Semantics.Hidden then
+            None
+        elif
+            ElementExtra.tryGet<KeyChord> ElementKeys.Shortcut element = Some chord
+            && isEnabled element
+        then
+            Some element
+        else
+            element.Children |> List.tryPick (findShortcut chord)
+
     let findNextFocusable (focusable: Element list) (currentKey: string option) (forward: bool) : Element option =
         if focusable.IsEmpty then
             None

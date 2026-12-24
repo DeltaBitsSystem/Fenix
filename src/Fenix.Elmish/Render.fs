@@ -933,6 +933,33 @@ module Render =
                         consumed <- true
                         repaint <- true
 
+                    let typing = focusedElement () |> Option.exists KeyboardNavigation.isTextField
+
+                    // A held key repeats, and an action asked for once must not run ten times.
+                    if
+                        not raw
+                        && not consumed
+                        && not keyEvent.IsRepeat
+                        && (modifiers.Ctrl || modifiers.Meta || modifiers.Alt || not typing)
+                    then
+                        let ownerIn tree =
+                            findModalRoot tree
+                            |> Option.defaultValue tree
+                            |> KeyboardNavigation.findShortcut (KeyChord.ofEvent key modifiers)
+
+                        // The painted tree answers whether the key is a shortcut at all; only then is a fresh tree worth
+                        // building, so the click runs on the current model.
+                        ownerIn currentElement
+                        |> Option.bind (fun _ -> ownerIn (inputTree ()))
+                        |> Option.iter (fun element ->
+                            if KeyboardNavigation.isTextField element then
+                                focusTarget element
+                            else
+                                element.OnClick |> Option.iter (fun click -> click ())
+
+                            consumed <- true
+                            repaint <- true)
+
                     if not raw && not consumed then
                         match key with
                         | F3 ->
