@@ -538,7 +538,7 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
               // The sky covers every pixel the scene leaves, so what the target is cleared to never shows.
               SceneTargets.draw "scene" targets (0.0, 0.0, 0.0) drawScene
               |> FramePass.reading (if key.Shadow then shadow.Received else [])
-              yield! output.Bloom targets.Resolved
+              yield! output.Prepare(targets.Resolved, targets.Depth)
               output.Present(targets.Resolved, targets.Depth, target, (fun _ _ -> ())) ]
 
     let frame = owner.Own(new FrameRenderer<SceneFrameKey, ScenePicture>(gpu, describe))

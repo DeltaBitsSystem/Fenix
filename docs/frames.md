@@ -16,7 +16,7 @@ let describe key =
         [ yield! shadow.Passes drawCasters
           SceneTargets.draw "scene" targets (0.0, 0.0, 0.0) drawScene
           |> FramePass.reading shadow.Received
-          yield! output.Bloom targets.Resolved
+          yield! output.Prepare(targets.Resolved, targets.Depth)
           output.Present(targets.Resolved, targets.Depth, picture, fun _ _ -> ()) ]
 
 use frames = new FrameRenderer<FrameKey, Picture>(gpu, describe)

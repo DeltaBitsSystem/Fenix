@@ -176,14 +176,14 @@ fn downsample13(uv: vec2<f32>) -> vec3<f32> {
 }
 """
 
-    let private outputHeader =
+    let private settingsStruct =
         """
 struct OutputSettings {
     // x: exposure stops, y: bloom intensity, z: vignette, w: tone mapping (0 ACES, 1 Reinhard, 2 clamp)
     params: vec4<f32>,
     // x: saturation, y: contrast, z: bloom enabled, w: encode sRGB in the shader
     grade: vec4<f32>,
-    // xyz: tint, w: ambient occlusion enabled
+    // xyz: tint
     tint: vec4<f32>,
     // x: occlusion intensity, y: world radius
     occlusion: vec4<f32>,
@@ -191,108 +191,168 @@ struct OutputSettings {
     projection: vec4<f32>,
 }
 
+fn linearDepth(reversed: f32) -> f32 {
+    let n = settings.projection.x;
+    let f = settings.projection.y;
+    return n * f / (n + reversed * (f - n));
+}
+"""
+
+    let private outputHeader =
+        """
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> settings: OutputSettings;
 @group(0) @binding(2) var bloomImage: texture_2d<f32>;
 @group(0) @binding(3) var linearClamp: sampler;
 """
 
+    let private depthType depth =
+        match depth with
+        | DepthInput.Multisampled -> "texture_depth_multisampled_2d"
+        | DepthInput.None
+        | DepthInput.Single -> "texture_depth_2d"
+
     let private noOcclusion =
         """
-fn occlusionFactor(screen: vec2<i32>, uv: vec2<f32>, alpha: f32) -> f32 {
+fn occlusionFactor(uv: vec2<f32>, alpha: f32) -> f32 {
     return 1.0;
 }
 """
 
-    let private occlusion depthType =
+    /// Reads the half-size estimate back at full size. Of its four neighbours, those at this pixel's depth count most,
+    /// so the shade of a wall does not leak onto what stands in front of it.
+    let private enlargedOcclusion depth =
         $"""
-@group(0) @binding(4) var sceneDepth: {depthType};
+@group(0) @binding(4) var sceneDepth: {depthType depth};
+@group(0) @binding(5) var occlusionImage: texture_2d<f32>;
 """
         + """
-fn linearDepth(pixel: vec2<i32>) -> f32 {
-    let size = vec2<i32>(textureDimensions(sceneDepth));
-    let d = textureLoad(sceneDepth, clamp(pixel, vec2<i32>(0), size - vec2<i32>(1)), 0);
-    let n = settings.projection.x;
-    let f = settings.projection.y;
-    return n * f / (n + d * (f - n));
+fn occlusionFactor(uv: vec2<f32>, alpha: f32) -> f32 {
+    let pixel = vec2<i32>(uv * vec2<f32>(textureDimensions(sceneDepth)));
+    let depth = linearDepth(textureLoad(sceneDepth, pixel, 0));
+    let last = vec2<i32>(textureDimensions(occlusionImage)) - vec2<i32>(1);
+    // Texel n of the estimate was taken at pixel 2n, so odd pixels lie halfway between two.
+    let along = 0.5 * vec2<f32>(pixel & vec2<i32>(1));
+    var sum = 0.0;
+    var total = 0.0;
+    for (var i = 0; i < 4; i += 1) {
+        let corner = vec2<i32>(i & 1, i >> 1);
+        let near = textureLoad(occlusionImage, min(pixel / 2 + corner, last), 0).rg;
+        let share = mix(vec2<f32>(1.0) - along, along, vec2<f32>(corner));
+        let weight = (share.x * share.y + 0.001) / (abs(near.g - depth) / depth + 0.001);
+        sum += near.r * weight;
+        total += weight;
+    }
+    let emissive = clamp(alpha - 1.0, 0.0, 1.0);
+    return mix(mix(1.0, sum / total, settings.occlusion.x), 1.0, emissive);
 }
+"""
 
-fn viewPosition(pixel: vec2<i32>, depth: f32) -> vec3<f32> {
-    let size = vec2<f32>(textureDimensions(sceneDepth));
-    let ndc = (vec2<f32>(pixel) + vec2<f32>(0.5)) / size * 2.0 - vec2<f32>(1.0);
+    /// One pixel in four of the scene's depth, as distance along the view.
+    let occlusionDepth depth =
+        fullscreen
+        + settingsStruct
+        + $"""
+@group(0) @binding(0) var source: {depthType depth};
+@group(0) @binding(1) var<uniform> settings: OutputSettings;
+"""
+        + """
+@fragment fn fsDepth(in: FullscreenOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(linearDepth(textureLoad(source, vec2<i32>(in.position.xy) * 2, 0)), 0.0, 0.0, 1.0);
+}
+"""
+
+    /// Both entry points write the open share of the sky and the depth it was measured at.
+    let occlusion =
+        fullscreen
+        + settingsStruct
+        + """
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> settings: OutputSettings;
+
+// Rasterised depth is only good to about this share of its distance; a neighbour nearer to the
+// surface than this is precision noise, not an occluder.
+const PLANE_TOLERANCE: f32 = 0.002;
+const CONTACT_FLOOR: f32 = 0.004;
+const TAPS: i32 = 12;
+
+fn viewPosition(pixel: vec2<i32>) -> vec3<f32> {
+    let size = vec2<i32>(textureDimensions(source));
+    let at = clamp(pixel, vec2<i32>(0), size - vec2<i32>(1));
+    let depth = textureLoad(source, at, 0).r;
+    // The depth was read at the first pixel of each two by two block, not at the block's centre.
+    let ndc = (vec2<f32>(at) + vec2<f32>(0.25)) / vec2<f32>(size) * 2.0 - vec2<f32>(1.0);
     let t = settings.projection.z;
     return vec3<f32>(ndc.x * t * settings.projection.w * depth, -ndc.y * t * depth, -depth);
 }
 
-// Rasterised depth is only good to about this share of its distance; a neighbour nearer to the
-// surface than this is precision noise, not an occluder.
-const AO_PLANE_TOLERANCE: f32 = 0.002;
-const AO_CONTACT_FLOOR: f32 = 0.004;
-
-fn surfacePosition(pixel: vec2<i32>) -> vec3<f32> {
-    let at = clamp(pixel, vec2<i32>(0), vec2<i32>(textureDimensions(sceneDepth)) - vec2<i32>(1));
-    return viewPosition(at, linearDepth(at));
-}
-
 // The flatter side stays on this surface at silhouettes and at the screen border.
 fn surfaceTangent(pixel: vec2<i32>, p: vec3<f32>, axis: vec2<i32>) -> vec3<f32> {
-    let forward = surfacePosition(pixel + axis) - p;
-    let backward = p - surfacePosition(pixel - axis);
+    let forward = viewPosition(pixel + axis) - p;
+    let backward = p - viewPosition(pixel - axis);
     if all(forward == vec3<f32>(0.0)) { return backward; }
     if all(backward == vec3<f32>(0.0)) { return forward; }
     return select(backward, forward, abs(forward.z) < abs(backward.z));
 }
 
-// A 12-tap disk projected from a world radius, range-checked so silhouettes do not halo the background.
-// `screen` picks the quarter: under an enlarged scene several output pixels share one depth pixel.
-fn ambientOcclusion(pixel: vec2<i32>, screen: vec2<i32>) -> f32 {
-    let raw = textureLoad(sceneDepth, pixel, 0);
-    if raw <= 0.0 { return 1.0; }
-    let depth = linearDepth(pixel);
-    let p = viewPosition(pixel, depth);
-    let across = surfaceTangent(pixel, p, vec2<i32>(2, 0));
-    let down = surfaceTangent(pixel, p, vec2<i32>(0, 2));
-    let normal = normalize(cross(down, across));
-    let tolerance = AO_CONTACT_FLOOR + AO_PLANE_TOLERANCE * depth;
-    let size = vec2<f32>(textureDimensions(sceneDepth));
+// A disk projected from a world radius, range-checked so silhouettes do not halo the background. Each pixel of a
+// four by four tile takes its own part of one disk of sixteen times the taps, which fsBlur puts together.
+@fragment fn fsEstimate(in: FullscreenOut) -> @location(0) vec4<f32> {
+    let pixel = vec2<i32>(in.position.xy);
+    let p = viewPosition(pixel);
+    let depth = -p.z;
+    if depth >= settings.projection.y * 0.999 { return vec4<f32>(1.0, depth, 0.0, 1.0); }
+    let normal = normalize(cross(surfaceTangent(pixel, p, vec2<i32>(0, 1)), surfaceTangent(pixel, p, vec2<i32>(1, 0))));
+    let tolerance = CONTACT_FLOOR + PLANE_TOLERANCE * depth;
     let radius = settings.occlusion.y;
-    let pixelsPerUnit = size.y / (2.0 * settings.projection.z * depth);
-    let screenRadius = clamp(radius * pixelsPerUnit, 2.0, 64.0);
-    // The four pixels of a quad take different quarters of one 48-tap disk; quadAverage joins them.
-    let part = f32((screen.x & 1) + 2 * (screen.y & 1));
-    let quad = vec2<f32>(screen / 2);
-    let noise = fract(52.9829189 * fract(dot(quad, vec2<f32>(0.06711056, 0.00583715))));
-    let rotation = (noise + 0.25 * part) * 6.2831853;
+    let pixelsPerUnit = f32(textureDimensions(source).y) / (2.0 * settings.projection.z * depth);
+    let screenRadius = clamp(radius * pixelsPerUnit, 1.0, 32.0);
+    // Ordered so that neighbours take parts far from each other.
+    let tile = vec2<u32>(pixel & vec2<i32>(3));
+    let mixed = tile.x ^ tile.y;
+    let part = f32(((mixed & 1u) << 3u) | ((tile.y & 1u) << 2u) | (mixed & 2u) | (tile.y >> 1u));
+    let rotation = part * 0.39269908;
     var occluded = 0.0;
-    for (var i = 0; i < 12; i += 1) {
+    for (var i = 0; i < TAPS; i += 1) {
         let fi = f32(i);
         let angle = fi * 2.3999632 + rotation;
-        let r = screenRadius * sqrt((fi + (part + 0.5) / 4.0) / 12.0);
-        let offset = vec2<i32>(vec2<f32>(cos(angle), sin(angle)) * r);
-        let v = surfacePosition(pixel + offset) - p;
+        let r = screenRadius * sqrt((fi + (part + 0.5) / 16.0) / f32(TAPS));
+        let v = viewPosition(pixel + vec2<i32>(round(vec2<f32>(cos(angle), sin(angle)) * r))) - p;
         let distance = length(v);
         let range = 1.0 - smoothstep(radius * 0.5, radius * 1.5, distance);
         let height = dot(normal, v);
         let above = smoothstep(tolerance, 2.0 * tolerance, height);
         occluded += max(height / max(distance, 1e-4) - 0.08, 0.0) * range * above;
     }
-    return clamp(1.0 - occluded / 12.0 * 1.6, 0.0, 1.0);
+    return vec4<f32>(clamp(1.0 - occluded / f32(TAPS) * 1.6, 0.0, 1.0), depth, 0.0, 1.0);
 }
 
-// Mean over the 2x2 quad from its derivatives; a quad across a silhouette keeps its own values.
-fn quadAverage(screen: vec2<i32>, value: f32, depth: f32) -> f32 {
-    let towards = vec2<f32>(0.5) - vec2<f32>(screen & vec2<i32>(1));
-    let row = value + towards.x * dpdxFine(value);
-    let mean = row + towards.y * dpdyFine(row);
-    return select(mean, value, fwidth(depth) > 0.05 * depth);
+fn slope(pixel: vec2<i32>, last: vec2<i32>, axis: vec2<i32>, depth: f32) -> f32 {
+    let forward = textureLoad(source, min(pixel + axis, last), 0).g - depth;
+    let backward = depth - textureLoad(source, max(pixel - axis, vec2<i32>(0)), 0).g;
+    return select(backward, forward, abs(forward) < abs(backward));
 }
 
-fn occlusionFactor(screen: vec2<i32>, uv: vec2<f32>, alpha: f32) -> f32 {
-    if settings.tint.w < 0.5 { return 1.0; }
-    let pixel = vec2<i32>(uv * vec2<f32>(textureDimensions(sceneDepth)));
-    let ao = quadAverage(screen, ambientOcclusion(pixel, screen), linearDepth(pixel));
-    let emissive = clamp(alpha - 1.0, 0.0, 1.0);
-    return mix(mix(1.0, ao, settings.occlusion.x), 1.0, emissive);
+// Mean over one tile, of the pixels on the same plane only.
+@fragment fn fsBlur(in: FullscreenOut) -> @location(0) vec4<f32> {
+    let pixel = vec2<i32>(in.position.xy);
+    let last = vec2<i32>(textureDimensions(source)) - vec2<i32>(1);
+    let here = textureLoad(source, pixel, 0).rg;
+    let plane = vec2<f32>(slope(pixel, last, vec2<i32>(1, 0), here.g), slope(pixel, last, vec2<i32>(0, 1), here.g));
+    let reach = 0.004 * here.g + 0.01;
+    var sum = 0.0;
+    var total = 0.0;
+    for (var y = -2; y < 2; y += 1) {
+        for (var x = -2; x < 2; x += 1) {
+            let near = textureLoad(source, clamp(pixel + vec2<i32>(x, y), vec2<i32>(0), last), 0).rg;
+            let off = abs(near.g - here.g - dot(plane, vec2<f32>(f32(x), f32(y))));
+            let weight = max(1.0 - off / reach, 0.0);
+            sum += near.r * weight;
+            total += weight;
+        }
+    }
+    // This pixel is on its own plane, so the total is never zero.
+    return vec4<f32>(sum / total, here.g, 0.0, 1.0);
 }
 """
 
@@ -317,7 +377,7 @@ fn encodeSrgb(linear: vec3<f32>) -> vec3<f32> {
 
 @fragment fn fsOutput(in: FullscreenOut) -> @location(0) vec4<f32> {
     let loaded = textureSampleLevel(scene, linearClamp, in.uv, 0.0);
-    let radiance = max(loaded.rgb, vec3<f32>(0.0)) * occlusionFactor(vec2<i32>(in.position.xy), in.uv, loaded.a);
+    let radiance = max(loaded.rgb, vec3<f32>(0.0)) * occlusionFactor(in.uv, loaded.a);
     var x = radiance * exp2(settings.params.x);
     if settings.grade.z > 0.5 {
         x += textureSampleLevel(bloomImage, linearClamp, in.uv, 0.0).rgb * settings.params.y;
@@ -340,10 +400,9 @@ fn encodeSrgb(linear: vec3<f32>) -> vec3<f32> {
         let occlusionSource =
             match depth with
             | DepthInput.None -> noOcclusion
-            | DepthInput.Single -> occlusion "texture_depth_2d"
-            | DepthInput.Multisampled -> occlusion "texture_depth_multisampled_2d"
+            | input -> enlargedOcclusion input
 
-        fullscreen + outputHeader + occlusionSource + outputBody
+        fullscreen + settingsStruct + outputHeader + occlusionSource + outputBody
 
 /// The settings that decide which passes the output has. Part of the key of the frame it belongs to.
 [<Struct>]
@@ -352,7 +411,7 @@ type HdrOutputShape =
       AmbientOcclusion: bool }
 
 /// Bloom, ambient occlusion, grade, tone mapping and display encoding from a scene-linear HDR
-/// texture to an output target, as passes of a frame: `Bloom` and then `Present`. The output may be
+/// texture to an output target, as passes of a frame: `Prepare` and then `Present`. The output may be
 /// larger than the scene, which is then enlarged smoothly: a scene drawn at a lower resolution under
 /// a sharp interface. On a non-sRGB output format the shader applies the sRGB curve itself.
 [<Sealed>]
@@ -401,6 +460,56 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
     let downPipeline = bloomPipeline "hdr bloom down" "fsDown" ColorBlend.Replace
     let upPipeline = bloomPipeline "hdr bloom up" "fsUp" ColorBlend.Additive
 
+    let depthEntry binding input =
+        match input with
+        | DepthInput.Multisampled -> BindGroupLayouts.depthMultisampled binding ShaderStage.Fragment
+        | DepthInput.None
+        | DepthInput.Single -> BindGroupLayouts.depthTexture binding ShaderStage.Fragment
+
+    let occlusionStep label shader entry source format =
+        let layout =
+            owner.Own(
+                gpu.CreateBindGroupLayout(
+                    label,
+                    [| source
+                       BindGroupLayouts.uniform 1u ShaderStage.Fragment (uint64 (outputFloats * 4)) |]
+                )
+            )
+
+        let pipelineLayout = owner.Own(gpu.CreatePipelineLayout(label, [| layout |]))
+        struct (layout, fullscreenPipeline label pipelineLayout shader entry format ColorBlend.Replace)
+
+    let occlusionShader =
+        lazy owner.Own(gpu.CreateShader("occlusion", HdrShaders.occlusion))
+
+    let occlusionFilter label entry =
+        lazy
+            occlusionStep
+                label
+                occlusionShader.Value
+                entry
+                (BindGroupLayouts.unfilterableTexture2d 0u ShaderStage.Fragment)
+                TextureFormat.RG16Float
+
+    let estimate = occlusionFilter "occlusion estimate" "fsEstimate"
+    let blur = occlusionFilter "occlusion blur" "fsBlur"
+
+    let depthSteps =
+        Dictionary<DepthInput, struct (GpuBindGroupLayout * GpuRenderPipeline)>()
+
+    let depthStep input =
+        match depthSteps.TryGetValue input with
+        | true, step -> step
+        | _ ->
+            let shader =
+                owner.Own(gpu.CreateShader("occlusion depth", HdrShaders.occlusionDepth input))
+
+            let step =
+                occlusionStep "occlusion depth" shader "fsDepth" (depthEntry 0u input) TextureFormat.R32Float
+
+            depthSteps[input] <- step
+            step
+
     let outputVariants =
         Dictionary<DepthInput, struct (GpuBindGroupLayout * GpuRenderPipeline)>()
 
@@ -416,10 +525,9 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
                            BindGroupLayouts.uniform 1u ShaderStage.Fragment (uint64 (outputFloats * 4))
                            BindGroupLayouts.texture2d 2u ShaderStage.Fragment
                            BindGroupLayouts.sampler 3u ShaderStage.Fragment
-                           match depth with
-                           | DepthInput.None -> ()
-                           | DepthInput.Single -> BindGroupLayouts.depthTexture 4u ShaderStage.Fragment
-                           | DepthInput.Multisampled -> BindGroupLayouts.depthMultisampled 4u ShaderStage.Fragment |]
+                           if depth <> DepthInput.None then
+                               depthEntry 4u depth
+                               BindGroupLayouts.unfilterableTexture2d 5u ShaderStage.Fragment |]
                     )
                 )
 
@@ -479,6 +587,17 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             (spec.Width >>> (index + 1))
             (spec.Height >>> (index + 1))
 
+    let depthInput (depth: FrameTexture) =
+        if not (occludes ()) then DepthInput.None
+        elif depth.Spec.Samples > 1 then DepthInput.Multisampled
+        else DepthInput.Single
+
+    let halfSize name format (depth: FrameTexture) =
+        FrameTexture.transient name format ((depth.Spec.Width + 1) / 2) ((depth.Spec.Height + 1) / 2)
+
+    let openShare depth =
+        halfSize "occlusion" TextureFormat.RG16Float depth
+
     let writeOutputSettings () =
         let grade = settings.Grade
 
@@ -500,7 +619,6 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
         values[8] <- grade.Tint.X
         values[9] <- grade.Tint.Y
         values[10] <- grade.Tint.Z
-        values[11] <- if occludes () then 1f else 0f
         values[12] <- settings.AmbientOcclusion.Intensity
         values[13] <- settings.AmbientOcclusion.Radius
         values[16] <- near
@@ -569,8 +687,9 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             aspect <- aspectRatio
             writeOutputSettings ()
 
-    /// Prefilter and downsample, then additive tent upsample. No passes when bloom is off.
-    member _.Bloom<'Frame>(scene: FrameTexture) : FramePass<'Frame> list =
+    /// What `Present` reads besides the scene: the glow and the ambient occlusion. An effect that is off has no passes.
+    /// `depth` is the reversed depth of the scene, single or multisampled.
+    member _.Prepare<'Frame>(scene: FrameTexture, depth: FrameTexture) : FramePass<'Frame> list =
         ensureLive ()
         let count = mips ()
         let glow = glowTexture scene
@@ -587,7 +706,27 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
                   FrameEntry.Fixed(BindGroups.buffer 2u bloomUniform) ]
             |> FramePass.inStage "bloom"
 
-        [ for index in 0 .. count - 1 do
+        let occlusionStep name source target (struct (layout, pipeline: GpuRenderPipeline)) =
+            FramePass.draw name [ FrameColor.clear target 1.0 1.0 0.0 1.0 ] None (fun _ pass ->
+                pass.SetPipeline pipeline
+                pass.Draw 3)
+            |> FramePass.binding
+                0
+                layout
+                [ FrameEntry.Texture(0u, source)
+                  FrameEntry.Fixed(BindGroups.buffer 1u outputUniform) ]
+            |> FramePass.inStage "occlusion"
+
+        // Half the size in each direction costs a quarter, and occlusion is smooth enough not to show it.
+        [ match depthInput depth with
+          | DepthInput.None -> ()
+          | input ->
+              let distance = halfSize "occlusion depth" TextureFormat.R32Float depth
+              let raw = halfSize "occlusion raw" TextureFormat.RG16Float depth
+              occlusionStep "occlusion depth" depth distance (depthStep input)
+              occlusionStep "occlusion estimate" distance raw estimate.Value
+              occlusionStep "occlusion blur" raw (openShare depth) blur.Value
+          for index in 0 .. count - 1 do
               step
                   $"bloom down {index}"
                   (if index = 0 then scene else glow (index - 1))
@@ -603,11 +742,7 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
         : FramePass<'Frame> =
         ensureLive ()
 
-        let input =
-            if not (occludes ()) then DepthInput.None
-            elif depth.Spec.Samples > 1 then DepthInput.Multisampled
-            else DepthInput.Single
-
+        let input = depthInput depth
         let struct (layout, pipeline) = outputVariant input
 
         FramePass.draw "output" [ FrameColor.clear target 0.0 0.0 0.0 1.0 ] None (fun frame pass ->
@@ -625,7 +760,8 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
                   FrameEntry.Fixed(BindGroups.texture 2u noGlow)
               FrameEntry.Fixed(BindGroups.sampler 3u sampler)
               if input <> DepthInput.None then
-                  FrameEntry.Texture(4u, depth) ]
+                  FrameEntry.Texture(4u, depth)
+                  FrameEntry.Texture(5u, openShare depth) ]
 
     interface IDisposable with
         member _.Dispose() =

@@ -90,7 +90,7 @@ let private present (gpu: GpuDevice) (output: HdrOutputPass) (scene: GpuTexture)
 
     record
         gpu
-        [ yield! output.Bloom scene
+        [ yield! output.Prepare(scene, depth)
           output.Present(
               scene,
               depth,
@@ -371,7 +371,7 @@ let tests =
 
           test "ambient occlusion darkens a wall beside a nearer box and nothing when it is off" {
               withGpu (fun gpu ->
-                  let size = 16
+                  let size = 64
 
                   use source =
                       gpu.CreateTexture(
@@ -471,8 +471,8 @@ let tests =
                   let render () =
                       present gpu pass source (Some depth) target
                       let pixels = gpu.ReadTexture target
-                      let red x = pixels[(2 * size + x) * 4]
-                      red 10, red 15
+                      let red x = pixels[(8 * size + x) * 4]
+                      red 40, red 61
 
                   let occluded = pass.Settings
 

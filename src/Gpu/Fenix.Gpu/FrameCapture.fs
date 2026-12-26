@@ -419,14 +419,21 @@ type FrameReplay
         | CopyTextureStep(_, destination) -> Some destination.View
         | _ -> None
 
-    /// Makes every object of the capture again.
-    static member Open(gpu: GpuDevice, path: string) : FrameReplay =
+    /// Makes every object of the capture again. Files in the folder `changes`, named as in the capture, are read in place
+    /// of the captured ones: an edited shader, for example.
+    static member Open(gpu: GpuDevice, path: string, ?changes: string) : FrameReplay =
         use archive = ZipFile.OpenRead path
 
+        let changed (name: string) =
+            changes
+            |> Option.map (fun folder -> Path.Combine(folder, name))
+            |> Option.filter File.Exists
+
         let bytes (name: string) =
-            match archive.GetEntry name with
-            | null -> None
-            | entry ->
+            match changed name, archive.GetEntry name with
+            | Some file, _ -> Some(File.ReadAllBytes file)
+            | None, null -> None
+            | None, entry ->
                 use stream = entry.Open()
                 let data = Array.zeroCreate<byte> (int entry.Length)
                 stream.ReadExactly(Span data)

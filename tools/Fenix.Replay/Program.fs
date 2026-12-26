@@ -14,7 +14,9 @@ let private usage =
   replay <file> <out.png> [--step N]   draws it, or up to step N, and saves the picture
   time <file> [--frames N]             median GPU time of every step
 
-A capture is a zip. Edit shaders/*.wgsl inside it and replay to see the change."""
+  --with <folder>                      before any command: files of this folder replace those of the capture
+
+A capture is a zip. Unpack shaders/*.wgsl, edit one, and compare the picture or the time with and without --with."""
 
 let private toSrgb (linear: float32) =
     let value = Math.Clamp(linear, 0f, 1f)
@@ -176,9 +178,9 @@ let private option name fallback (arguments: string list) =
         let text = String.concat " " other
         Error $"Unknown arguments: {text}"
 
-let private withFrame (path: string) run =
+let private withFrame changes (path: string) run =
     use gpu = GpuDevice.Create()
-    use frame = FrameReplay.Open(gpu, path)
+    use frame = FrameReplay.Open(gpu, path, ?changes = changes)
     let code = run gpu frame
 
     match gpu.TakeValidationErrors() with
@@ -187,7 +189,9 @@ let private withFrame (path: string) run =
         errors |> List.iter (fun error -> eprintfn $"{error.Kind}: {error.Message}")
         1
 
-let private run arguments =
+let private run changes arguments =
+    let withFrame path action = withFrame changes path action
+
     match arguments with
     | [ "info"; path ] -> Ok(withFrame path (fun _ frame -> info frame))
     | "replay" :: path :: out :: rest ->
@@ -203,7 +207,13 @@ let private run arguments =
 [<EntryPoint>]
 let main arguments =
     try
-        match run (List.ofArray arguments) with
+        let result =
+            match List.ofArray arguments with
+            | "--with" :: folder :: rest when Directory.Exists folder -> run (Some folder) rest
+            | "--with" :: folder :: _ -> Error $"There is no folder '{folder}'."
+            | rest -> run None rest
+
+        match result with
         | Ok code -> code
         | Error message ->
             eprintfn $"{message}"
