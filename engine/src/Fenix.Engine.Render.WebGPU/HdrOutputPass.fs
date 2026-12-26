@@ -61,7 +61,7 @@ type BloomSettings =
             Enabled = false }
 
 /// Screen-space ambient occlusion reconstructed from a reversed depth buffer (see `ReversedDepth`).
-/// It needs the depth bound with `Bind(scene, depth)` and the camera from `SetProjection`. Scene
+/// It needs the depth handed to `Present` and the camera from `SetProjection`. Scene
 /// pixels whose alpha exceeds 1 are emissive and are not darkened.
 type AmbientOcclusionSettings =
     {
@@ -123,8 +123,6 @@ struct FullscreenOut {
 struct BloomStep {
     // x: threshold, y: knee, z: exposure scale, w: upsample weight
     params: vec4<f32>,
-    // xy: texel size of the source
-    texel: vec4<f32>,
 }
 
 @group(0) @binding(0) var source: texture_2d<f32>;
@@ -133,7 +131,7 @@ struct BloomStep {
 
 // 13-tap downsample (Jimenez 2014): overlapping boxes keep moving highlights from flickering.
 fn downsample13(uv: vec2<f32>) -> vec3<f32> {
-    let t = step.texel.xy;
+    let t = vec2<f32>(1.0) / vec2<f32>(textureDimensions(source));
     let a = textureSampleLevel(source, linearClamp, uv + t * vec2<f32>(-2.0, -2.0), 0.0).rgb;
     let b = textureSampleLevel(source, linearClamp, uv + t * vec2<f32>(0.0, -2.0), 0.0).rgb;
     let c = textureSampleLevel(source, linearClamp, uv + t * vec2<f32>(2.0, -2.0), 0.0).rgb;
@@ -164,7 +162,7 @@ fn downsample13(uv: vec2<f32>) -> vec3<f32> {
 }
 
 @fragment fn fsUp(in: FullscreenOut) -> @location(0) vec4<f32> {
-    let t = step.texel.xy;
+    let t = vec2<f32>(1.0) / vec2<f32>(textureDimensions(source));
     var sum = textureSampleLevel(source, linearClamp, in.uv, 0.0).rgb * 4.0;
     sum += textureSampleLevel(source, linearClamp, in.uv + vec2<f32>(-t.x, 0.0), 0.0).rgb * 2.0;
     sum += textureSampleLevel(source, linearClamp, in.uv + vec2<f32>(t.x, 0.0), 0.0).rgb * 2.0;
@@ -347,15 +345,19 @@ fn encodeSrgb(linear: vec3<f32>) -> vec3<f32> {
 
         fullscreen + outputHeader + occlusionSource + outputBody
 
+/// The settings that decide which passes the output has. Part of the key of the frame it belongs to.
+[<Struct>]
+type HdrOutputShape =
+    { BloomMips: int
+      AmbientOcclusion: bool }
+
 /// Bloom, ambient occlusion, grade, tone mapping and display encoding from a scene-linear HDR
-/// texture to an output target. `Bind` the single-sample HDR source (for example
-/// `RenderTargets.Output`), and the depth buffer when ambient occlusion is wanted, after each
-/// resize; then `Encode` once per frame. The output target may be larger than the source,
-/// which is then enlarged smoothly: a scene drawn at a lower resolution under a sharp interface. On a
-/// non-sRGB output format the shader applies the sRGB curve itself.
+/// texture to an output target, as passes of a frame: `Bloom` and then `Present`. The output may be
+/// larger than the scene, which is then enlarged smoothly: a scene drawn at a lower resolution under
+/// a sharp interface. On a non-sRGB output format the shader applies the sRGB curve itself.
 [<Sealed>]
 type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutputSettings) =
-    let bloomStepFloats = 8
+    let bloomFloats = 4
     let outputFloats = 20
     let owner = new GpuOwner()
     let bloomShader = owner.Own(gpu.CreateShader("hdr bloom", HdrShaders.bloom))
@@ -375,7 +377,7 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
                 "hdr bloom",
                 [| BindGroupLayouts.texture2d 0u ShaderStage.Fragment
                    BindGroupLayouts.sampler 1u ShaderStage.Fragment
-                   BindGroupLayouts.uniform 2u ShaderStage.Fragment (uint64 (bloomStepFloats * 4)) |]
+                   BindGroupLayouts.uniform 2u ShaderStage.Fragment (uint64 (bloomFloats * 4)) |]
             )
         )
 
@@ -390,32 +392,14 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             )
         )
 
+    let bloomPipeline label entry blend =
+        fullscreenPipeline label bloomPipelineLayout bloomShader entry SceneTargets.hdrFormat blend
+
     let prefilterPipeline =
-        fullscreenPipeline
-            "hdr bloom prefilter"
-            bloomPipelineLayout
-            bloomShader
-            "fsPrefilter"
-            SceneTargets.hdrFormat
-            ColorBlend.Replace
+        bloomPipeline "hdr bloom prefilter" "fsPrefilter" ColorBlend.Replace
 
-    let downPipeline =
-        fullscreenPipeline
-            "hdr bloom down"
-            bloomPipelineLayout
-            bloomShader
-            "fsDown"
-            SceneTargets.hdrFormat
-            ColorBlend.Replace
-
-    let upPipeline =
-        fullscreenPipeline
-            "hdr bloom up"
-            bloomPipelineLayout
-            bloomShader
-            "fsUp"
-            SceneTargets.hdrFormat
-            ColorBlend.Additive
+    let downPipeline = bloomPipeline "hdr bloom down" "fsDown" ColorBlend.Replace
+    let upPipeline = bloomPipeline "hdr bloom up" "fsUp" ColorBlend.Additive
 
     let outputVariants =
         Dictionary<DepthInput, struct (GpuBindGroupLayout * GpuRenderPipeline)>()
@@ -424,22 +408,18 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
         match outputVariants.TryGetValue depth with
         | true, variant -> variant
         | _ ->
-            let depthEntries =
-                match depth with
-                | DepthInput.None -> [||]
-                | DepthInput.Single -> [| BindGroupLayouts.depthTexture 4u ShaderStage.Fragment |]
-                | DepthInput.Multisampled -> [| BindGroupLayouts.depthMultisampled 4u ShaderStage.Fragment |]
-
             let layout =
                 owner.Own(
                     gpu.CreateBindGroupLayout(
                         "hdr output",
-                        Array.append
-                            [| BindGroupLayouts.texture2d 0u ShaderStage.Fragment
-                               BindGroupLayouts.uniform 1u ShaderStage.Fragment (uint64 (outputFloats * 4))
-                               BindGroupLayouts.texture2d 2u ShaderStage.Fragment
-                               BindGroupLayouts.sampler 3u ShaderStage.Fragment |]
-                            depthEntries
+                        [| BindGroupLayouts.texture2d 0u ShaderStage.Fragment
+                           BindGroupLayouts.uniform 1u ShaderStage.Fragment (uint64 (outputFloats * 4))
+                           BindGroupLayouts.texture2d 2u ShaderStage.Fragment
+                           BindGroupLayouts.sampler 3u ShaderStage.Fragment
+                           match depth with
+                           | DepthInput.None -> ()
+                           | DepthInput.Single -> BindGroupLayouts.depthTexture 4u ShaderStage.Fragment
+                           | DepthInput.Multisampled -> BindGroupLayouts.depthMultisampled 4u ShaderStage.Fragment |]
                     )
                 )
 
@@ -453,68 +433,60 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             outputVariants[depth] <- variant
             variant
 
-    let outputUniform =
+    let uniform label floats =
+        owner.Own(gpu.CreateBuffer(label, BufferUsage.Uniform ||| BufferUsage.CopyDst, uint64 (floats * 4)))
+
+    let bloomUniform = uniform "hdr bloom settings" bloomFloats
+    let outputUniform = uniform "hdr output settings" outputFloats
+
+    /// Bound where the glow would be when there is none.
+    let noGlow =
         owner.Own(
-            gpu.CreateBuffer(
-                "hdr output settings",
-                BufferUsage.Uniform ||| BufferUsage.CopyDst,
-                uint64 (outputFloats * 4)
+            gpu.CreateTexture(
+                TextureSpec.create
+                    "hdr no bloom"
+                    1
+                    1
+                    TextureFormat.RGBA8Unorm
+                    (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
             )
         )
 
     let outputValues = Array.zeroCreate<float32> outputFloats
     let encodeSrgb = not (TextureFormats.isSrgb outputFormat)
     let mutable settings = initial
-    let mutable source: GpuTexture option = None
-    let mutable depthSource: GpuTexture option = None
-    let mutable outputPipeline: GpuRenderPipeline option = None
     let mutable near = 0.1f
     let mutable far = 1000f
     let mutable tanHalfFov = 0.5f
     let mutable aspect = 1f
-    let mutable bloomSizes: struct (int * int)[] = [||]
-    let bloomTextures = ResizeArray<GpuTexture>()
-    let downUniforms = ResizeArray<GpuBuffer>()
-    let upUniforms = ResizeArray<GpuBuffer>()
-    let downGroups = ResizeArray<GpuBindGroup>()
-    let upGroups = ResizeArray<GpuBindGroup>()
-    let mutable outputGroup: GpuBindGroup option = None
     let mutable disposed = false
 
-    let dispose (value: #IDisposable) = value.Dispose()
+    let glows () =
+        settings.Bloom.Enabled && settings.Bloom.Intensity > 0f
 
-    let releaseChain () =
-        outputGroup |> Option.iter dispose
-        outputGroup <- None
+    let occludes () =
+        settings.AmbientOcclusion.Enabled && settings.AmbientOcclusion.Intensity > 0f
 
-        for collection in [ downGroups; upGroups ] do
-            collection |> Seq.iter dispose
-            collection.Clear()
+    let mips () =
+        if glows () then max 1 settings.Bloom.Mips else 0
 
-        for collection in [ downUniforms; upUniforms ] do
-            collection |> Seq.iter dispose
-            collection.Clear()
+    let glowTexture (scene: FrameTexture) index =
+        let spec = scene.Spec
 
-        bloomTextures |> Seq.iter dispose
-        bloomTextures.Clear()
-        bloomSizes <- [||]
-
-    let mips () = max 1 settings.Bloom.Mips
+        FrameTexture.transient
+            $"bloom {index}"
+            SceneTargets.hdrFormat
+            (spec.Width >>> (index + 1))
+            (spec.Height >>> (index + 1))
 
     let writeOutputSettings () =
         let grade = settings.Grade
-        let occlusion = settings.AmbientOcclusion
 
         let toneMapping =
             match settings.ToneMapping with
             | ToneMapping.Aces -> 0f
             | ToneMapping.Reinhard -> 1f
             | ToneMapping.Clamp -> 2f
-
-        let bloomOn = settings.Bloom.Enabled && settings.Bloom.Intensity > 0f
-
-        let occlusionOn =
-            occlusion.Enabled && occlusion.Intensity > 0f && depthSource.IsSome
 
         let values = outputValues
         values[0] <- grade.ExposureStops
@@ -523,174 +495,54 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
         values[3] <- toneMapping
         values[4] <- grade.Saturation
         values[5] <- grade.Contrast
-        values[6] <- if bloomOn then 1f else 0f
+        values[6] <- if glows () then 1f else 0f
         values[7] <- if encodeSrgb then 1f else 0f
         values[8] <- grade.Tint.X
         values[9] <- grade.Tint.Y
         values[10] <- grade.Tint.Z
-        values[11] <- if occlusionOn then 1f else 0f
-        values[12] <- occlusion.Intensity
-        values[13] <- occlusion.Radius
+        values[11] <- if occludes () then 1f else 0f
+        values[12] <- settings.AmbientOcclusion.Intensity
+        values[13] <- settings.AmbientOcclusion.Radius
         values[16] <- near
         values[17] <- far
         values[18] <- tanHalfFov
         values[19] <- aspect
         outputUniform.Write(ReadOnlySpan values)
 
-    let writeBloomSteps () =
+    let writeSettings () =
         let bloom = settings.Bloom
 
-        match source with
-        | None -> ()
-        | Some scene ->
-            for index in 0 .. downUniforms.Count - 1 do
-                let struct (sourceWidth, sourceHeight) =
-                    if index = 0 then
-                        struct (scene.Width, scene.Height)
-                    else
-                        bloomSizes[index - 1]
+        bloomUniform.Write(
+            ReadOnlySpan
+                [| bloom.Threshold
+                   bloom.Knee
+                   MathF.Pow(2f, settings.Grade.ExposureStops)
+                   bloom.Spread |]
+        )
 
-                downUniforms[index]
-                    .Write(
-                        ReadOnlySpan
-                            [| bloom.Threshold
-                               bloom.Knee
-                               MathF.Pow(2f, settings.Grade.ExposureStops)
-                               1f
-                               1f / float32 sourceWidth
-                               1f / float32 sourceHeight
-                               0f
-                               0f |]
-                    )
-
-                let struct (width, height) = bloomSizes[index]
-
-                upUniforms[index]
-                    .Write(ReadOnlySpan [| 0f; 0f; 0f; bloom.Spread; 1f / float32 width; 1f / float32 height; 0f; 0f |])
-
-    let buildChain (scene: GpuTexture) (depth: GpuTexture option) =
-        releaseChain ()
-        let count = mips ()
-
-        bloomSizes <-
-            Array.init count (fun index ->
-                struct (max 1 (scene.Width >>> (index + 1)), max 1 (scene.Height >>> (index + 1))))
-
-        for index in 0 .. count - 1 do
-            let struct (width, height) = bloomSizes[index]
-
-            bloomTextures.Add(
-                gpu.CreateTexture(
-                    TextureSpec.create
-                        $"hdr bloom {index}"
-                        width
-                        height
-                        SceneTargets.hdrFormat
-                        (TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding)
-                )
-            )
-
-            let uniform label =
-                gpu.CreateBuffer(label, BufferUsage.Uniform ||| BufferUsage.CopyDst, uint64 (bloomStepFloats * 4))
-
-            downUniforms.Add(uniform $"hdr bloom down {index}")
-            upUniforms.Add(uniform $"hdr bloom up {index}")
-
-        for index in 0 .. count - 1 do
-            let down = if index = 0 then scene else bloomTextures[index - 1]
-
-            downGroups.Add(
-                gpu.CreateBindGroup(
-                    $"hdr bloom down {index}",
-                    bloomLayout,
-                    [| BindGroups.texture 0u down
-                       BindGroups.sampler 1u sampler
-                       BindGroups.buffer 2u downUniforms[index] |]
-                )
-            )
-
-            upGroups.Add(
-                gpu.CreateBindGroup(
-                    $"hdr bloom up {index}",
-                    bloomLayout,
-                    [| BindGroups.texture 0u bloomTextures[index]
-                       BindGroups.sampler 1u sampler
-                       BindGroups.buffer 2u upUniforms[index] |]
-                )
-            )
-
-        let depthInput, depthEntries =
-            match depth with
-            | None -> DepthInput.None, [||]
-            | Some texture when texture.Samples > 1 -> DepthInput.Multisampled, [| BindGroups.texture 4u texture |]
-            | Some texture -> DepthInput.Single, [| BindGroups.texture 4u texture |]
-
-        let struct (layout, pipeline) = outputVariant depthInput
-        outputPipeline <- Some pipeline
-
-        outputGroup <-
-            Some(
-                gpu.CreateBindGroup(
-                    "hdr output",
-                    layout,
-                    Array.append
-                        [| BindGroups.texture 0u scene
-                           BindGroups.buffer 1u outputUniform
-                           BindGroups.texture 2u bloomTextures[0]
-                           BindGroups.sampler 3u sampler |]
-                        depthEntries
-                )
-            )
-
-        source <- Some scene
-        depthSource <- depth
-        writeBloomSteps ()
         writeOutputSettings ()
-
-    let sameTexture (current: GpuTexture option) (next: GpuTexture option) =
-        match current, next with
-        | Some a, Some b -> obj.ReferenceEquals(a, b)
-        | None, None -> true
-        | _ -> false
-
-    let bind (scene: GpuTexture) (depth: GpuTexture option) =
-        match source with
-        | Some current when obj.ReferenceEquals(current, scene) && sameTexture depthSource depth -> ()
-        | _ -> buildChain scene depth
 
     let ensureLive () =
         if disposed then
             raise (ObjectDisposedException(nameof HdrOutputPass))
 
-    do writeOutputSettings ()
+    do writeSettings ()
 
     new(gpu: GpuDevice, outputFormat: TextureFormat) = new HdrOutputPass(gpu, outputFormat, HdrOutputSettings.Default)
 
     member _.OutputFormat = outputFormat
-    member _.BloomMipCount = bloomTextures.Count
 
+    /// Takes effect on the next frame. When `Shape` changes with it, the frame has to be described again.
     member _.Settings
         with get () = settings
         and set (value: HdrOutputSettings) =
             ensureLive ()
-            let rebuild = max 1 value.Bloom.Mips <> mips ()
             settings <- value
-            writeOutputSettings ()
+            writeSettings ()
 
-            match source with
-            | Some scene when rebuild -> buildChain scene depthSource
-            | _ -> writeBloomSteps ()
-
-    /// Points the pass at the HDR source. Rebuilds the bloom chain only when the texture changed.
-    member _.Bind(scene: GpuTexture) =
-        ensureLive ()
-        bind scene None
-
-    /// Points the pass at the HDR source and its reversed depth buffer (single or multisampled),
-    /// which ambient occlusion reads.
-    member _.Bind(scene: GpuTexture, depth: GpuTexture) =
-        ensureLive ()
-        bind scene (Some depth)
+    member _.Shape =
+        { BloomMips = mips ()
+          AmbientOcclusion = occludes () }
 
     /// The camera ambient occlusion reconstructs view positions with. Writes only on change.
     member _.SetProjection(nearPlane: float32, farPlane: float32, fieldOfViewY: float32, aspectRatio: float32) =
@@ -717,65 +569,66 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             aspect <- aspectRatio
             writeOutputSettings ()
 
-    /// Records the bloom chain: prefilter and downsample, then additive tent upsample.
-    member _.EncodeBloom(encoder: GpuEncoder) =
+    /// Prefilter and downsample, then additive tent upsample. No passes when bloom is off.
+    member _.Bloom<'Frame>(scene: FrameTexture) : FramePass<'Frame> list =
         ensureLive ()
+        let count = mips ()
+        let glow = glowTexture scene
 
-        if
-            settings.Bloom.Enabled
-            && settings.Bloom.Intensity > 0f
-            && bloomTextures.Count > 0
-        then
-            let step (target: GpuTexture) (pipeline: GpuRenderPipeline) (group: GpuBindGroup) (load: ColorLoad) =
-                let pass =
-                    encoder.BeginRenderPass(
-                        "bloom",
-                        { View = target.View
-                          ResolveTarget = ValueNone
-                          Load = load
-                          Store = StoreOp.Store },
-                        ValueNone
-                    )
-
+        let step name source target (pipeline: GpuRenderPipeline) =
+            FramePass.draw name [ target ] None (fun _ pass ->
                 pass.SetPipeline pipeline
-                pass.SetBindGroup(0, group)
-                pass.Draw 3
-                pass.End()
+                pass.Draw 3)
+            |> FramePass.binding
+                0
+                bloomLayout
+                [ FrameEntry.Texture(0u, source)
+                  FrameEntry.Fixed(BindGroups.sampler 1u sampler)
+                  FrameEntry.Fixed(BindGroups.buffer 2u bloomUniform) ]
+            |> FramePass.inStage "bloom"
 
-            for index in 0 .. bloomTextures.Count - 1 do
-                step
-                    bloomTextures[index]
-                    (if index = 0 then prefilterPipeline else downPipeline)
-                    downGroups[index]
-                    (ClearColor(0.0, 0.0, 0.0, 1.0))
+        [ for index in 0 .. count - 1 do
+              step
+                  $"bloom down {index}"
+                  (if index = 0 then scene else glow (index - 1))
+                  (FrameColor.clear (glow index) 0.0 0.0 0.0 1.0)
+                  (if index = 0 then prefilterPipeline else downPipeline)
+          for index in count - 1 .. -1 .. 1 do
+              step $"bloom up {index}" (glow index) (FrameColor.load (glow (index - 1))) upPipeline ]
 
-            for index in bloomTextures.Count - 1 .. -1 .. 1 do
-                step bloomTextures[index - 1] upPipeline upGroups[index] LoadColor
-
-    /// Draws the output triangle into an open pass whose color target has `OutputFormat`.
-    member _.Draw(pass: RenderPass) =
+    /// The scene with its glow, graded, into `target`. `depth` is the reversed depth of the scene (single or
+    /// multisampled), read only while ambient occlusion is on. `over` draws on top in the same pass.
+    member _.Present<'Frame>
+        (scene: FrameTexture, depth: FrameTexture, target: FrameTexture, over: 'Frame -> RenderPass -> unit)
+        : FramePass<'Frame> =
         ensureLive ()
 
-        match outputGroup, outputPipeline with
-        | Some group, Some pipeline ->
+        let input =
+            if not (occludes ()) then DepthInput.None
+            elif depth.Spec.Samples > 1 then DepthInput.Multisampled
+            else DepthInput.Single
+
+        let struct (layout, pipeline) = outputVariant input
+
+        FramePass.draw "output" [ FrameColor.clear target 0.0 0.0 0.0 1.0 ] None (fun frame pass ->
             pass.SetPipeline pipeline
-            pass.SetBindGroup(0, group)
             pass.Draw 3
-        | _ -> invalidOp "Bind an HDR source before drawing the output."
-
-    /// Bloom plus one output pass into `target`.
-    member this.Encode(encoder: GpuEncoder, target: GpuTextureView) =
-        this.EncodeBloom encoder
-
-        let pass =
-            encoder.BeginRenderPass("hdr output", ColorAttachment.clear target 0.0 0.0 0.0 1.0, ValueNone)
-
-        this.Draw pass
-        pass.End()
+            over frame pass)
+        |> FramePass.binding
+            0
+            layout
+            [ FrameEntry.Texture(0u, scene)
+              FrameEntry.Fixed(BindGroups.buffer 1u outputUniform)
+              if glows () then
+                  FrameEntry.Texture(2u, glowTexture scene 0)
+              else
+                  FrameEntry.Fixed(BindGroups.texture 2u noGlow)
+              FrameEntry.Fixed(BindGroups.sampler 3u sampler)
+              if input <> DepthInput.None then
+                  FrameEntry.Texture(4u, depth) ]
 
     interface IDisposable with
         member _.Dispose() =
             if not disposed then
                 disposed <- true
-                releaseChain ()
                 (owner :> IDisposable).Dispose()

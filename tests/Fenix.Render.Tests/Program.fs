@@ -14,6 +14,7 @@ let main argv =
               RenderTests.tests
               BindingTests.tests
               GpuApiTests.tests
+              FrameGraphTests.tests
               ShaderLibraryTests.tests
               FontConcurrencyTests.tests
               CanvasContractTests.tests

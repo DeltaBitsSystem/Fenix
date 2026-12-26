@@ -21,22 +21,36 @@ module ReversedDepth =
     /// Full-screen backgrounds drawn at the far plane (depth 0) after opaque geometry.
     let background = DepthStencilSpec.depth format false nearerOrEqual
 
-    let clearAttachment (targets: RenderTargets) (store: StoreOp) =
-        targets.DepthAttachment(ClearDepth clear, store)
+/// What a scene is drawn into: HDR color, the single-sample picture later passes read, and reversed depth.
+/// Without multisampling `Color` and `Resolved` are the same texture.
+type SceneTargets =
+    { Color: FrameTexture
+      Resolved: FrameTexture
+      Depth: FrameTexture }
 
-/// Standard scene attachments: HDR color (multisampled when `samples > 1`), its resolve, and a
-/// reversed float depth buffer.
 [<RequireQualifiedAccess>]
 module SceneTargets =
     let hdrFormat = TextureFormat.RGBA16Float
 
-    let spec label width height samples : TargetSpec =
-        { Label = label
-          Width = max 1 width
-          Height = max 1 height
-          Samples = max 1 samples
-          ColorFormat = hdrFormat
-          DepthFormat = Some ReversedDepth.format }
+    let create width height samples =
+        let resolved = FrameTexture.transient "scene" hdrFormat width height
 
-    let create (gpu: GpuDevice) label width height samples =
-        RenderTargets.Create(gpu, spec label width height samples)
+        { Color =
+            if samples > 1 then
+                FrameTexture.multisampled "scene samples" hdrFormat width height samples
+            else
+                resolved
+          Resolved = resolved
+          Depth = FrameTexture.multisampled "scene depth" ReversedDepth.format width height samples }
+
+    /// The pass that draws the scene, both attachments cleared.
+    let draw name (targets: SceneTargets) (r, g, b) record =
+        let color = FrameColor.clear targets.Color r g b 1.0
+
+        let color =
+            if targets.Color = targets.Resolved then
+                color
+            else
+                FrameColor.resolvedInto targets.Resolved color
+
+        FramePass.draw name [ color ] (Some(FrameDepth.clear targets.Depth ReversedDepth.clear)) record

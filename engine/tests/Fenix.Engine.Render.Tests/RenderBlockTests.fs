@@ -72,9 +72,79 @@ struct Caster { depth: vec4<f32> }
 }
 """
 
+let private record (gpu: GpuDevice) (passes: FramePass<unit> list) (target: GpuTextureView voption) =
+    use frame = new FrameRenderer<unit, unit>(gpu, (fun () -> FrameGraph.Create passes))
+
+    use encoder = GpuEncoder.Create(gpu, "test frame")
+
+    match target with
+    | ValueSome view -> frame.Run(encoder, (), view, ())
+    | ValueNone -> frame.Run(encoder, (), ())
+
+    encoder.Submit()
+
+/// The whole output chain over a finished scene.
+let private present (gpu: GpuDevice) (output: HdrOutputPass) (scene: GpuTexture) depth (target: GpuTexture) =
+    let scene = FrameTexture.Kept scene
+    let depth = depth |> Option.map FrameTexture.Kept |> Option.defaultValue scene
+
+    record
+        gpu
+        [ yield! output.Bloom scene
+          output.Present(
+              scene,
+              depth,
+              FrameTexture.output target.Format target.Width target.Height,
+              (fun () (_: RenderPass) -> ())
+          ) ]
+        (ValueSome target.View)
+
+let private shadowPass gpu shader layout change =
+    new DirectionalShadowPass(
+        gpu,
+        change
+            { DirectionalShadowSettings.Default with
+                Resolution = 64
+                DepthBias = 0
+                SlopeScale = 0f },
+        shader,
+        "caster_vertex",
+        [||],
+        [| layout |]
+    )
+
+/// Draws the shadow passes, each caster at the depth `draw` answers for it.
+let private castShadows (gpu: GpuDevice) (shadow: DirectionalShadowPass) (layout: GpuBindGroupLayout) draw =
+    use owner = new GpuOwner()
+
+    let passes =
+        shadow.Passes(fun casters () pass ->
+            let struct (depth, half) = draw casters
+
+            let uniform =
+                owner.Own(
+                    gpu.CreateBufferWithData(
+                        "caster",
+                        BufferUsage.Uniform,
+                        ReadOnlySpan [| depth; (if half then 1f else 0f); 0f; 0f |]
+                    )
+                )
+
+            pass.SetBindGroup(0, owner.Own(gpu.CreateBindGroup("caster", layout, [| BindGroups.buffer 0u uniform |])))
+            pass.Draw 3)
+
+    let receiver =
+        FramePass.encode "receiver" (fun () _ -> ())
+        |> FramePass.reading shadow.Received
+
+    record gpu (passes @ [ receiver ]) ValueNone
+
 let private depths (gpu: GpuDevice) (texture: GpuTexture) =
     let bytes = gpu.ReadTexture texture
     Array.init (bytes.Length / 4) (fun index -> BitConverter.ToSingle(bytes, index * 4))
+
+let private depthAt gpu texture index =
+    float (Array.item index (depths gpu texture))
 
 let private skinShader =
     SkinShader.declarations 0 0
@@ -102,19 +172,7 @@ type private SkinInput =
 let tests =
     testList
         "Fenix.Engine.Render"
-        [ test "the scene frame plan is valid and fully live" {
-              let plan = SceneFramePlan.plan
-              Expect.hasLength plan.Passes 4 "shadow, main, bloom, output"
-
-              Expect.isEmpty
-                  (FramePlan.unusedWrites plan
-                   |> List.except [ SceneTarget.SceneColor; SceneTarget.SceneDepth ])
-                  "only the MSAA attachments are transient"
-
-              Expect.equal (FramePlan.live plan).Length 4 "every pass feeds the output"
-          }
-
-          test "stable light matrices move in whole shadow texels" {
+        [ test "stable light matrices move in whole shadow texels" {
               let at x =
                   DirectionalLight.stableViewProjection (Vector3(0.3f, 1f, 0.2f)) (Vector3(x, 0f, 0f)) 10f 1024
 
@@ -188,10 +246,7 @@ let tests =
                               Bloom = BloomSettings.Off }
                       )
 
-                  pass.Bind source
-                  use encoder = GpuEncoder.Create(gpu, "hdr test")
-                  pass.Encode(encoder, target.View)
-                  encoder.Submit()
+                  present gpu pass source None target
                   let pixels = gpu.ReadTexture target
                   Expect.isTrue (abs (int pixels[0] - 118) <= 1) $"0.18 linear encodes to ~118, got {pixels[0]}"
 
@@ -202,9 +257,7 @@ let tests =
                                   ExposureStops = 1f
                                   Tint = Vector3(1f, 0f, 1f) } }
 
-                  use encoder = GpuEncoder.Create(gpu, "hdr test graded")
-                  pass.Encode(encoder, target.View)
-                  encoder.Submit()
+                  present gpu pass source None target
                   let graded = gpu.ReadTexture target
                   Expect.isTrue (abs (int graded[0] - 160) <= 2) $"one stop up, 0.36 encodes to ~160, got {graded[0]}"
                   Expect.isLessThan graded[1] 8uy "the tint removes green")
@@ -253,12 +306,9 @@ let tests =
                   use pass =
                       new HdrOutputPass(gpu, TextureFormat.RGBA8Unorm, settings BloomSettings.Off)
 
-                  pass.Bind source
 
                   let render () =
-                      use encoder = GpuEncoder.Create(gpu, "bloom test")
-                      pass.Encode(encoder, target.View)
-                      encoder.Submit()
+                      present gpu pass source None target
                       let pixels = gpu.ReadTexture target
                       pixels[(16 * 32 + 22) * 4]
 
@@ -270,7 +320,7 @@ let tests =
                               Mips = 3
                               Intensity = 0.5f }
 
-                  Expect.equal pass.BloomMipCount 3 "the chain follows the settings"
+                  Expect.equal pass.Shape.BloomMips 3 "the chain follows the settings"
                   let glowing = render ()
                   Expect.equal dark 0uy "without bloom the neighbour stays black"
                   Expect.isGreaterThan glowing 10uy "bloom lights the neighbour")
@@ -309,10 +359,7 @@ let tests =
                               Bloom = BloomSettings.Off }
                       )
 
-                  pass.Bind source
-                  use encoder = GpuEncoder.Create(gpu, "enlarged output")
-                  pass.Encode(encoder, target.View)
-                  encoder.Submit()
+                  present gpu pass source None target
                   let pixels = gpu.ReadTexture target
                   let red x y = int pixels[(y * 8 + x) * 4]
 
@@ -322,7 +369,7 @@ let tests =
                       Expect.isTrue (red 3 y > red 0 y && red 3 y < red 4 y) "the step between them is smooth")
           }
 
-          test "ambient occlusion darkens a wall beside a nearer box and nothing without depth" {
+          test "ambient occlusion darkens a wall beside a nearer box and nothing when it is off" {
               withGpu (fun gpu ->
                   let size = 16
 
@@ -422,18 +469,21 @@ let tests =
                   pass.SetProjection(0.1f, 100f, 1.0f, 1f)
 
                   let render () =
-                      use encoder = GpuEncoder.Create(gpu, "ao output")
-                      pass.Encode(encoder, target.View)
-                      encoder.Submit()
+                      present gpu pass source (Some depth) target
                       let pixels = gpu.ReadTexture target
                       let red x = pixels[(2 * size + x) * 4]
                       red 10, red 15
 
-                  pass.Bind source
-                  let plainBeside, plainAway = render ()
-                  Expect.equal plainBeside plainAway "without depth the image is flat"
+                  let occluded = pass.Settings
 
-                  pass.Bind(source, depth)
+                  pass.Settings <-
+                      { occluded with
+                          AmbientOcclusion = AmbientOcclusionSettings.Off }
+
+                  let plainBeside, plainAway = render ()
+                  Expect.equal plainBeside plainAway "without occlusion the image is flat"
+
+                  pass.Settings <- occluded
                   let beside, away = render ()
                   Expect.isLessThan beside (away - 4uy) "the wall beside the box is occluded"
                   Expect.isTrue (abs (int away - int plainAway) <= 2) "open wall stays lit")
@@ -446,64 +496,51 @@ let tests =
                   use layout =
                       gpu.CreateBindGroupLayout("caster", [| BindGroupLayouts.uniform 0u ShaderStage.Vertex 16UL |])
 
-                  use uniform =
-                      gpu.CreateBuffer("caster", BufferUsage.Uniform ||| BufferUsage.CopyDst, 16UL)
+                  use shadow = shadowPass gpu shader layout id
+                  let asked = ResizeArray<ShadowCasters>()
 
-                  use group =
-                      gpu.CreateBindGroup("caster", layout, [| BindGroups.buffer 0u uniform |])
+                  let draw dynamic =
+                      castShadows gpu shadow layout (fun casters ->
+                          asked.Add casters
 
-                  use shadow =
-                      new DirectionalShadowPass(
-                          gpu,
-                          { DirectionalShadowSettings.Default with
-                              Resolution = 64
-                              DepthBias = 0
-                              SlopeScale = 0f },
-                          shader,
-                          "caster_vertex",
-                          [||],
-                          [| layout |]
-                      )
+                          match casters with
+                          | ShadowCasters.Dynamic -> struct (dynamic, true)
+                          | _ -> struct (0.6f, false))
 
-                  let draw casters depth half =
-                      uniform.Write(ReadOnlySpan [| depth; (if half then 1f else 0f); 0f; 0f |])
-                      use encoder = GpuEncoder.Create(gpu, "shadow test")
-                      let pass = shadow.Begin(encoder, casters)
-                      pass.SetBindGroup(0, group)
-                      pass.Draw 3
-                      pass.End()
-                      encoder.Submit()
-
-                  Expect.isFalse shadow.StaticReady "nothing cached yet"
-                  draw ShadowCasters.Static 0.6f false
-                  Expect.isTrue shadow.StaticReady "static casters cached"
-                  draw ShadowCasters.Dynamic 0.25f true
-
+                  draw 0.25f
                   let map = depths gpu shadow.Map
-                  let left = map[32 * 64 + 8]
-                  let right = map[32 * 64 + 56]
-                  Expect.floatClose Accuracy.low (float left) 0.25 "the dynamic caster is nearer on the left"
-                  Expect.floatClose Accuracy.low (float right) 0.6 "the cached static depth fills the right"
-
-                  draw ShadowCasters.Dynamic 0.9f true
-                  let again = depths gpu shadow.Map
 
                   Expect.floatClose
                       Accuracy.low
-                      (float again[32 * 64 + 8])
+                      (float map[32 * 64 + 8])
+                      0.25
+                      "the dynamic caster is nearer on the left"
+
+                  Expect.floatClose
+                      Accuracy.low
+                      (float map[32 * 64 + 56])
+                      0.6
+                      "the cached static depth fills the right"
+
+                  draw 0.9f
+
+                  Expect.floatClose
+                      Accuracy.low
+                      (depthAt gpu shadow.Map (32 * 64 + 8))
                       0.6
                       "each frame restores the cache before dynamic casters"
 
                   shadow.InvalidateStatic()
-                  Expect.isFalse shadow.StaticReady "invalidation drops the cache"
-                  draw ShadowCasters.Dynamic 0.4f true
-                  let cleared = depths gpu shadow.Map
+                  draw 0.9f
 
-                  Expect.floatClose
-                      Accuracy.low
-                      (float cleared[32 * 64 + 56])
-                      1.0
-                      "without a cache the map clears to far")
+                  Expect.sequenceEqual
+                      asked
+                      [ ShadowCasters.Static
+                        ShadowCasters.Dynamic
+                        ShadowCasters.Dynamic
+                        ShadowCasters.Static
+                        ShadowCasters.Dynamic ]
+                      "static casters are asked for once, until they are invalidated")
           }
 
           test "the wide cascade holds static casters apart from the main map" {
@@ -513,67 +550,24 @@ let tests =
                   use layout =
                       gpu.CreateBindGroupLayout("caster", [| BindGroupLayouts.uniform 0u ShaderStage.Vertex 16UL |])
 
-                  use uniform =
-                      gpu.CreateBuffer("caster", BufferUsage.Uniform ||| BufferUsage.CopyDst, 16UL)
-
-                  use group =
-                      gpu.CreateBindGroup("caster", layout, [| BindGroups.buffer 0u uniform |])
-
                   use shadow =
-                      new DirectionalShadowPass(
-                          gpu,
-                          { DirectionalShadowSettings.Default with
-                              Resolution = 64
-                              DepthBias = 0
-                              SlopeScale = 0f
+                      shadowPass gpu shader layout (fun settings ->
+                          { settings with
                               Wide =
                                   Some
                                       { Resolution = 32
-                                        VertexEntry = "caster_wide_vertex" } },
-                          shader,
-                          "caster_vertex",
-                          [||],
-                          [| layout |]
-                      )
+                                        VertexEntry = "caster_wide_vertex" } })
 
-                  let draw casters depth =
-                      uniform.Write(ReadOnlySpan [| depth; 0f; 0f; 0f |])
-                      use encoder = GpuEncoder.Create(gpu, "wide shadow test")
-                      let pass = shadow.Begin(encoder, casters)
-                      pass.SetBindGroup(0, group)
-                      pass.Draw 3
-                      pass.End()
-                      encoder.Submit()
+                  castShadows gpu shadow layout (function
+                      | ShadowCasters.Dynamic -> struct (1f, false)
+                      | _ -> struct (0.8f, false))
 
-                  draw ShadowCasters.Static 0.8f
-                  draw ShadowCasters.WideStatic 0.8f
-                  draw ShadowCasters.Dynamic 1f
-
-                  let wide =
-                      match shadow.WideMap with
-                      | Some map -> depths gpu map
-                      | None -> failtest "a wide cascade was requested"
-
+                  let wide = depths gpu shadow.WideMap.Value
                   let main = depths gpu shadow.Map
                   Expect.hasLength wide (32 * 32) "the wide map has its own resolution"
                   Expect.floatClose Accuracy.low (float wide[16 * 32 + 16]) 0.4 "the wide caster used its own entry"
                   Expect.floatClose Accuracy.low (float main[32 * 64 + 32]) 0.8 "the main map keeps the static depth"
-
-                  Expect.throwsT<InvalidOperationException>
-                      (fun () ->
-                          use plain =
-                              new DirectionalShadowPass(
-                                  gpu,
-                                  DirectionalShadowSettings.Default,
-                                  shader,
-                                  "caster_vertex",
-                                  [||],
-                                  [| layout |]
-                              )
-
-                          use encoder = GpuEncoder.Create(gpu, "no wide cascade")
-                          plain.Begin(encoder, ShadowCasters.WideStatic) |> ignore)
-                      "a pass without a wide cascade refuses wide casters")
+                  Expect.hasLength shadow.Received 2 "receivers read both maps")
           }
 
           test "a moving map keeps moving casters apart, and the static map is drawn once" {
@@ -583,52 +577,30 @@ let tests =
                   use layout =
                       gpu.CreateBindGroupLayout("caster", [| BindGroupLayouts.uniform 0u ShaderStage.Vertex 16UL |])
 
-                  use uniform =
-                      gpu.CreateBuffer("caster", BufferUsage.Uniform ||| BufferUsage.CopyDst, 16UL)
-
-                  use group =
-                      gpu.CreateBindGroup("caster", layout, [| BindGroups.buffer 0u uniform |])
-
                   use shadow =
-                      new DirectionalShadowPass(
-                          gpu,
-                          { DirectionalShadowSettings.Default with
-                              Resolution = 64
-                              DepthBias = 0
-                              SlopeScale = 0f
+                      shadowPass gpu shader layout (fun settings ->
+                          { settings with
                               Moving =
                                   Some
                                       { Resolution = 32
-                                        VertexEntry = "caster_wide_vertex" } },
-                          shader,
-                          "caster_vertex",
-                          [||],
-                          [| layout |]
-                      )
+                                        VertexEntry = "caster_wide_vertex" } })
 
-                  let draw casters depth =
-                      uniform.Write(ReadOnlySpan [| depth; 0f; 0f; 0f |])
-                      use encoder = GpuEncoder.Create(gpu, "moving shadow test")
-                      let pass = shadow.Begin(encoder, casters)
-                      pass.SetBindGroup(0, group)
-                      pass.Draw 3
-                      pass.End()
-                      encoder.Submit()
+                  let draw still moving =
+                      castShadows gpu shadow layout (function
+                          | ShadowCasters.Dynamic -> struct (moving, false)
+                          | _ -> struct (still, false))
 
                   let moving () =
-                      match shadow.MovingMap with
-                      | Some map -> (depths gpu map)[16 * 32 + 16]
-                      | None -> failtest "a moving map was requested"
+                      depthAt gpu shadow.MovingMap.Value (16 * 32 + 16)
 
-                  let still () = (depths gpu shadow.Map)[32 * 64 + 32]
+                  let still () = depthAt gpu shadow.Map (32 * 64 + 32)
 
-                  draw ShadowCasters.Static 0.8f
-                  Expect.isTrue shadow.StaticReady "the static map needs no second pass"
-                  draw ShadowCasters.Dynamic 0.5f
-                  Expect.floatClose Accuracy.low (float (moving ())) 0.25 "drawn through its own entry"
-                  Expect.floatClose Accuracy.low (float (still ())) 0.8 "the static map is left alone"
-                  draw ShadowCasters.Dynamic 1f
-                  Expect.floatClose Accuracy.low (float (moving ())) 0.5 "the moving map starts empty each frame")
+                  draw 0.8f 0.5f
+                  Expect.floatClose Accuracy.low (moving ()) 0.25 "drawn through its own entry"
+                  Expect.floatClose Accuracy.low (still ()) 0.8 "the static map holds the static casters"
+                  draw 0.3f 1f
+                  Expect.floatClose Accuracy.low (moving ()) 0.5 "the moving map starts empty each frame"
+                  Expect.floatClose Accuracy.low (still ()) 0.8 "the static map is not drawn again")
           }
 
           test "the skin palette drives GPU skinning like the CPU reference" {
@@ -762,8 +734,11 @@ let tests =
                   let corner = (2 * 160 + 2) * 4
                   Expect.isGreaterThan pixels[center] pixels[center + 2] "the orange cube fills the center"
                   Expect.isLessThan pixels[corner] pixels[corner + 2] "the blue sky fills the corner"
-                  Expect.equal renderer.Targets.Samples 4 "MSAA scene targets"
-                  Expect.equal renderer.Targets.Output.Width 160 "targets follow the frame size")
+
+                  Expect.equal
+                      (renderer.Stages |> Seq.map _.Name |> List.ofSeq)
+                      [ "shadow"; "scene"; "bloom"; "output" ]
+                      "each stage is timed")
           } ]
 
 [<EntryPoint>]

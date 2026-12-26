@@ -5,6 +5,7 @@
     <Compile Include="RenderTests.fs" />
     <Compile Include="BindingTests.fs" />
     <Compile Include="GpuApiTests.fs" />
+    <Compile Include="FrameGraphTests.fs" />
     <Compile Include="ShaderLibraryTests.fs" />
     <Compile Include="FontConcurrencyTests.fs" />
     <Compile Include="CanvasContractTests.fs" />

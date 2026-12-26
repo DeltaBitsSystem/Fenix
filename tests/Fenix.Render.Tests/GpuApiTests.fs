@@ -128,56 +128,23 @@ let tests =
                       "an unaligned size is rejected")
           }
 
-          test "a RenderPipelineSpec renders into RenderTargets and resolves MSAA" {
+          test "equal pipeline specs share one pipeline" {
               withGpu (fun gpu ->
-                  use targets =
-                      RenderTargets.Create(
-                          gpu,
-                          { Label = "spec test"
-                            Width = 32
-                            Height = 16
-                            Samples = 4
-                            ColorFormat = TextureFormat.RGBA8Unorm
-                            DepthFormat = None }
-                      )
-
                   use shader = gpu.CreateShader("solid", solidShader)
                   use layout = gpu.CreatePipelineLayout("solid", [||])
                   use cache = new PipelineCache<RenderPipelineSpec, GpuRenderPipeline>()
 
                   let spec =
                       RenderPipelineSpec.create "solid" layout shader "vs" "fs" TextureFormat.RGBA8Unorm
-                      |> RenderPipelineSpec.withSamples 4
 
                   let pipeline = cache.GetOrAdd(spec, gpu.CreateRenderPipeline)
                   let same = cache.GetOrAdd({ spec with Label = "solid" }, gpu.CreateRenderPipeline)
-                  Expect.isTrue (obj.ReferenceEquals(pipeline, same)) "equal specs share one pipeline"
 
-                  use encoder = GpuEncoder.Create(gpu, "spec test")
+                  let other =
+                      cache.GetOrAdd(RenderPipelineSpec.withSamples 4 spec, gpu.CreateRenderPipeline)
 
-                  let pass =
-                      encoder.BeginRenderPass(
-                          "solid",
-                          targets.ColorAttachment(ClearColor(1.0, 0.0, 0.0, 1.0)),
-                          ValueNone
-                      )
-
-                  pass.SetPipeline pipeline
-                  pass.Draw 3
-                  pass.End()
-                  encoder.Submit()
-
-                  let pixels = gpu.ReadTexture targets.Output
-                  Expect.equal pixels.Length (32 * 16 * 4) "tightly packed rows"
-
-                  Expect.equal
-                      (pixels[0], pixels[1], pixels[2], pixels[3])
-                      (0uy, 255uy, 0uy, 255uy)
-                      "the triangle covers the target"
-
-                  Expect.isTrue (targets.Resize(64, 64)) "a new size rebuilds the attachments"
-                  Expect.isFalse (targets.Resize(64, 64)) "the same size keeps them"
-                  Expect.equal targets.Output.Width 64 "the resolve follows the size")
+                  Expect.isTrue (obj.ReferenceEquals(pipeline, same)) "the same pipeline"
+                  Expect.isFalse (obj.ReferenceEquals(pipeline, other)) "a different one for four samples")
           }
 
           test "textures upload regions and read back" {

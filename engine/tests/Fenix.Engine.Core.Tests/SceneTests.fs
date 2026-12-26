@@ -23,7 +23,7 @@ let tests =
     testList
         "Fenix.Engine.Core"
         [ CullingTests.tests
-          FramePlanTests.tests
+          ProjectionTests.tests
           SkeletonTests.tests
           SimPrimitivesTests.tests
           AssetTests.tests

@@ -6,7 +6,7 @@
   <ItemGroup>
     <Compile Include="Allocation.fs" />
     <Compile Include="CullingTests.fs" />
-    <Compile Include="FramePlanTests.fs" />
+    <Compile Include="ProjectionTests.fs" />
     <Compile Include="SkeletonTests.fs" />
     <Compile Include="AnimationPrimitivesTests.fs" />
     <Compile Include="SimPrimitivesTests.fs" />

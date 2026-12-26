@@ -19,7 +19,8 @@
     <Compile Include="GpuEncoder.fs" />
     <Compile Include="GpuCompute.fs" />
     <Compile Include="GpuTiming.fs" />
-    <Compile Include="RenderTargets.fs" />
+    <Compile Include="FrameGraph.fs" />
+    <Compile Include="FrameRenderer.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />

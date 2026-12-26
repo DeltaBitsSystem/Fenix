@@ -6,43 +6,19 @@ open System.Numerics
 open Fenix.Engine.Core
 open Fenix.Gpu
 
-[<RequireQualifiedAccess>]
-type ScenePass =
-    | Shadow
-    | Main
-    | Bloom
-    | Output
+/// What decides the passes of a scene's frame.
+[<Struct>]
+type SceneFrameKey =
+    { Width: int
+      Height: int
+      Shadow: bool
+      Output: HdrOutputShape }
 
-[<RequireQualifiedAccess>]
-type SceneTarget =
-    | ShadowMap
-    | SceneColor
-    | SceneDepth
-    | HdrResolve
-    | BloomChain
-    | FrameTarget
-
-/// The scene renderer's frame, checked once when the module loads.
-module SceneFramePlan =
-    let passes: PassIo<ScenePass, SceneTarget> list =
-        [ { Pass = ScenePass.Shadow
-            Reads = []
-            Writes = [ SceneTarget.ShadowMap ] }
-          // The multisampled color resolves into the HDR target inside the main pass.
-          { Pass = ScenePass.Main
-            Reads = [ SceneTarget.ShadowMap ]
-            Writes = [ SceneTarget.SceneColor; SceneTarget.SceneDepth; SceneTarget.HdrResolve ] }
-          { Pass = ScenePass.Bloom
-            Reads = [ SceneTarget.HdrResolve ]
-            Writes = [ SceneTarget.BloomChain ] }
-          { Pass = ScenePass.Output
-            Reads = [ SceneTarget.HdrResolve; SceneTarget.BloomChain ]
-            Writes = [ SceneTarget.FrameTarget ] } ]
-
-    let plan =
-        match FramePlan.create [] [ SceneTarget.FrameTarget ] passes with
-        | Ok plan -> plan
-        | Error error -> invalidOp (FramePlan.describe error)
+[<Struct>]
+type private ScenePicture =
+    { Scene: Scene
+      ViewProjection: Matrix4x4
+      Light: Matrix4x4 }
 
 type SceneRendererSettings =
     { Samples: int
@@ -66,8 +42,8 @@ type private GpuMesh =
       IndexCount: int }
 
 /// Renders a `Scene` with PBR meshes, a procedural or equirect sky, a ground grid, a directional
-/// shadow map and the HDR output chain. Built from the generic blocks of this package: reversed
-/// depth scene targets, `DirectionalShadowPass` and `HdrOutputPass`.
+/// shadow map and the HDR output chain. Built from the generic blocks of this package: `SceneTargets`,
+/// `DirectionalShadowPass` and `HdrOutputPass`, joined in one `FrameRenderer`.
 [<Sealed>]
 type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: SceneRendererSettings) =
     let targetFormat = TextureFormat.RGBA8Unorm
@@ -190,7 +166,6 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
             )
         )
 
-    let targets = owner.Own(SceneTargets.create gpu "scene" 1 1 samples)
     let output = owner.Own(new HdrOutputPass(gpu, targetFormat, settings.Output))
 
     let solidTexture label format (pixel: byte[]) =
@@ -513,9 +488,9 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
             DirectionalLight.stableViewProjection scene.SunDirection value.Center value.Extent shadow.Resolution
         | None -> Matrix4x4.Identity
 
-    let recordShadow (encoder: GpuEncoder) (scene: Scene) (light: Matrix4x4) =
-        let count = SceneCulling.visibleInto light scene.Objects (Span visible)
-        let pass = shadow.Begin(encoder, ShadowCasters.Dynamic)
+    let drawCasters _ (picture: ScenePicture) (pass: RenderPass) =
+        let scene = picture.Scene
+        let count = SceneCulling.visibleInto picture.Light scene.Objects (Span visible)
         pass.SetBindGroup(0, frameGroup)
 
         for slot in 0 .. count - 1 do
@@ -523,19 +498,11 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
             pass.SetBindGroup(1, objectGroup.Value, uint32 (index * objectStrideBytes))
             drawMesh pass (getMesh scene.Objects[index].Mesh)
 
-        pass.End()
+    let drawScene (picture: ScenePicture) (pass: RenderPass) =
+        let scene = picture.Scene
 
-    let recordMain (encoder: GpuEncoder) (scene: Scene) (viewProjection: Matrix4x4) =
-        let sky = scene.SkyColor
-
-        let pass =
-            encoder.BeginRenderPass(
-                "scene",
-                targets.ColorAttachment(ClearColor(float sky.X, float sky.Y, float sky.Z, 1.0)),
-                ReversedDepth.clearAttachment targets StoreOp.Discard
-            )
-
-        let count = SceneCulling.visibleInto viewProjection scene.Objects (Span visible)
+        let count =
+            SceneCulling.visibleInto picture.ViewProjection scene.Objects (Span visible)
 
         if count > 0 then
             pass.SetPipeline meshPipeline
@@ -561,13 +528,26 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
             pass.SetBindGroup(3, shadow.ReceiverGroup)
             drawMesh pass groundMesh
 
-        pass.End()
+    let describe (key: SceneFrameKey) =
+        let targets = SceneTargets.create key.Width key.Height samples
+        let target = FrameTexture.output targetFormat key.Width key.Height
+
+        FrameGraph.Create
+            [ if key.Shadow then
+                  yield! shadow.Passes drawCasters
+              // The sky covers every pixel the scene leaves, so what the target is cleared to never shows.
+              SceneTargets.draw "scene" targets (0.0, 0.0, 0.0) drawScene
+              |> FramePass.reading (if key.Shadow then shadow.Received else [])
+              yield! output.Bloom targets.Resolved
+              output.Present(targets.Resolved, targets.Depth, target, (fun _ _ -> ())) ]
+
+    let frame = owner.Own(new FrameRenderer<SceneFrameKey, ScenePicture>(gpu, describe))
 
     new(gpu: GpuDevice, sceneAt: TimeSpan -> Scene) =
         new WebGpuSceneRenderer(gpu, sceneAt, SceneRendererSettings.Default)
 
-    member _.Plan = SceneFramePlan.plan
-    member _.Targets = targets
+    /// The stages of the last frame and their times.
+    member _.Stages = frame.Stages
     member _.Shadow = shadow
     member _.Output = output
 
@@ -578,12 +558,6 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
 
         let width = target.Width
         let height = target.Height
-        targets.Resize(width, height) |> ignore
-
-        match targets.Depth with
-        | Some depth -> output.Bind(targets.Output, depth)
-        | None -> output.Bind targets.Output
-
         let aspect = float32 width / float32 (max 1 height)
         let camera = scene.Camera
         output.SetProjection(camera.NearPlane, camera.FarPlane, camera.FieldOfView, aspect)
@@ -596,19 +570,25 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
         writeFrameUniforms scene viewProjection light
         writeObjectUniforms scene.Objects
 
-        if scene.Shadow.IsSome then
-            recordShadow encoder scene light
-
-        recordMain encoder scene viewProjection
-        output.Encode(encoder, target.View)
+        frame.Run(
+            encoder,
+            { Width = width
+              Height = height
+              Shadow = scene.Shadow.IsSome
+              Output = output.Shape },
+            target.View,
+            { Scene = scene
+              ViewProjection = viewProjection
+              Light = light }
+        )
 
     interface ISceneRenderer with
         member _.TargetFormat = targetFormat
         member _.WantsNextFrame = true
 
-        member this.Render frame =
-            if frame.Width > 0 && frame.Height > 0 then
-                this.Record(frame.Encoder, frame.Target, sceneAt frame.Elapsed)
+        member this.Render sceneFrame =
+            if sceneFrame.Width > 0 && sceneFrame.Height > 0 then
+                this.Record(sceneFrame.Encoder, sceneFrame.Target, sceneAt sceneFrame.Elapsed)
 
     interface IDisposable with
         member _.Dispose() =

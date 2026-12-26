@@ -45,14 +45,14 @@ type DirectionalShadowSettings =
           Wide = None
           Moving = None }
 
-/// Which casters a shadow pass draws.
+/// Which casters a shadow pass asks its caller to draw.
 [<RequireQualifiedAccess>]
 type ShadowCasters =
     /// Geometry that does not move: rendered into the cache once, until `InvalidateStatic`.
     | Static
     /// Geometry drawn every frame: on top of the restored static depth, or in the moving map when there is one.
     | Dynamic
-    /// Static geometry for the wide cascade: drawn once with the static casters, never per frame.
+    /// Static geometry for the wide cascade: drawn when the static casters are, never per frame.
     | WideStatic
 
 [<RequireQualifiedAccess>]
@@ -140,7 +140,8 @@ module DirectionalLight =
 /// Casters render with the caller's shader and bind group layouts; receivers bind `ReceiverGroup`
 /// (binding 0: `texture_depth_2d`, binding 1: `sampler_comparison` with `LessEqual`, binding 2: the
 /// wide cascade's `texture_depth_2d` when `Wide` is set, binding 3: the moving map's when `Moving` is set). Caster attachments and receiver bindings are separate, so
-/// the map is never sampled while it is written.
+/// the map is never sampled while it is written. `Passes` are the shadow's part of a frame and `Received` what
+/// the passes that bind `ReceiverGroup` read.
 [<Sealed>]
 type DirectionalShadowPass
     (
@@ -269,6 +270,7 @@ type DirectionalShadowPass
         |> Option.map (fun moving -> casterPipeline "shadow moving caster" moving.VertexEntry)
 
     let mutable staticReady = false
+    let mutable wideReady = wideMap.IsNone
     let mutable disposed = false
 
     let ensureLive () =
@@ -285,64 +287,62 @@ type DirectionalShadowPass
     member _.ReceiverGroup = receiverGroup
     member _.Pipeline = pipeline
 
-    /// True once static casters are cached and still valid.
-    member _.StaticReady = staticReady
+    /// Has the static casters drawn again (the static geometry or the light moved).
+    member _.InvalidateStatic() =
+        staticReady <- false
+        wideReady <- wideMap.IsNone
 
-    /// Forces the static casters to be drawn again (the static geometry or the light moved).
-    member _.InvalidateStatic() = staticReady <- false
+    /// The textures behind `ReceiverGroup`.
+    member _.Received =
+        [ if movingMap.IsSome then
+              FrameTexture.Kept map
+          else
+              FrameTexture.Redrawn map
+          yield! wideMap |> Option.map FrameTexture.Kept |> Option.toList
+          yield! movingMap |> Option.map FrameTexture.Redrawn |> Option.toList ]
 
-    /// Begins a caster pass with the pipeline set. `Static` clears and fills the cache; `Dynamic`
-    /// restores the cache into the map (or clears it when there is no cache) and draws on top, or clears and fills the
-    /// moving map, in which case `Static` fills the main map itself.
-    /// `WideStatic` clears and fills the wide cascade. The caller binds its groups, draws and calls `End`.
-    member _.Begin(encoder: GpuEncoder, casters: ShadowCasters) : RenderPass =
+    /// Every pass the settings call for, in order. `draw` binds its groups and draws the casters it is asked for; the
+    /// pipeline is set. Static casters are asked for once, until `InvalidateStatic`.
+    member _.Passes<'Frame>(draw: ShadowCasters -> 'Frame -> RenderPass -> unit) : FramePass<'Frame> list =
         ensureLive ()
 
-        match casters, cache, wideMap, widePipeline with
-        | ShadowCasters.Static, Some cached, _, _ ->
-            staticReady <- true
+        let cast name depth (pipeline: GpuRenderPipeline) casters finished =
+            FramePass.draw name [] (Some depth) (fun frame pass ->
+                pass.SetPipeline pipeline
+                draw casters frame pass
+                finished ())
+            |> FramePass.inStage "shadow"
 
-            let pass =
-                encoder.BeginDepthPass("shadow static cache", DepthAttachment.clear cached.View 1f StoreOp.Store)
+        let fresh texture = FrameDepth.clear texture 1f
 
-            pass.SetPipeline pipeline
-            pass
-        | ShadowCasters.Static, None, _, _ when movingMap.IsSome ->
-            staticReady <- true
+        let still texture =
+            cast "shadow static" (fresh (FrameTexture.Kept texture)) pipeline ShadowCasters.Static (fun () ->
+                staticReady <- true)
+            |> FramePass.onlyWhen (fun _ -> not staticReady)
 
-            let pass =
-                encoder.BeginDepthPass("shadow", DepthAttachment.clear map.View 1f StoreOp.Store)
+        [ match movingMap, cache with
+          | Some _, _ -> still map
+          | None, Some cached -> still cached
+          | None, None -> ()
 
-            pass.SetPipeline pipeline
-            pass
-        | ShadowCasters.Static, None, _, _ -> invalidOp "Static shadow casters need CacheStatic = true."
-        | ShadowCasters.Dynamic, _, _, _ when movingMap.IsSome ->
-            let pass =
-                encoder.BeginDepthPass("shadow moving", DepthAttachment.clear movingMap.Value.View 1f StoreOp.Store)
+          match wideMap, widePipeline with
+          | Some wide, Some widePipeline ->
+              cast "shadow wide" (fresh (FrameTexture.Kept wide)) widePipeline ShadowCasters.WideStatic (fun () ->
+                  wideReady <- true)
+              |> FramePass.onlyWhen (fun _ -> not wideReady)
+          | _ -> ()
 
-            pass.SetPipeline movingPipeline.Value
-            pass
-        | ShadowCasters.Dynamic, Some cached, _, _ when staticReady ->
-            encoder.CopyTexture(cached, map)
+          match movingMap, movingPipeline, cache with
+          | Some moving, Some movingPipeline, _ ->
+              cast "shadow moving" (fresh (FrameTexture.Redrawn moving)) movingPipeline ShadowCasters.Dynamic ignore
+          | _, _, Some cached ->
+              let target = FrameTexture.Redrawn map
 
-            let pass =
-                encoder.BeginDepthPass("shadow", DepthAttachment.load map.View StoreOp.Store)
+              FramePass.copy "shadow restore" (FrameTexture.Kept cached) target
+              |> FramePass.inStage "shadow"
 
-            pass.SetPipeline pipeline
-            pass
-        | ShadowCasters.Dynamic, _, _, _ ->
-            let pass =
-                encoder.BeginDepthPass("shadow", DepthAttachment.clear map.View 1f StoreOp.Store)
-
-            pass.SetPipeline pipeline
-            pass
-        | ShadowCasters.WideStatic, _, Some wide, Some widePass ->
-            let pass =
-                encoder.BeginDepthPass("shadow wide", DepthAttachment.clear wide.View 1f StoreOp.Store)
-
-            pass.SetPipeline widePass
-            pass
-        | ShadowCasters.WideStatic, _, _, _ -> invalidOp "Wide shadow casters need a Wide cascade in the settings."
+              cast "shadow" (FrameDepth.load target) pipeline ShadowCasters.Dynamic ignore
+          | _ -> cast "shadow" (fresh (FrameTexture.Redrawn map)) pipeline ShadowCasters.Dynamic ignore ]
 
     interface IDisposable with
         member _.Dispose() =

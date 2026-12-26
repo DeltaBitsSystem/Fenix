@@ -16,7 +16,6 @@
     <Compile Include="Scene.fs" />
     <Compile Include="SceneCulling.fs" />
     <Compile Include="Meshes.fs" />
-    <Compile Include="FramePlan.fs" />
     <Compile Include="Skeleton.fs" />
     <Compile Include="Inertializer.fs" />
     <Compile Include="MotionIndex.fs" />
