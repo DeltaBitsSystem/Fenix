@@ -751,3 +751,61 @@
 - Consequences: a control that animates must request its frames with
   `IWindow.RequestFrame`, as before; frames requested by the scene do not repaint
   it. VSync stays the default.
+
+## ADR-0029 — Fenix owns its WebGPU bindings and ships wgpu-native itself
+
+- Status: accepted (2026-12-25). Replaces the binding and packaging part of the
+  WebGPU backend decision, which used `Silk.NET.WebGPU`.
+- Context: Silk.NET 2 is in maintenance and pins a wgpu-native release from 2024.
+  Its types reached every consumer of `Fenix.Gpu`, so the two games depended on
+  it too.
+- Decision:
+  1. `scripts/generate-webgpu.fsx` generates `WebGpu.fs` from the C headers kept
+     in `native/webgpu`. `scripts/update-wgpu.sh` moves the pinned version,
+     checksums and headers together.
+  2. The build takes the native library from the wgpu-native release, checked
+     against its checksum, and `Fenix.Gpu` packs it for each runtime.
+  3. Native names stay inside `Fenix.Gpu`. Consumers see Fenix's own enums and
+     types.
+  4. Shaders are created without wgpu's loop counter and with its bounds checks.
+     The counter makes an endless loop end; it cost about 1 ms of GPU time per
+     frame in StrikeSharp. Shaders are first-party, so an endless loop is our own
+     bug to fix.
+- Consequences: an update of wgpu is a script and the errors the compiler lists.
+  Fenix must follow header changes itself. Running a shader from somebody else
+  would need the counter back.
+
+## ADR-0030 — A frame is data
+
+- Status: accepted (2026-12-25).
+- Context: both games kept their own order of passes, render targets, resize
+  code, timers and rules about who draws what before whom.
+- Decision:
+  1. A frame is a list of `FramePass` values that name what they read and write.
+     `FrameGraph.Create` is pure and rejects a wrong frame with a typed error.
+  2. `FrameRenderer` owns transient textures, shares their memory, decides what
+     is stored, and times stages. It describes the frame again only when the key
+     the game gives it changes.
+  3. How long contents live is part of the texture (`Transient`, `Redrawn`,
+     `Kept`, `Output`), because a pass may only skip drawing what survives.
+  4. Passes run in the order written. The graph checks the order, it does not
+     choose it: the order of a frame should be readable in the source.
+- Consequences: shadow and output blocks return passes instead of being called at
+  the right moment. There is one description for running, timing and inspecting.
+
+## ADR-0031 — Frames are captured from Fenix's own commands
+
+- Status: accepted (2026-12-25).
+- Context: finding a wrong pixel or a slow pass meant running the game up to that
+  moment, or an external debugger that knows nothing about Fenix.
+- Decision:
+  1. `GpuEncoder` keeps its commands as values until submission. A capture writes
+     those values, the objects they use and the contents the frame depends on.
+  2. The file is a zip of JSON, WGSL text and raw data, so it can be read and
+     edited with common tools. F# types are written by their shape, so a new
+     field of a spec is captured without more code.
+  3. There is a format version and no conversion between versions: a capture is a
+     tool for today, not an asset.
+- Consequences: replays give the same bytes on the same machine, which tests
+  hold. Other GPUs may differ in rounding. Contents of multisampled and stencil
+  textures cannot be saved, and the capture says so.

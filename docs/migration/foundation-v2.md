@@ -1,5 +1,7 @@
 # Migrating FootballEngine to Fenix foundation v2
 
+> Historical: the pass, target and binding types named here were replaced by the frame graph. Current guide: [docs/frames.md](../frames.md).
+
 No compatibility layer exists: every item below is a compile error until fixed. Plan: `docs/plans/foundation-v2.md`.
 
 ## Packages and references

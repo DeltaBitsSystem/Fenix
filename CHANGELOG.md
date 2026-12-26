@@ -22,6 +22,15 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 
 ### Engine
 
+- `Fenix.Gpu` calls wgpu-native 29 through bindings generated from its C headers.
+  Silk.NET is gone, and the native library ships inside the package (ADR-0029).
+- A frame is data: `FrameGraph` checks passes that say what they read and write,
+  and `FrameRenderer` makes the textures, runs and times them. It replaces
+  `FramePlan` and `RenderTargets`; `DirectionalShadowPass` and `HdrOutputPass`
+  now return passes (ADR-0030, [docs/frames.md](docs/frames.md)).
+- `FrameCapture` saves a frame to a file and `FrameReplay` and
+  `tools/Fenix.Replay` draw it again without the game, up to any step, with GPU
+  times and editable shaders (ADR-0031).
 - `GpuPassTimer` measures GPU time per pass with timestamp queries and
   asynchronous readback; `FrameTiming`, `FrameTimingWindow` and
   `FrameRateMeter` (in `Fenix.Render`) report frames (ADR-0025).

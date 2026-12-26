@@ -12,7 +12,7 @@ step is platform-specific.
 
 | Runner | Build and tests | Desktop smoke |
 |---|---|---|
-| `ubuntu-latest` | `Fenix.slnx` Debug build, every Expecto suite, format check, Silk grep gate | `Sample.TaskTracker` and `Sample.Counter` under `xvfb-run` with `SDL_VIDEODRIVER=x11`; the log must contain `First frame rendered successfully` |
+| `ubuntu-latest` | `Fenix.slnx` Debug build, every Expecto suite, format check, native API grep gate | `Sample.TaskTracker` and `Sample.Counter` under `xvfb-run` with `SDL_VIDEODRIVER=x11`; the log must contain `First frame rendered successfully` |
 | `windows-latest` | Same build and suites | Both samples for 20 seconds; staying alive at the timeout passes, a nonzero exit before it fails |
 | `macos-latest` | Same build and suites | Both samples with a 20 second `gtimeout` window; timeout passes, a nonzero exit before it fails |
 

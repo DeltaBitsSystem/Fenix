@@ -112,7 +112,7 @@ The full rules are in [AGENTS.md](AGENTS.md) and `roadmap/architecture.md`:
 - `Fenix.Presentation` is the only abstraction allowed to compose a platform window with a render canvas.
 - `Fenix.Dsl`, `Fenix.Controls`, and `Fenix.Elmish` build above the core layers.
 - Backend implementations (WebGPU, SDL) must only implement interfaces from their abstraction layer, and only `Fenix.Presentation.WebGPU.Sdl` may reference both a platform backend and a renderer backend.
-- Silk.NET may be referenced only from the GPU backend projects; `scripts/gates.sh` enforces this. See [docs/dependency-policy.md](docs/dependency-policy.md).
+- The native WebGPU API (`Wgpu`) may be used only inside `Fenix.Gpu`; `scripts/gates.sh` enforces this. See [docs/dependency-policy.md](docs/dependency-policy.md).
 - Use interfaces (`ICanvas`, `IWindow`, `IApplicationHost`, `IFrameScheduler`, `IDispatcher`, `IPresenter`) for all backend abstractions.
 
 ### Elmish Patterns

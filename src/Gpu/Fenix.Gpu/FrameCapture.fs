@@ -593,10 +593,14 @@ type FrameReplay
         use encoder = GpuEncoder.Create(gpu, "replay")
         this.Record(encoder, last, None)
         encoder.Submit()
-        steps |> Seq.truncate (last + 1) |> Seq.rev |> Seq.tryPick pictureOf
+
+        steps
+        |> Array.truncate (min last steps.Length + 1)
+        |> Array.rev
+        |> Array.tryPick pictureOf
 
     /// The whole frame.
-    member this.Draw() = this.Draw(steps.Length - 1)
+    member this.Draw() = this.Draw steps.Length
 
     interface IDisposable with
         member _.Dispose() =

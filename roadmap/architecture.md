@@ -12,7 +12,7 @@ Single source of truth for all architectural information. Do not duplicate this 
 ```
 Fenix.Core
 ├── Fenix.Layout
-├── Fenix.Gpu ─── Silk.NET.WebGPU / wgpu-native
+├── Fenix.Gpu ─── wgpu-native, through generated bindings
 ├── Fenix.Render ─── Fenix.Render.WebGPU (Fenix.Gpu, FreeType)
 └── Fenix.Platform ─── platform backend
 
@@ -38,7 +38,7 @@ engine/ (separate solution, builds on Fenix)
 
 **Fenix.Core** provides primitive types (`Point`, `Size`, `Rect`, `Color`, `Dim`, `Edges`) and logging infrastructure (`ILogSink` with StdErr/File/Delegate/Composite sinks). It has zero external dependencies and is the foundation for all other layers.
 
-**Fenix.Gpu** owns the WebGPU runtime: instance, optional surface, adapter, device/queue, textures, buffers, samplers, WGSL shader modules, bind groups, pipelines, surface configuration and texture readback/write. It is the only project that references Silk.NET and the only project allowed to expose a native GPU handle. `SceneFrame` and `ISceneRenderer` define the scene submission contract consumed by presenters.
+**Fenix.Gpu** owns the WebGPU runtime: instance, optional surface, adapter, device/queue, textures, buffers, samplers, WGSL shader modules, bind groups, pipelines, surface configuration and texture readback/write. It is the only project that calls the native WebGPU API. It also runs frames described as data (`FrameGraph`, `FrameRenderer`) and captures them (`FrameCapture`, `FrameReplay`); see `docs/frames.md`. `SceneFrame` and `ISceneRenderer` define the scene submission contract consumed by presenters.
 
 **Fenix.Render** defines renderer-independent drawing resources and `ICanvas`, without window or lifecycle concepts. `Fenix.Render.WebGPU` implements the canvas with WebGPU pipelines, RGBA8 image textures, SDF rounded rectangles, gradients, shadows, clips and transforms. FreeType rasterizes text into a glyph atlas. Native FreeType assets are supplied by `AlvorKit.FreeType.Native`; Inter and JetBrains Mono faces and licenses are embedded. Optional system font discovery does not replace the bundled default. Complex shaping and per-character fallback remain pending.
 
@@ -109,7 +109,7 @@ Planned Android and iOS heads use official .NET workloads and native lifecycle w
 
 Mobile application heads must account for suspend/resume, surface loss/restoration, safe areas, density changes, orientation, touch and native text composition. iOS code must be trimming and Native AOT compatible: no runtime code generation, assembly scanning as required behavior, dynamic plugin loading or unbounded reflection.
 
-Silk.NET.WebGPU is a backend detail of `Fenix.Gpu`, not an application-facing API. No Silk type, WebGPU handle, or Skia type may appear above the backend project that owns it. The old `IWindowHost` facade, `ISurface`, `IRenderBackend`, `SkiaBridge` and compatibility namespaces remain rejected.
+The native WebGPU API is a detail of `Fenix.Gpu`, not an application-facing API. No native binding type, WebGPU handle, or Skia type may appear above the backend project that owns it. The old `IWindowHost` facade, `ISurface`, `IRenderBackend`, `SkiaBridge` and compatibility namespaces remain rejected.
 
 ## Backend Abstraction
 

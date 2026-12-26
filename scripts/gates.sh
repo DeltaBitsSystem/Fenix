@@ -8,13 +8,13 @@ step() {
 }
 
 step "Format check (fantomas)"
-dotnet fantomas --check src/ tests/ samples/ engine/ benchmarks/
+dotnet fantomas --check src/ tests/ samples/ engine/ benchmarks/ tools/
 
 step "Build (Fenix.slnx, Debug)"
 dotnet build Fenix.slnx -c Debug
 
 step "GPU backend boundary gate"
-if grep -rE "Silk\.NET|\bWgpu\.|wgpu_native" src/ tests/ samples/ engine/ --include='*.fs' --include='*.fsproj' | grep -vE '^(src/Gpu/Fenix.Gpu/|tests/Fenix.Render.Tests/BindingTests.fs)'; then
+if grep -rE "Silk\.NET|\bWgpu\.|wgpu_native" src/ tests/ samples/ engine/ tools/ --include='*.fs' --include='*.fsproj' | grep -vE '^(src/Gpu/Fenix.Gpu/|tests/Fenix.Render.Tests/BindingTests.fs)'; then
   echo "The native WebGPU API is used outside Fenix.Gpu" >&2
   exit 1
 fi

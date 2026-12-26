@@ -11,9 +11,7 @@ metadata are authoritative; see the package page on NuGet.org.
 
 | Package | Version | License | Notes |
 |---|---|---|---|
-| Silk.NET.Core | 2.23.0 | MIT | Silk.NET binding base. |
-| Silk.NET.WebGPU | 2.23.0 | MIT | WebGPU bindings used by `Fenix.Gpu` and the WebGPU backends. |
-| Silk.NET.WebGPU.Native.Wgpu | 2.23.0 | MIT (binding); see package | Native loader for wgpu-native. The bundled wgpu-native binary is distributed under its upstream license; see package. |
+| wgpu-native (not a NuGet package) | 29.0.1.1 | MIT or Apache-2.0 | Native WebGPU library, packed by `Fenix.Gpu` from its own release. `native/webgpu` holds its headers; `webgpu.h` is BSD-3-Clause. |
 | AlvorKit.FreeType.Native | 2.14.3.9 | See package | Per-RID native FreeType assets. FreeType itself is distributed under the FreeType License or GPLv2 at the user's option. |
 | Expecto | 11.1.0 | MIT | Test framework. Used only by test projects. |
 | FsCheck | 2.16.6 | BSD-3-Clause | Property-based testing. Used only by test projects. |

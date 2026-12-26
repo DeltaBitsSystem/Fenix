@@ -162,10 +162,10 @@ scripts/gates.sh
 
 Android projects live in a dedicated solution ([Fenix.Android.slnx](Fenix.Android.slnx)) so desktop builds stay completely independent of the Android workload.
 
-Prerequisites: `.NET 11` `android` workload (`sudo dotnet workload install android`), Android SDK (API 36/37) + NDK, JDK 21, and Rust with Android targets (`aarch64-linux-android` / `x86_64-linux-android`).
+Prerequisites: `.NET 11` `android` workload (`sudo dotnet workload install android`), Android SDK (API 36/37) + NDK, and JDK 21.
 
 ```bash
-# 1. Build ABI-matched libwgpu_native.so (16 KB page-aligned) and libfreetype.so
+# 1. Fetch the pinned libwgpu_native.so and build libfreetype.so
 ANDROID_ABIS=arm64-v8a ./scripts/fetch-android-natives.sh
 
 # 2. Build the Android solution

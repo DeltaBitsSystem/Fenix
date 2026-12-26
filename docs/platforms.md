@@ -67,7 +67,7 @@ Prerequisites:
    or `dotnet workload restore Fenix.Android.slnx` where writeable).
 2. Ensure `ANDROID_HOME` points to your Android SDK (for example
    `$HOME/Android/Sdk`) with platform API 36 and NDK installed.
-3. Build `libwgpu_native.so` (commit `33133da4` matching `Silk.NET.WebGPU` 2.23.0, 16 KB page-aligned) and `libfreetype.so` for `arm64-v8a` / `x86_64` (requires Rust with Android targets and Android NDK):
+3. Fetch `libwgpu_native.so` (the release pinned in `native/webgpu`) and build `libfreetype.so` for `arm64-v8a` / `x86_64` (requires the Android NDK):
 
 ```bash
 ./scripts/fetch-android-natives.sh

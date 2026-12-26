@@ -1,5 +1,7 @@
 # Foundation v2: Fenix as the base for FootballEngine
 
+> Historical: the pass, target and binding types named here were replaced by the frame graph. Current guide: [docs/frames.md](../frames.md).
+
 Fenix stays genre-agnostic. FootballEngine consumes it as a submodule today and as packages later.
 No compatibility shims: every duplicated or misdesigned API is replaced.
 

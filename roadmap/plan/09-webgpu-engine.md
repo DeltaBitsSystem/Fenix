@@ -48,8 +48,8 @@
       viewer built from Fenix passes (shadows, HDR output, timing), assets read
       through `ChunkFile` or verified files, motion matching on Fenix
       primitives, and a Fenix editor viewport with inspection tools.
-- [ ] Decide whether `FramePlan` grows into a frame graph that allocates
-      transient targets, using measured GPU pass times.
+- [x] Replace `FramePlan` with a frame graph that allocates transient targets
+      and times its stages, and capture and replay frames (ADR-0030, ADR-0031).
 - [ ] Establish performance budgets for scene scale, text and editor interaction.
 
 ## Verification

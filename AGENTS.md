@@ -236,11 +236,14 @@ src/
 - `src/Rendering/Fenix.Render.WebGPU/Font.fs` — packaged FreeType and embedded fonts
 - `src/Gpu/Fenix.Gpu/Gpu.fs` — shared GPU context and resource ownership
 - `src/Gpu/Fenix.Gpu/GpuTiming.fs` — `GpuPassTimer` (per-pass GPU time, asynchronous readback); frame timing reports live in `src/Rendering/Fenix.Render/FrameTiming.fs`
+- `src/Gpu/Fenix.Gpu/WebGpu.fs` — bindings generated from the C headers by `scripts/generate-webgpu.fsx`; never edited by hand
+- `src/Gpu/Fenix.Gpu/FrameGraph.fs`, `FrameRenderer.fs` — a frame as data: passes, what they read and write, transient textures, stage times ([docs/frames.md](docs/frames.md))
+- `src/Gpu/Fenix.Gpu/FrameCapture.fs` — `FrameCapture` and `FrameReplay`; `tools/Fenix.Replay` is the command line
 - `src/Gpu/Fenix.Gpu/ShaderLibrary.fs` — WGSL modules with `#import`, typed constants, source-mapped errors; `UniformLayout`
 
 ### Engine
-- `engine/src/Fenix.Engine.Core/` — GPU-free engine core: scene, culling, `FramePlan`, skeleton, motion index, inertializer, RNG, SIMD, `Cloth`, `AssetFile` and `ChunkFile`
-- `engine/src/Fenix.Engine.Render.WebGPU/` — `SceneRenderer` (reference renderer), `DirectionalShadowPass`, `HdrOutputPass`, `ReversedDepth`
+- `engine/src/Fenix.Engine.Core/` — GPU-free engine core: scene, culling, skeleton, motion index, inertializer, RNG, SIMD, `Cloth`, `AssetFile` and `ChunkFile`
+- `engine/src/Fenix.Engine.Render.WebGPU/` — `SceneRenderer` (reference renderer), `DirectionalShadowPass`, `HdrOutputPass`, `SceneTargets`: blocks that return the passes of a `FrameGraph`
 - FootballEngine's `FootballEngine.Match3D` is the reference consumer; a capability it needs and others could use belongs here, not in the game
 - `src/Platform/Fenix.Platform/Contracts.fs` — IWindow, IApplicationHost, IFrameScheduler, IDispatcher, services
 - `src/Platform/Fenix.Platform/DeviceInput.fs` — `IDeviceInput` (raw mouse, key releases) and `ISceneFrames`, for games
@@ -381,7 +384,7 @@ This section captures project git conventions. Since this is a new project, conv
 
 | Package | Version | Used By |
 |---|---|---|
-| Silk.NET.WebGPU / Native.Wgpu | 2.23.0 | Fenix.Gpu and GPU backends |
+| wgpu-native | v29.0.1.1 | Fenix.Gpu; release pinned in `native/webgpu`, not a NuGet package |
 | AlvorKit.FreeType.Native | 2.14.3.9 | Fenix.Render.WebGPU; per-RID native assets |
 | SDL3-CS | 3.4.x | Fenix.Platform.Sdl (declared; final binding decided by P1.T1) |
 | Expecto | 11.1.x | All test projects |

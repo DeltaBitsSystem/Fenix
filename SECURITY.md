@@ -47,7 +47,7 @@ In scope:
 
 Out of scope:
 
-- Vulnerabilities in SDL3, Silk.NET, wgpu-native, FreeType, .NET, or other upstream dependencies
+- Vulnerabilities in SDL3, wgpu-native, FreeType, .NET, or other upstream dependencies
   (report them upstream; we will track the advisory).
 - Issues that require a compromised machine or an already-exposed token.
 - Social engineering and denial-of-service against third-party services.

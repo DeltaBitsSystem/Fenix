@@ -38,9 +38,9 @@ the lowest layer that needs it:
 
 - `Fenix.Core` has no third-party dependencies beyond FSharp.Core.
 - Third-party types never appear in a public API of a Fenix package.
-- Only backend projects reference a graphics or platform library. Silk.NET is
-  restricted to the GPU backend projects. `scripts/gates.sh` enforces this with
-  a grep over `src/`, `tests/`, `samples/` and `engine/`.
+- Only backend projects reference a graphics or platform library. The
+  native WebGPU API is restricted to `Fenix.Gpu`. `scripts/gates.sh` enforces
+  this with a grep over `src/`, `tests/`, `samples/`, `engine/` and `tools/`.
 - Controls, DSL and Elmish code never reference a backend library.
 - Samples and templates may use a package at their own boundary. They must not
   be referenced from `src/`.
@@ -59,13 +59,15 @@ the lowest layer that needs it:
 A package with native code must document its supported RIDs and its behavior
 when the native library is missing.
 
-- Native binaries come from NuGet packages only. Fenix does not download or
-  execute native code at runtime.
+- Native binaries come from NuGet packages, except wgpu-native, which the build
+  takes from its own release at a pinned version and checksum (ADR-0029). Fenix
+  does not download native code at runtime.
 - The package that owns a native dependency ships its assets. Fenix packages do
   not duplicate native binaries. The meta-package `Fenix.Desktop` must not add
   assets of its own (ADR-0010).
 - Current native assets:
-  - WebGPU: `Silk.NET.WebGPU.Native.Wgpu` (wgpu-native loader).
+  - WebGPU: wgpu-native, pinned in `native/webgpu/runtimes.props` and packed by
+    `Fenix.Gpu`.
   - FreeType: `AlvorKit.FreeType.Native`, with per-RID assets.
   - SDL3: the native files of `ppy.SDL3-CS`, called through Fenix's own P/Invoke
     layer (ADR-0002).

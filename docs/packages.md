@@ -72,7 +72,7 @@ dotnet restore --force-evaluate
 | `Fenix.Platform`, `Fenix.Platform.Sdl`, `Fenix.Platform.Headless` | Platform contracts, SDL3 backend, test fakes |
 | `Fenix.Presentation`, `Fenix.Presentation.WebGPU.Sdl` | Presenter contract and the WebGPU-over-SDL bridge |
 
-Native assets: wgpu comes from `Silk.NET.WebGPU.Native.Wgpu`, FreeType from
+Native assets: wgpu comes inside `Fenix.Gpu`, FreeType from
 `AlvorKit.FreeType.Native`, and SDL3 from `ppy.SDL3-CS` (its native files only),
 so an application needs nothing installed.
 
