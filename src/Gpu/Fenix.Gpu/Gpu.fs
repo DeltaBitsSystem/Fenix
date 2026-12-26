@@ -425,7 +425,9 @@ type GpuDevice
 
         let handle =
             validated "shader module" (fun message -> ShaderCompile(label, message)) Wgpu.shaderModuleRelease (fun () ->
-                Wgpu.deviceCreateShaderModule (device, descriptorPtr))
+                // Out-of-range access stays checked. The counter wgpu can add to every loop to stop an endless one costs
+                // a fifth of a frame full of filters, and the shaders come from the application itself.
+                Wgpu.deviceCreateShaderModuleTrusted (device, descriptorPtr, Wgpu.ShaderRuntimeChecks.BoundsChecks))
 
         new GpuShader(handle, label, wgsl, tracker)
 
