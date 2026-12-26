@@ -139,6 +139,14 @@ let tests =
               Expect.equal surface.Style.Margin (Edges.Uniform 48f) "Margins keep the surface off the window edges"
           }
 
+          test "a fitted dialog takes the height of its content up to a limit" {
+              let elem = Dialog.createFitted 400f 700f "T" true [] ignore Element.Default
+              let surface = elem.Children.Head
+              Expect.equal surface.Style.Width (Some(Dim.Px 400f)) "The width is the one asked for"
+              Expect.isNone surface.Style.Height "The content decides the height"
+              Expect.equal surface.Style.MaxHeight (Some 700f) "The height has a limit"
+          }
+
           test "closed dialog has no hit area" {
               let elem = Dialog.create "T" false [] ignore Element.Default
               Expect.equal elem.Style.Width (Some(Dim.Px 0f)) "Closed dialogs collapse horizontally"

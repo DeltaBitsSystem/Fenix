@@ -77,7 +77,7 @@ module Checkbox =
                 elif pressed then theme.Interactive.PressedBorder
                 elif hovered then theme.Interactive.HoverBorder
                 elif isChecked then theme.Accent.Primary
-                else theme.Border.Default
+                else theme.Border.Strong
 
             canvas.DrawRoundedRect(
                 boxRect,
@@ -96,23 +96,27 @@ module Checkbox =
                         Color = theme.Interactive.DisabledForeground }
 
             if isChecked then
-                let markStyle =
-                    { labelStyle with
-                        Size = 12f
-                        Bold = true
-                        Color =
-                            if enabled then
-                                theme.Text.OnAccent.Color
-                            else
-                                theme.Interactive.DisabledForeground }
+                let color =
+                    if enabled then
+                        theme.Text.OnAccent.Color
+                    else
+                        theme.Interactive.DisabledForeground
 
-                let checkMetrics = mt "x" markStyle
+                let at x y : Point =
+                    { X = boxRect.X + boxSize * x
+                      Y = boxRect.Y + boxSize * y }
 
-                canvas.DrawText(
-                    "x",
-                    { X = boxRect.X + 3f
-                      Y = TextLayout.centeredBaseline boxRect checkMetrics },
-                    markStyle
+                let mark = PathBuilder()
+                mark.MoveTo(at 0.24f 0.52f)
+                mark.LineTo(at 0.43f 0.70f)
+                mark.LineTo(at 0.77f 0.32f)
+
+                canvas.DrawPath(
+                    mark.Build(),
+                    None,
+                    Some
+                        { Width = max 1.5f (boxSize * 0.11f)
+                          Color = color }
                 )
 
             let textSize = mt label labelStyle

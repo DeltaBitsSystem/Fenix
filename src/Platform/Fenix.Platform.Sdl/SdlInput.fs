@@ -111,10 +111,33 @@ module internal SdlInput =
           Alt = modifiers &&& 0x0300 <> 0
           Meta = modifiers &&& 0x0C00 <> 0 }
 
+    /// Punctuation moves between layouts, so it is told by the character of the key and not by its place.
+    let mapPunctuation (keycode: int) =
+        match keycode with
+        | 0x3D
+        | 0x2B
+        | 0x40000057 -> Some Equals
+        | 0x2D
+        | 0x40000056 -> Some Minus
+        | 0x2C -> Some Comma
+        | 0x2E -> Some Period
+        | 0x3B -> Some Semicolon
+        | 0x2F
+        | 0x40000054 -> Some Slash
+        | 0x5B -> Some LeftBracket
+        | 0x5D -> Some RightBracket
+        | 0x60 -> Some Backquote
+        | _ -> None
+
     let publishesKeyEvent (eventType: uint32) = eventType = SdlNative.EventKeyDown
 
     let mapKeyEvent (scancode: int) (nativeCode: int) (modifiers: int) (isRepeat: bool) (timestamp: int64) : KeyEvent =
-        { Key = mapScancode scancode
+        let key =
+            match mapScancode scancode with
+            | Unknown _ as unknown -> mapPunctuation nativeCode |> Option.defaultValue unknown
+            | known -> known
+
+        { Key = key
           NativeCode = nativeCode
           IsRepeat = isRepeat
           Modifiers = mapModifiers modifiers

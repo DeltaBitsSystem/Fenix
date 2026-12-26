@@ -165,6 +165,18 @@ module internal AndroidKeyMap =
         | Keycode.MoveHome -> Home
         | Keycode.MoveEnd -> End
         | Keycode.PageUp -> PageUp
+        | Keycode.Equals
+        | Keycode.Plus
+        | Keycode.NumpadAdd -> Equals
+        | Keycode.Minus
+        | Keycode.NumpadSubtract -> Minus
+        | Keycode.Comma -> Comma
+        | Keycode.Period -> Period
+        | Keycode.Semicolon -> Semicolon
+        | Keycode.Slash -> Slash
+        | Keycode.LeftBracket -> LeftBracket
+        | Keycode.RightBracket -> RightBracket
+        | Keycode.Grave -> Backquote
         | Keycode.PageDown -> PageDown
         | Keycode.Insert -> Insert
         | other -> Unknown(int other)

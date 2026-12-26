@@ -801,6 +801,15 @@ module KeyChord =
             | Fenix.Platform.ArrowUp -> "\u2191"
             | Fenix.Platform.ArrowDown -> "\u2193"
             | Fenix.Platform.Escape -> "Esc"
+            | Fenix.Platform.Equals -> "+"
+            | Fenix.Platform.Minus -> "-"
+            | Fenix.Platform.Comma -> ","
+            | Fenix.Platform.Period -> "."
+            | Fenix.Platform.Semicolon -> ";"
+            | Fenix.Platform.Slash -> "/"
+            | Fenix.Platform.LeftBracket -> "["
+            | Fenix.Platform.RightBracket -> "]"
+            | Fenix.Platform.Backquote -> "`"
             | key -> (string key).Replace("Key", "").Replace("Digit", "")
 
         [ if chord.Ctrl then

@@ -66,6 +66,16 @@ type Key =
     | F10
     | F11
     | F12
+    /// Named for the character it writes, wherever the keyboard's layout puts it. `+` counts as `Equals`.
+    | Equals
+    | Minus
+    | Comma
+    | Period
+    | Semicolon
+    | Slash
+    | LeftBracket
+    | RightBracket
+    | Backquote
     | Unknown of int
 
 type KeyModifiers =

@@ -346,6 +346,8 @@ type App<'model, 'msg> =
       WindowTitle: ('model -> string) option
       CloseRequest: 'model -> 'msg option
       DroppedFile: string -> 'msg option
+      Resized: Size -> 'msg option
+      CaptureKey: bool
       DeviceInput: (IDeviceInput -> unit) option
       MapInput: InputEvent -> 'msg option
       Scenes: Scene<'model, 'msg> list
@@ -374,6 +376,8 @@ module App =
           WindowTitle = None
           CloseRequest = fun _ -> None
           DroppedFile = fun _ -> None
+          Resized = fun _ -> None
+          CaptureKey = true
           DeviceInput = None
           MapInput = fun _ -> None
           Scenes = []
@@ -413,6 +417,14 @@ module App =
 
     /// Turns the path of a file dropped on the window into a message. Several files arrive one by one.
     let withDroppedFile map (app: App<'model, 'msg>) = { app with DroppedFile = map }
+
+    /// Tells the program the size of its window in layout units: once at the start and then every time it changes, the
+    /// scale included. A view that depends on the width reads it from the model. Scenes get the size they are drawn at.
+    let withResized map (app: App<'model, 'msg>) = { app with Resized = map }
+
+    /// Whether F12 writes a picture of the window to `FENIX_CAPTURE_DIR`. On by default; turn it off in an application
+    /// that ships, or that uses F12 itself.
+    let withCaptureKey enabled (app: App<'model, 'msg>) = { app with CaptureKey = enabled }
 
     /// Hands the window's raw keyboard and mouse to `attach` once, before the program starts.
     let withDeviceInput (attach: IDeviceInput -> unit) (app: App<'model, 'msg>) = { app with DeviceInput = Some attach }
@@ -541,8 +553,14 @@ module App =
         let mutable failures = 0
 
         for scene in scenes do
-            let model = sceneModel app scene
             let size = scene.Size |> Option.defaultValue app.Size
+            let model = sceneModel app scene
+
+            let model =
+                match app.Resized size with
+                | Some message -> app.Program.Update message model |> fst
+                | None -> model
+
             let theme = app.Theme model
             let element = app.Program.View model ignore
             let started = Diagnostics.Stopwatch.StartNew()
@@ -737,6 +755,23 @@ module App =
 
                             app.Program.View model dispatch }
 
+        let mutable knownSize: Size option = None
+
+        let tellSize () =
+            let size = scaledWindow.Metrics.LogicalSize
+
+            match send with
+            | Some dispatch when knownSize <> Some size ->
+                knownSize <- Some size
+                app.Resized size |> Option.iter dispatch
+            | _ -> ()
+
+        use _ =
+            window.WindowEvents.Subscribe(fun event ->
+                match event with
+                | MetricsChanged _ -> tellSize ()
+                | _ -> ())
+
         // Set as the model changes, not in the view: the frame reads the metrics before it
         // computes the view, and both must use the same scale.
         let program =
@@ -746,13 +781,25 @@ module App =
                         let model, command = program.Init()
                         scale <- app.Scale model
                         applyWindow model
-                        model, command @ [ (fun dispatch -> send <- Some dispatch) ]
+
+                        let start (dispatch: 'msg -> unit) =
+                            send <- Some dispatch
+                            tellSize ()
+
+                        model, command @ [ start ]
                 Update =
                     fun message model ->
                         let next, command = program.Update message model
-                        scale <- app.Scale next
+                        let nextScale = app.Scale next
+                        let rescaled = nextScale <> scale
+                        scale <- nextScale
                         applyWindow next
-                        next, command }
+
+                        next,
+                        (if rescaled then
+                             command @ [ (fun _ -> tellSize ()) ]
+                         else
+                             command) }
 
         let mutable automationRef: Automation<'model, 'msg> option = None
 
@@ -822,7 +869,7 @@ module App =
 
         let mapInput event =
             match event with
-            | Key key when key.Key = F12 && not key.IsRepeat ->
+            | Key key when app.CaptureKey && key.Key = F12 && not key.IsRepeat ->
                 let directory = captureDirectory ()
                 Directory.CreateDirectory directory |> ignore
 

@@ -27,9 +27,24 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - `App.withWindowTitle` reads the title from the model, `App.withCloseRequest`
   lets a program ask before it closes, and `App.withDroppedFile` receives files
   dropped on the window.
+- `App.withResized` tells the program the size of its window, for views that change
+  with the width; scenes get the size they are drawn at. `App.withCaptureKey false`
+  frees F12 in applications that ship.
 - `onWheel` gives an element the whole wheel event, with both axes and modifiers.
 - `PageUp` and `PageDown` keys. The keypad's Enter is `Enter` on the desktop too,
-  as it already was on Android.
+  as it already was on Android. The punctuation keys (`Equals`, `Minus`, `Comma`,
+  `Period`, `Slash`, brackets and so on) exist too, for shortcuts such as `Ctrl+=`.
+- `Dialog.createFitted` makes a dialog as tall as its content. Its close button is
+  a quiet icon.
+- The mark of a `Checkbox` is a drawn check instead of the letter x, and an empty
+  one has a visible border.
+- `Fenix.Icons` has 66 more icons, for documents and tables.
+
+### Fixed
+
+- Two nested clips that do not touch drew without any clip; now they draw nothing.
+- `scripts/pack-local.sh` packed `Fenix.Gpu` without wgpu-native: a project cannot
+  reassign a property given with `-p:`. The script now checks the package.
 
 ### Engine
 

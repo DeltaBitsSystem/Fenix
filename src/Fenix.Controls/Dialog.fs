@@ -12,8 +12,10 @@ module Dialog =
     [<Literal>]
     let ModalKey = "controls.modal"
 
+    /// `fitted` is the largest size of a dialog as big as its content; without it the dialog fills the window up to its
+    /// usual size.
     let private createWith
-        (compact: bool)
+        (fitted: Size option)
         (title: string)
         (isOpen: bool)
         (props: Prop list)
@@ -44,18 +46,7 @@ module Dialog =
                   grow 1f ]
 
         let closeButton =
-            button
-                "x"
-                [ width 24f
-                  height 24f
-                  themed (fun theme ->
-                      [ background { Color = theme.Danger }
-                        textStyle
-                            { (toTextStyle theme.Text.Primary) with
-                                Size = 14f
-                                Color = theme.Text.OnAccent.Color } ])
-                  onFocus (fun () -> ())
-                  onClick onClose ]
+            Button.icon "Close" Icons.close [ width 28f; height 28f; onFocus (fun () -> ()); onClick onClose ]
 
         let header =
             { Element.Default with
@@ -79,7 +70,7 @@ module Dialog =
                 Style =
                     { LayoutProps.Default with
                         Direction = Direction.Column
-                        Grow = if compact then 0f else 1f
+                        Grow = if fitted.IsSome then 0f else 1f
                         Padding = Edges.Uniform 16f }
                 Children = [ content ] }
 
@@ -89,11 +80,16 @@ module Dialog =
                 Style =
                     { LayoutProps.Default with
                         Direction = Direction.Column
-                        Width = if compact then Some(Dim.Px 520f) else Some Dim.Fill
-                        Height = if compact then None else Some Dim.Fill
-                        MaxWidth = Some(if compact then 520f else 720f)
-                        MaxHeight = Some(if compact then 360f else 560f)
-                        Margin = Edges.Uniform(if compact then 24f else 48f)
+                        Width =
+                            Some(
+                                fitted
+                                |> Option.map (fun size -> Dim.Px size.Width)
+                                |> Option.defaultValue Dim.Fill
+                            )
+                        Height = if fitted.IsSome then None else Some Dim.Fill
+                        MaxWidth = Some(fitted |> Option.map _.Width |> Option.defaultValue 720f)
+                        MaxHeight = Some(fitted |> Option.map _.Height |> Option.defaultValue 560f)
+                        Margin = Edges.Uniform(if fitted.IsSome then 24f else 48f)
                         Overflow = Overflow.Hidden }
                 Children = [ header; contentBox ] }
             |> themed (fun theme ->
@@ -150,7 +146,7 @@ module Dialog =
                 Hidden = not isOpen }
 
     let create (title: string) (isOpen: bool) (props: Prop list) (onClose: unit -> unit) (content: Element) : Element =
-        createWith false title isOpen props onClose content
+        createWith None title isOpen props onClose content
 
     let createCompact
         (title: string)
@@ -159,4 +155,16 @@ module Dialog =
         (onClose: unit -> unit)
         (content: Element)
         : Element =
-        createWith true title isOpen props onClose content
+        createWith (Some { Width = 520f; Height = 360f }) title isOpen props onClose content
+
+    /// A dialog `width` wide and as tall as its content, up to `maxHeight`. Content that may be taller scrolls on its own.
+    let createFitted
+        (width: float32)
+        (maxHeight: float32)
+        (title: string)
+        (isOpen: bool)
+        (props: Prop list)
+        (onClose: unit -> unit)
+        (content: Element)
+        : Element =
+        createWith (Some { Width = width; Height = maxHeight }) title isOpen props onClose content

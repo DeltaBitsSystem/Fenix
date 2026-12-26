@@ -382,6 +382,28 @@ let tests =
                   expectPixel frame 2 2 (255, 0, 0, 255) 2
                   expectPixel frame 24 58 (255, 0, 0, 255) 2)
 
+          testCase "Clips that do not touch leave nothing to draw on" (fun _ ->
+              withFrame 64 64 (fun canvas ->
+                  canvas.Clear(Color.rgb 0uy 0uy 0uy)
+                  canvas.PushClip(rect 0f 0f 20.5f 64f)
+                  canvas.PushClip(rect 40.5f 0f 20f 64f)
+                  canvas.DrawRect(rect 0f 0f 64f 64f, fill (Color.rgb 255uy 0uy 0uy), None)
+                  canvas.DrawPath(Path.Circle(pt 32f 32f, 40f), fill (Color.rgb 0uy 255uy 0uy), None)
+
+                  canvas.DrawLine(
+                      pt 0f 32f,
+                      pt 64f 32f,
+                      { Width = 8f
+                        Color = Color.rgb 0uy 0uy 255uy }
+                  )
+
+                  canvas.PopClip()
+                  canvas.PopClip())
+              <| fun frame ->
+                  for x in 0..63 do
+                      expectPixel frame x 32 (0, 0, 0, 255) 0
+                      expectPixel frame x 10 (0, 0, 0, 255) 0)
+
           testCase "Multiply and Screen layers leave the base untouched where the layer is transparent" (fun _ ->
               blendProbe Multiply (fun frame ->
                   expectPixel frame 5 5 (200, 100, 50, 255) 1

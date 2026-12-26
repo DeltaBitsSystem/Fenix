@@ -7,11 +7,13 @@
   <Import Project="$(MSBuildThisFileDirectory)../../../native/webgpu/runtimes.props" />
   <PropertyGroup>
     <FenixRuntimes Condition="'$(FenixRuntimes)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</FenixRuntimes>
-    <FenixRuntimes Condition="'$(FenixRuntimes)' == 'all'">linux-x64;linux-arm64;win-x64;win-arm64;osx-x64;osx-arm64</FenixRuntimes>
+    <!-- FenixRuntimes given with -p: is a global property, which a project cannot reassign; "all" expands in one of our own. -->
+    <WantedRuntimes>$(FenixRuntimes)</WantedRuntimes>
+    <WantedRuntimes Condition="'$(FenixRuntimes)' == 'all'">linux-x64;linux-arm64;win-x64;win-arm64;osx-x64;osx-arm64</WantedRuntimes>
     <WgpuCache Condition="'$(WgpuCache)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))/.fenix/native/wgpu-$(WgpuVersion)</WgpuCache>
   </PropertyGroup>
   <ItemGroup>
-    <WantedRuntime Include="$(FenixRuntimes)" />
+    <WantedRuntime Include="$(WantedRuntimes)" />
     <UnwantedRuntime Include="@(WgpuRuntime)" />
     <UnwantedRuntime Remove="@(WantedRuntime)" />
     <WgpuRuntime Remove="@(UnwantedRuntime)" />

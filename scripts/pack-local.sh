@@ -13,6 +13,14 @@ mkdir -p "$feed"
 echo "Packing Fenix $version into $feed"
 dotnet pack "$root/Fenix.Packages.slnf" -c Release -o "$feed" -p:Version="$version" -p:FenixRuntimes=all -nologo -v:q
 
+# An app that uses the feed gets wgpu-native from this package and from nowhere else.
+for library in linux-x64/native/libwgpu_native.so win-x64/native/wgpu_native.dll osx-arm64/native/libwgpu_native.dylib; do
+    if ! unzip -Z1 "$feed/Fenix.Gpu.$version.nupkg" | grep -qx "runtimes/$library"; then
+        echo "Fenix.Gpu $version was packed without runtimes/$library" >&2
+        exit 1
+    fi
+done
+
 ls "$feed"/*.nupkg | sed -E 's/.*\.([0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+)\.nupkg$/\1/' | sort -u | head -n -"$keep" |
     while read -r old; do rm -f "$feed"/*."$old".nupkg "$feed"/*."$old".snupkg; done
 

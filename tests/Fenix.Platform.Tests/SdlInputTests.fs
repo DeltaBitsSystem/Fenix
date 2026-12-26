@@ -76,6 +76,8 @@ let tests =
 
           test "key events preserve native code, repeat flag and timestamp" {
               let event = SdlInput.mapKeyEvent 4 0x61 0x0003 true 123L
+              Expect.equal (SdlInput.mapKeyEvent 48 0x2B 0 false 0L).Key Equals "The + of a Spanish keyboard"
+              Expect.equal (SdlInput.mapKeyEvent 56 0x2D 0 false 0L).Key Minus "The - of a Spanish keyboard"
               Expect.equal event.Key KeyA "physical key"
               Expect.equal event.NativeCode 0x61 "native keycode"
               Expect.isTrue event.IsRepeat "repeat"

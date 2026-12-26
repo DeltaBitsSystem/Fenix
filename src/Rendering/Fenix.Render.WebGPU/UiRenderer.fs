@@ -853,20 +853,15 @@ type WebGpuUiRenderer
           Width = maxX - minX
           Height = maxY - minY }
 
-    let intersect (a: Rect) (b: Rect) : Rect option =
+    /// What two clips share. Clips that do not touch share an empty rectangle, never "no clip".
+    let intersect (a: Rect) (b: Rect) : Rect =
         let x0 = max a.X b.X
         let y0 = max a.Y b.Y
-        let x1 = min a.Right b.Right
-        let y1 = min a.Bottom b.Bottom
 
-        if x1 <= x0 || y1 <= y0 then
-            None
-        else
-            Some
-                { X = x0
-                  Y = y0
-                  Width = x1 - x0
-                  Height = y1 - y0 }
+        { X = x0
+          Y = y0
+          Width = max 0f (min a.Right b.Right - x0)
+          Height = max 0f (min a.Bottom b.Bottom - y0) }
 
     let scissorFor (clip: Rect option) =
         match clip with
@@ -875,6 +870,11 @@ type WebGpuUiRenderer
               MinY = 0
               MaxX = width
               MaxY = height }
+        | Some rect when rect.Width <= 0f || rect.Height <= 0f ->
+            { MinX = 0
+              MinY = 0
+              MaxX = 0
+              MaxY = 0 }
         | Some rect ->
             let x0 = max 0 (int (MathF.Floor(rect.X * scale)))
             let y0 = max 0 (int (MathF.Floor(rect.Y * scale)))
@@ -903,7 +903,10 @@ type WebGpuUiRenderer
             lastBindGroup <- group
 
     let setScissor (pass: RenderPass) (scissor: Scissor) =
-        pass.SetScissor(scissor.MinX, scissor.MinY, max 1 scissor.Width, max 1 scissor.Height)
+        if scissor.Width <= 0 || scissor.Height <= 0 then
+            pass.SetScissor(0, 0, 0, 0)
+        else
+            pass.SetScissor(scissor.MinX, scissor.MinY, scissor.Width, scissor.Height)
 
     let flushQuads () =
         match activeQuad with
@@ -2312,7 +2315,7 @@ type WebGpuUiRenderer
 
             let clip =
                 match state.Clip with
-                | Some current -> intersect current bounds
+                | Some current -> Some(intersect current bounds)
                 | None -> Some bounds
 
             states.Add state
@@ -2682,7 +2685,7 @@ type WebGpuUiRenderer
 
             let clip =
                 match state.Clip with
-                | Some current -> intersect current transformed
+                | Some current -> Some(intersect current transformed)
                 | None -> Some transformed
 
             states.Add state
@@ -2763,7 +2766,7 @@ type WebGpuUiRenderer
                     let transformed = transformRect state.Transform rect
 
                     (match state.Clip with
-                     | Some current -> intersect current transformed
+                     | Some current -> Some(intersect current transformed)
                      | None -> Some transformed)
                 | None -> state.Clip
 
