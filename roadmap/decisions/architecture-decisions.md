@@ -809,3 +809,20 @@
 - Consequences: replays give the same bytes on the same machine, which tests
   hold. Other GPUs may differ in rounding. Contents of multisampled and stencil
   textures cannot be saved, and the capture says so.
+
+## ADR-0032 — Detail follows the picture
+
+- Status: accepted (2026-12-26).
+- Context: FootballEngine drew six million triangles for a view of its stands and
+  estimated ambient occlusion for every pixel at full size. On a mid-range card
+  (RX 5500) that alone kept it under 80 frames a second at 2560x1440.
+- Decision:
+  1. Levels of a mesh are index buffers over its own vertices
+     (`MeshSimplifier`), each with its error in metres. `DetailLevel` picks one by
+     how many pixels that error covers. Distances are not part of the contract:
+     they are wrong as soon as the lens or the resolution changes.
+  2. `HdrOutputPass` estimates occlusion at half size in passes of its own and
+     enlarges it by depth. `Prepare` returns those passes with the bloom's.
+- Consequences: levels are built when a mesh loads (a tenth of a second for the
+  whole crowd of FootballEngine), not stored in assets. Occlusion finer than two
+  pixels is lost.

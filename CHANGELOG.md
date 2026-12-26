@@ -30,7 +30,12 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   now return passes (ADR-0030, [docs/frames.md](docs/frames.md)).
 - `FrameCapture` saves a frame to a file and `FrameReplay` and
   `tools/Fenix.Replay` draw it again without the game, up to any step, with GPU
-  times and editable shaders (ADR-0031).
+  times and editable shaders (ADR-0031). `--with <folder>` replaces files of a
+  capture, to time a changed shader without the game.
+- `MeshSimplifier` makes coarser levels of a mesh over its own vertices, and
+  `DetailLevel` picks one by its size in the picture (ADR-0032).
+- `HdrOutputPass` estimates ambient occlusion at half size, in passes of its own;
+  `Prepare(scene, depth)` replaces `Bloom(scene)` (ADR-0032).
 - `GpuPassTimer` measures GPU time per pass with timestamp queries and
   asynchronous readback; `FrameTiming`, `FrameTimingWindow` and
   `FrameRateMeter` (in `Fenix.Render`) report frames (ADR-0025).

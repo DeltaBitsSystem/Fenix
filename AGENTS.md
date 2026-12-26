@@ -242,7 +242,7 @@ src/
 - `src/Gpu/Fenix.Gpu/ShaderLibrary.fs` — WGSL modules with `#import`, typed constants, source-mapped errors; `UniformLayout`
 
 ### Engine
-- `engine/src/Fenix.Engine.Core/` — GPU-free engine core: scene, culling, skeleton, motion index, inertializer, RNG, SIMD, `Cloth`, `AssetFile` and `ChunkFile`
+- `engine/src/Fenix.Engine.Core/` — GPU-free engine core: scene, culling, skeleton, motion index, inertializer, RNG, SIMD, `Cloth`, `MeshSimplifier` and `DetailLevel` (levels chosen by size in the picture), `AssetFile` and `ChunkFile`
 - `engine/src/Fenix.Engine.Render.WebGPU/` — `SceneRenderer` (reference renderer), `DirectionalShadowPass`, `HdrOutputPass`, `SceneTargets`: blocks that return the passes of a `FrameGraph`
 - FootballEngine's `FootballEngine.Match3D` is the reference consumer; a capability it needs and others could use belongs here, not in the game
 - `src/Platform/Fenix.Platform/Contracts.fs` — IWindow, IApplicationHost, IFrameScheduler, IDispatcher, services
