@@ -489,7 +489,7 @@ module Paint =
             | Some(:? bool as value) -> value
             | _ -> false
 
-        if focused then
+        if focused && not (element.Extra.ContainsKey ElementKeys.DrawsOwnFocus) then
             let theme = element.Theme |> Option.defaultValue Theme.Default
             let offset = theme.Focus.Offset
 

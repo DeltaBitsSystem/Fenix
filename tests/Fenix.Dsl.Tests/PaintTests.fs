@@ -380,6 +380,19 @@ let tests =
                     Width = 98f
                     Height = 48f }
                   "Ring is inset by one pixel"
+
+              calls.Value <- []
+
+              Fenix.Dsl.Paint.paint
+                  (fun _ _ ->
+                      { Width = 80f
+                        Height = 16f
+                        Baseline = 13f })
+                  canvas
+                  (Props.drawsOwnFocus elem)
+                  result
+
+              Expect.equal calls.Value.Length 1 "An element that shows its own focus gets its background and no ring"
           }
           test "paint renders wrapped lines in order" {
               let calls = ref []

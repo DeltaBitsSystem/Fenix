@@ -666,6 +666,9 @@ module ElementKeys =
     let IsFocused = "element.isFocused"
 
     [<Literal>]
+    let DrawsOwnFocus = "element.drawsOwnFocus"
+
+    [<Literal>]
     let StateBinder = "element.stateBinder"
 
     [<Literal>]

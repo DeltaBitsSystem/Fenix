@@ -32,6 +32,13 @@ module Props =
     let role value : Prop =
         withSemantics (fun s -> { s with Role = Some value })
 
+    /// Leaves out the focus ring, for an element that shows where the keyboard is by itself, such as a caret or the
+    /// selected cell of a grid. It has to show it: without either, a keyboard user is lost.
+    let drawsOwnFocus: Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.DrawsOwnFocus, box true) }
+
     let accessibleName value : Prop =
         withSemantics (fun s -> { s with Name = Some value })
 
