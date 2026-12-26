@@ -112,4 +112,16 @@ let tests =
 
               for triangle in triangles positions level do
                   Expect.equal (Math.Sign(outward triangle)) facing "every face still looks outward"
+          }
+          test "a level is chosen by its size in the picture, not by its distance" {
+              let errors = [| 0f; 0.01f; 0.04f |]
+
+              let at height distance =
+                  DetailLevel.pixelsPerMetre height 0.6f distance |> DetailLevel.choose 1f errors
+
+              Expect.equal (at 1440 5f) 0 "close by"
+              Expect.isGreaterThan (at 1440 40f) 0 "farther away"
+              Expect.equal (at 1440 1000f) 2 "the coarsest far away"
+              Expect.isGreaterThan (at 360 20f) (at 1440 20f) "a small picture needs less at the same distance"
+              Expect.equal (DetailLevel.choose 1f [| 5f |] 1000f) 0 "the first is always allowed"
           } ]
