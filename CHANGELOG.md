@@ -20,6 +20,17 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   (ADR-0026). Entries below that mention them describe removed code.
 - Removed `StudioIcon` with its bitmaps (use `Fenix.Icons`) and `Theme.Terminal`.
 
+### Desktop applications
+
+- System file dialogs: `IWindow.FileDialogs` and the `FileDialog` commands open,
+  save and choose folders, over SDL3 on the desktop and scripted in headless tests.
+- `App.withWindowTitle` reads the title from the model, `App.withCloseRequest`
+  lets a program ask before it closes, and `App.withDroppedFile` receives files
+  dropped on the window.
+- `onWheel` gives an element the whole wheel event, with both axes and modifiers.
+- `PageUp` and `PageDown` keys. The keypad's Enter is `Enter` on the desktop too,
+  as it already was on Android.
+
 ### Engine
 
 - `Fenix.Gpu` calls wgpu-native 29 through bindings generated from its C headers.

@@ -5,6 +5,10 @@ open System.Runtime.InteropServices
 [<Struct; StructLayout(LayoutKind.Sequential)>]
 type internal SdlRect = { X: int; Y: int; W: int; H: int }
 
+/// `userData`, a null ended list of UTF-8 paths and the index of the filter in use.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type internal SdlDialogCallback = delegate of nativeint * nativeint * int -> unit
+
 module internal SdlNative =
     [<Literal>]
     let Library = "SDL3"
@@ -115,6 +119,9 @@ module internal SdlNative =
     let EventPenAxis = 0x1307u
 
     [<Literal>]
+    let EventDropFile = 0x1000u
+
+    [<Literal>]
     let EventUser = 0x8000u
 
     let eventSize = 128
@@ -131,6 +138,36 @@ module internal SdlNative =
         match Marshal.PtrToStringUTF8(SDL_GetError()) with
         | null -> ""
         | message -> message
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_ShowOpenFileDialog(
+        SdlDialogCallback callback,
+        nativeint userData,
+        nativeint window,
+        nativeint filters,
+        int filterCount,
+        nativeint location,
+        [<MarshalAs(UnmanagedType.I1)>] bool allowMany
+    )
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_ShowSaveFileDialog(
+        SdlDialogCallback callback,
+        nativeint userData,
+        nativeint window,
+        nativeint filters,
+        int filterCount,
+        nativeint location
+    )
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_ShowOpenFolderDialog(
+        SdlDialogCallback callback,
+        nativeint userData,
+        nativeint window,
+        nativeint location,
+        [<MarshalAs(UnmanagedType.I1)>] bool allowMany
+    )
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern uint32 SDL_RegisterEvents(int numevents)

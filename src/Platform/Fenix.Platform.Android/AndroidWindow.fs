@@ -282,6 +282,10 @@ type AndroidWindow(context: Context, initialTitle: string) =
         member _.WindowEvents = windowEvents.Publish
         member _.InputEvents = inputEvents.Publish
         member _.Clipboard = clipboard
+
+        member _.FileDialogs =
+            FileDialogs.unavailable "File dialogs are not implemented on Android."
+
         member _.Cursor = cursorService
         member _.TextInput = textInput
         member _.Dispatcher = dispatcher :> IDispatcher

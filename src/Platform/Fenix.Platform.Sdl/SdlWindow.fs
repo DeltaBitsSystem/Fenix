@@ -210,6 +210,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
 
     let dispatcher = SdlDispatcher(loop.Wake)
     let clipboard = SdlClipboard() :> IClipboard
+    let fileDialogs = SdlFileDialogs(nativeWindow, dispatcher) :> IFileDialogs
     let cursorService = SdlCursorService()
     let textInputService = SdlTextInputService(nativeWindow) :> ITextInputService
     let frameEvents = new Event<int64 * TimeSpan>()
@@ -459,6 +460,11 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
 
                 mouseButtons <- pointer.Buttons
                 publishInput (Pointer pointer)
+        | SdlNative.EventDropFile ->
+            match readUtf8 40 with
+            | null
+            | "" -> ()
+            | path -> windowEvents.Trigger(FileDropped path)
         | SdlNative.EventMouseWheel ->
             let delta = SdlInput.mapWheelDelta (readInt 32) (readFloat 24) (readFloat 28)
 
@@ -677,6 +683,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
         member _.WindowEvents = windowEvents.Publish
         member _.InputEvents = inputEvents.Publish
         member _.Clipboard = clipboard
+        member _.FileDialogs = fileDialogs
         member _.Cursor = cursorService :> ICursorService
         member _.TextInput = textInputService
         member _.Dispatcher = dispatcher :> IDispatcher

@@ -164,6 +164,8 @@ module internal AndroidKeyMap =
         | Keycode.DpadRight -> ArrowRight
         | Keycode.MoveHome -> Home
         | Keycode.MoveEnd -> End
+        | Keycode.PageUp -> PageUp
+        | Keycode.PageDown -> PageDown
         | Keycode.Insert -> Insert
         | other -> Unknown(int other)
 

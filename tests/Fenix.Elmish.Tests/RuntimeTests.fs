@@ -601,6 +601,33 @@ let tests =
               Expect.equal secondLeaves 1 "Second element left when the pointer exits"
           }
 
+          test "onWheel receives both axes and wins over an outer onScroll" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable wheels = []
+              let mutable scrolls = 0
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame = once (fun () -> window.PublishInput(wheelEvent { X = 5f; Y = 5f } 4f 2.5f))
+                  )
+
+              let view (_: int) (_: int -> unit) =
+                  vstack
+                      [ onScroll (fun _ -> scrolls <- scrolls + 1) ]
+                      [ vstack
+                            [ onWheel (fun pointer -> wheels <- pointer.WheelDelta :: wheels) ]
+                            [ text "child" [ textStyle TextStyle.Default; key "child" ] ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> 0, Cmd.none) (fun (msg: int) model -> model + msg, Cmd.none) view
+
+              Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
+
+              Expect.equal wheels [ { X = 4f; Y = 2.5f } ] "The whole delta arrives"
+              Expect.equal scrolls 0 "The outer handler does not scroll as well"
+          }
+
           test "wheel scrolls the nearest handler in the hit chain" {
               use app = new HeadlessApplicationHost()
               let window = createWindow app

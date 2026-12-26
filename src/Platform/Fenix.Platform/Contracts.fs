@@ -34,6 +34,8 @@ type WindowEvent =
     | VisibilityChanged of bool
     | CloseRequested of request: CloseRequest
     | SurfaceChanged of SurfaceState
+    /// A file dropped on the window, as a full path. Several files arrive one by one.
+    | FileDropped of path: string
 
 type PointerKind =
     | Mouse
@@ -120,6 +122,7 @@ and IWindow =
     abstract member WindowEvents: IObservable<WindowEvent>
     abstract member InputEvents: IObservable<InputEvent>
     abstract member Clipboard: IClipboard
+    abstract member FileDialogs: IFileDialogs
     abstract member Cursor: ICursorService
     abstract member TextInput: ITextInputService
     abstract member Dispatcher: IDispatcher

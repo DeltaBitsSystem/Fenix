@@ -86,6 +86,26 @@ type HeadlessTextInputService() =
 
         member _.Stop() = started <- false
 
+/// Dialogs a test answers in advance; without an answer the user cancels.
+type HeadlessFileDialogs() =
+    let answers = Queue<FileDialogResult>()
+    let requests = List<FileDialogRequest>()
+
+    member _.Answer result = answers.Enqueue result
+
+    /// What was asked, oldest first.
+    member _.Requests = List.ofSeq requests
+
+    interface IFileDialogs with
+        member _.Show request =
+            requests.Add request
+
+            Task.FromResult(
+                match answers.TryDequeue() with
+                | true, answer -> answer
+                | _ -> Cancelled
+            )
+
 type HeadlessWindow(id, title, size) =
     let dispatcher = HeadlessDispatcher()
 
@@ -102,6 +122,7 @@ type HeadlessWindow(id, title, size) =
     let inputEvents = new Event<InputEvent>()
     let scheduler = HeadlessScheduler()
     let clipboard = Clipboard() :> IClipboard
+    let fileDialogs = HeadlessFileDialogs()
     let cursorService = HeadlessCursorService()
     let textInputService = HeadlessTextInputService()
     let mutable disposed = false
@@ -118,6 +139,7 @@ type HeadlessWindow(id, title, size) =
     member _.Scheduler = scheduler
     member _.IsClosed = closed
     member _.CursorService = cursorService
+    member _.FileDialogs = fileDialogs
     member _.TextInputService = textInputService
 
     /// The last picture given to the window, as width, height and RGBA8 rows.
@@ -148,6 +170,7 @@ type HeadlessWindow(id, title, size) =
         member _.WindowEvents = windowEvents.Publish
         member _.InputEvents = inputEvents.Publish
         member _.Clipboard = clipboard
+        member _.FileDialogs = fileDialogs :> IFileDialogs
         member _.Cursor = cursorService :> ICursorService
         member _.TextInput = textInputService :> ITextInputService
         member _.Dispatcher = dispatcher

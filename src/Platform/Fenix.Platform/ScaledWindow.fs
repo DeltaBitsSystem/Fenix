@@ -68,6 +68,7 @@ module ScaledWindow =
             member _.WindowEvents = windowEvents
             member _.InputEvents = inputEvents
             member _.Clipboard = window.Clipboard
+            member _.FileDialogs = window.FileDialogs
             member _.Cursor = window.Cursor
             member _.TextInput = window.TextInput
             member _.Dispatcher = window.Dispatcher

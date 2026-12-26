@@ -1,5 +1,7 @@
 module Fenix.Platform.Tests.ServiceTests
 
+open System
+open System.Runtime.InteropServices
 open System.Threading
 open Expecto
 open Fenix.Core
@@ -72,4 +74,41 @@ let tests =
               Expect.equal (SdlInput.mapCursor Cursor.ResizeHorizontal) (Some 7) "Horizontal resize"
               Expect.equal (SdlInput.mapCursor Cursor.ResizeVertical) (Some 8) "Vertical resize"
               Expect.equal (SdlInput.mapCursor Cursor.Hidden) None "Hidden needs explicit hide"
+          }
+
+          test "SDL dialog answers become results" {
+              let read paths =
+                  let texts = paths |> List.map Marshal.StringToCoTaskMemUTF8
+                  let list = Marshal.AllocCoTaskMem((texts.Length + 1) * IntPtr.Size)
+
+                  texts @ [ nativeint 0 ]
+                  |> List.iteri (fun index text -> Marshal.WriteIntPtr(list, index * IntPtr.Size, text))
+
+                  let result = SdlDialogAnswer.read list (fun () -> "unused")
+                  texts |> List.iter Marshal.FreeCoTaskMem
+                  Marshal.FreeCoTaskMem list
+                  result
+
+              Expect.equal (read [ "/a/año.txt"; "/b" ]) (Chosen [ "/a/año.txt"; "/b" ]) "paths"
+              Expect.equal (read []) Cancelled "an empty list is a cancelled dialog"
+
+              Expect.equal
+                  (SdlDialogAnswer.read (nativeint 0) (fun () -> "why"))
+                  (Unavailable "why")
+                  "no list is a failure"
+          }
+
+          test "SDL dialog filters are written as name and pattern pairs" {
+              let call =
+                  SdlDialogCall
+                      [ { Name = "Sheets"
+                          Extensions = [ "xlsx"; "csv" ] }
+                        { Name = "All"; Extensions = [] } ]
+
+              let at index =
+                  Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(call.Filters, index * IntPtr.Size))
+
+              Expect.equal [ at 0; at 1; at 2; at 3 ] [ "Sheets"; "xlsx;csv"; "All"; "*" ] "filters"
+              call.Finish Cancelled
+              Expect.equal call.Task.Result Cancelled "finished"
           } ]

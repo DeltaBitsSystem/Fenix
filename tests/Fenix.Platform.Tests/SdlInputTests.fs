@@ -43,6 +43,9 @@ let tests =
               Expect.equal (SdlInput.mapScancode 74) Home "Home"
               Expect.equal (SdlInput.mapScancode 76) Delete "Delete"
               Expect.equal (SdlInput.mapScancode 77) End "End"
+              Expect.equal (SdlInput.mapScancode 75) PageUp "Page up"
+              Expect.equal (SdlInput.mapScancode 78) PageDown "Page down"
+              Expect.equal (SdlInput.mapScancode 88) Enter "Keypad enter types what Enter does"
               Expect.equal (SdlInput.mapScancode 79) ArrowRight "Right"
               Expect.equal (SdlInput.mapScancode 80) ArrowLeft "Left"
               Expect.equal (SdlInput.mapScancode 81) ArrowDown "Down"
@@ -57,7 +60,7 @@ let tests =
           test "unmapped scancodes stay unknown and preserve the native scancode" {
               Expect.equal (SdlInput.mapScancode 0) (Unknown 0) "unknown scancode"
               Expect.equal (SdlInput.mapScancode 57) (Unknown 57) "caps lock has no contract case"
-              Expect.equal (SdlInput.mapScancode 88) (Unknown 88) "keypad enter is not Enter"
+              Expect.equal (SdlInput.mapScancode 83) (Unknown 83) "num lock has no contract case"
               Expect.equal (SdlInput.mapScancode 400) (Unknown 400) "reserved scancode"
           }
 

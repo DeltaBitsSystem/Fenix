@@ -121,6 +121,7 @@ module Render =
 
         Logger.info LogArea.Render (obj ()) "Render loop starting"
         Clipboard.attach window.Clipboard
+        FileDialog.attach window.FileDialogs
 
         let layoutLock = obj ()
         let mutable layoutSnapshot: (Element * LayoutResult) option = None
@@ -712,7 +713,18 @@ module Render =
                 else
                     pointer.WheelDelta.X
 
-            scrollAtPosition pointer.Position delta
+            let target =
+                pointerChain pointer.Position
+                |> List.tryFind (fun element -> element.OnWheel.IsSome || element.OnScroll.IsSome)
+
+            match target with
+            | Some { OnWheel = Some handler } ->
+                handler pointer
+                true
+            | Some { OnScroll = Some handler } ->
+                handler delta
+                true
+            | _ -> false
 
         let routeTouch (pointer: PointerEvent) =
             let mutable handled = false

@@ -94,12 +94,15 @@ module internal SdlInput =
         | 69 -> F12
         | 73 -> Insert
         | 74 -> Home
+        | 75 -> PageUp
         | 76 -> Delete
         | 77 -> End
+        | 78 -> PageDown
         | 79 -> ArrowRight
         | 80 -> ArrowLeft
         | 81 -> ArrowDown
         | 82 -> ArrowUp
+        | 88 -> Enter
         | other -> Unknown other
 
     let mapModifiers (modifiers: int) : KeyModifiers =

@@ -8,6 +8,7 @@
     <Compile Include="Harness.fs" />
     <Compile Include="RuntimeTests.fs" />
     <Compile Include="ClipboardTests.fs" />
+    <Compile Include="FileDialogTests.fs" />
     <Compile Include="InteractionTests.fs" />
     <Compile Include="ShortcutTests.fs" />
     <Compile Include="ThemeTests.fs" />

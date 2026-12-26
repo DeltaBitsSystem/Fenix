@@ -343,6 +343,9 @@ type App<'model, 'msg> =
       Presentation: 'model -> FramePresentation
       Fullscreen: 'model -> bool
       Closing: 'model -> bool
+      WindowTitle: ('model -> string) option
+      CloseRequest: 'model -> 'msg option
+      DroppedFile: string -> 'msg option
       DeviceInput: (IDeviceInput -> unit) option
       MapInput: InputEvent -> 'msg option
       Scenes: Scene<'model, 'msg> list
@@ -368,6 +371,9 @@ module App =
           Presentation = fun _ -> FramePresentation.Default
           Fullscreen = fun _ -> false
           Closing = fun _ -> false
+          WindowTitle = None
+          CloseRequest = fun _ -> None
+          DroppedFile = fun _ -> None
           DeviceInput = None
           MapInput = fun _ -> None
           Scenes = []
@@ -397,6 +403,16 @@ module App =
 
     /// Closes the window, and so ends the program, once the model says so.
     let withClosing closing (app: App<'model, 'msg>) = { app with Closing = closing }
+
+    /// The window's title read from the model, such as the name of the open document.
+    let withWindowTitle title (app: App<'model, 'msg>) = { app with WindowTitle = Some title }
+
+    /// Asked when the user closes the window. A message keeps it open and is dispatched, so the program can offer to
+    /// save; `withClosing` closes it later without asking again.
+    let withCloseRequest request (app: App<'model, 'msg>) = { app with CloseRequest = request }
+
+    /// Turns the path of a file dropped on the window into a message. Several files arrive one by one.
+    let withDroppedFile map (app: App<'model, 'msg>) = { app with DroppedFile = map }
 
     /// Hands the window's raw keyboard and mouse to `attach` once, before the program starts.
     let withDeviceInput (attach: IDeviceInput -> unit) (app: App<'model, 'msg>) = { app with DeviceInput = Some attach }
@@ -615,6 +631,8 @@ module App =
 
         let mutable fullscreen = false
         let mutable closing = false
+        let mutable currentModel: 'model option = None
+        let mutable send: ('msg -> unit) option = None
 
         let applyWindow model =
             applyPresentation model
@@ -624,11 +642,36 @@ module App =
                 fullscreen <- wanted
                 window.SetFullscreen wanted
 
+            currentModel <- Some model
+
+            app.WindowTitle
+            |> Option.iter (fun title ->
+                let title = title model
+
+                if window.Title <> title then
+                    window.Title <- title)
+
             if not closing && app.Closing model then
                 closing <- true
                 window.Dispatcher.Post(fun () -> window.Close())
 
         applyPresentation initialModel
+
+        // An unattended run ends on time, with nobody there to answer a question.
+        let unattended =
+            not (String.IsNullOrEmpty(Environment.GetEnvironmentVariable "FENIX_QUIT_AFTER"))
+
+        use _ =
+            window.WindowEvents.Subscribe(fun event ->
+                match event, currentModel, send with
+                | CloseRequested request, Some model, Some dispatch when not closing && not unattended ->
+                    match app.CloseRequest model with
+                    | Some message ->
+                        request.Cancel()
+                        dispatch message
+                    | None -> ()
+                | FileDropped path, _, Some dispatch -> app.DroppedFile path |> Option.iter dispatch
+                | _ -> ())
 
         match app.DeviceInput, window with
         | Some attach, (:? IDeviceInput as device) -> attach device
@@ -653,6 +696,7 @@ module App =
                 member _.WindowEvents = scaledWindow.WindowEvents
                 member _.InputEvents = inputEvents
                 member _.Clipboard = window.Clipboard
+                member _.FileDialogs = window.FileDialogs
                 member _.Cursor = window.Cursor
                 member _.TextInput = window.TextInput
                 member _.Dispatcher = window.Dispatcher
@@ -702,7 +746,7 @@ module App =
                         let model, command = program.Init()
                         scale <- app.Scale model
                         applyWindow model
-                        model, command
+                        model, command @ [ (fun dispatch -> send <- Some dispatch) ]
                 Update =
                     fun message model ->
                         let next, command = program.Update message model
@@ -731,7 +775,10 @@ module App =
                                 eprintfn "Automation failed: %O" error
                                 exitCode <- 1
 
-                            window.Dispatcher.Post(fun () -> window.Close())
+                            window.Dispatcher.Post(fun () ->
+                                // A finished script ends the run whatever the program would ask a user.
+                                closing <- true
+                                window.Close())
                         }
                         :> Threading.Tasks.Task)
                     |> ignore

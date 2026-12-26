@@ -50,6 +50,8 @@ type Key =
     | ArrowRight
     | Home
     | End
+    | PageUp
+    | PageDown
     | Delete
     | Insert
     | F1

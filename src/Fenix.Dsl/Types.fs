@@ -567,44 +567,48 @@ type ElementKind =
 
 [<NoEquality; NoComparison>]
 type Element =
-    { Kind: ElementKind
-      Style: LayoutProps
-      Text: string option
-      TextStyle: TextStyle option
-      TextBlockData: TextBlockData option
-      Background: FillStyle option
-      Border: StrokeStyle option
-      CornerRadius: float32 option
-      OnClick: (unit -> unit) option
-      OnTextChanged: (string -> unit) option
-      OnTextCommitted: (string -> unit) option
-      OnValueChanged: (float32 -> unit) option
-      OnCheckedChanged: (bool -> unit) option
-      OnFocus: (unit -> unit) option
-      OnBlur: (unit -> unit) option
-      OnMouseEnter: (unit -> unit) option
-      OnMouseLeave: (unit -> unit) option
-      OnScroll: (float32 -> unit) option
-      OnPointerDown: (Point -> unit) option
-      OnPointerPressed: (Fenix.Platform.PointerEvent -> unit) option
-      OnPointerMove: (Point -> unit) option
-      OnPointerUp: (Point -> unit) option
-      OnKeyDown: (Fenix.Platform.Key -> Fenix.Platform.KeyModifiers -> unit) option
-      KeyRouting: KeyRouting
-      OnCopy: (unit -> string) option
-      OnCut: (unit -> string) option
-      OnPaste: (string -> unit) option
-      OnCompositionChanged: (Fenix.Platform.TextComposition -> unit) option
-      OnCompositionEnded: (unit -> unit) option
-      Children: Element list
-      Key: string option
-      Extra: Map<string, obj>
-      RenderCallback: (ICanvas -> Element -> LayoutResult -> (string -> TextStyle -> TextMetrics) -> unit) option
-      Theme: Theme option
-      Gradient: LinearGradient option
-      Shadow: Shadow option
-      Image: ImageHandle option
-      Semantics: Semantics }
+    {
+        Kind: ElementKind
+        Style: LayoutProps
+        Text: string option
+        TextStyle: TextStyle option
+        TextBlockData: TextBlockData option
+        Background: FillStyle option
+        Border: StrokeStyle option
+        CornerRadius: float32 option
+        OnClick: (unit -> unit) option
+        OnTextChanged: (string -> unit) option
+        OnTextCommitted: (string -> unit) option
+        OnValueChanged: (float32 -> unit) option
+        OnCheckedChanged: (bool -> unit) option
+        OnFocus: (unit -> unit) option
+        OnBlur: (unit -> unit) option
+        OnMouseEnter: (unit -> unit) option
+        OnMouseLeave: (unit -> unit) option
+        OnScroll: (float32 -> unit) option
+        /// The whole wheel event, with both axes and the modifiers. Takes the place of `OnScroll` for the wheel.
+        OnWheel: (Fenix.Platform.PointerEvent -> unit) option
+        OnPointerDown: (Point -> unit) option
+        OnPointerPressed: (Fenix.Platform.PointerEvent -> unit) option
+        OnPointerMove: (Point -> unit) option
+        OnPointerUp: (Point -> unit) option
+        OnKeyDown: (Fenix.Platform.Key -> Fenix.Platform.KeyModifiers -> unit) option
+        KeyRouting: KeyRouting
+        OnCopy: (unit -> string) option
+        OnCut: (unit -> string) option
+        OnPaste: (string -> unit) option
+        OnCompositionChanged: (Fenix.Platform.TextComposition -> unit) option
+        OnCompositionEnded: (unit -> unit) option
+        Children: Element list
+        Key: string option
+        Extra: Map<string, obj>
+        RenderCallback: (ICanvas -> Element -> LayoutResult -> (string -> TextStyle -> TextMetrics) -> unit) option
+        Theme: Theme option
+        Gradient: LinearGradient option
+        Shadow: Shadow option
+        Image: ImageHandle option
+        Semantics: Semantics
+    }
 
     static member Default =
         { Kind = Box
@@ -625,6 +629,7 @@ type Element =
           OnMouseEnter = None
           OnMouseLeave = None
           OnScroll = None
+          OnWheel = None
           OnPointerDown = None
           OnPointerPressed = None
           OnPointerMove = None
