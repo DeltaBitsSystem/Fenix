@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="FontTests.fs" />
+    <Compile Include="PdfTests.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Rendering\Fenix.Render.Pdf\Fenix.Render.Pdf.fsproj" />
+  </ItemGroup>
+</Project>

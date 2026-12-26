@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Main.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Controls\Fenix.Controls.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Elmish\Fenix.Elmish.fsproj" />
+    <ProjectReference Include="..\..\src\Platform\Fenix.Platform.Web\Fenix.Platform.Web.fsproj" />
+  </ItemGroup>
+</Project>

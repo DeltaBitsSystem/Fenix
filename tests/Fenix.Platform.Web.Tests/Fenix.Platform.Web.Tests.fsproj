@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="InputTests.fs" />
+    <Compile Include="CanvasTests.fs" />
+    <Compile Include="FileTests.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Platform\Fenix.Platform.Web\Fenix.Platform.Web.fsproj" />
+  </ItemGroup>
+</Project>

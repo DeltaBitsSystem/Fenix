@@ -8,6 +8,7 @@ open System.IO
 open System.Reflection
 open System.Runtime.InteropServices
 open Fenix.Core
+open Fenix.Fonts
 open Microsoft.FSharp.NativeInterop
 
 /// Minimal FreeType binding. Only the structures needed by the glyph rasterizer are
@@ -280,83 +281,6 @@ module internal FontConfig =
 type internal FontSource =
     | Bundled of resourceName: string
     | SystemFile of path: string
-
-module internal BundledFonts =
-    let private normalize (value: string) =
-        value.ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "")
-
-    let private uiFamilies =
-        set
-            [ "inter"
-              "systemui"
-              "arial"
-              "helvetica"
-              "segoeui"
-              "sfpro"
-              "ubuntu"
-              "roboto"
-              "cantarell"
-              "notosans"
-              "liberationsans"
-              "dejavusans"
-              "sansserif"
-              "sans" ]
-
-    let private monoFamilies =
-        set
-            [ "jetbrainsmono"
-              "monospace"
-              "mono"
-              "consolas"
-              "cascadiacode"
-              "menlo"
-              "couriernew"
-              "liberationmono"
-              "dejavusansmono"
-              "sfmono" ]
-
-    let private cache = Dictionary<string, byte[]>(StringComparer.Ordinal)
-
-    let private styleName (bold: bool) (italic: bool) =
-        match bold, italic with
-        | true, true -> "BoldItalic"
-        | true, false -> "Bold"
-        | false, true -> "Italic"
-        | false, false -> "Regular"
-
-    let private resourceName (family: string) (bold: bool) (italic: bool) =
-        $"Fenix.Render.WebGPU.Fonts.{family}-{styleName bold italic}.ttf"
-
-    let tryResolve (family: string) (bold: bool) (italic: bool) : string option =
-        let normalized = normalize family
-
-        if normalized = "barlowcondensed" then
-            let weight = if bold then "ExtraBold" else "SemiBold"
-            Some($"Fenix.Render.WebGPU.Fonts.BarlowCondensed-{weight}.ttf")
-        elif uiFamilies.Contains normalized then
-            Some(resourceName "Inter" bold italic)
-        elif monoFamilies.Contains normalized then
-            Some(resourceName "JetBrainsMono" bold italic)
-        else
-            None
-
-    let defaultResource (bold: bool) (italic: bool) = resourceName "Inter" bold italic
-
-    let read (resource: string) : byte[] =
-        lock cache (fun () ->
-            match cache.TryGetValue resource with
-            | true, bytes -> bytes
-            | _ ->
-                use stream = Assembly.GetExecutingAssembly().GetManifestResourceStream resource
-
-                if isNull stream then
-                    failwithf "Bundled font resource '%s' was not found." resource
-
-                use buffer = new MemoryStream()
-                stream.CopyTo buffer
-                let bytes = buffer.ToArray()
-                cache[resource] <- bytes
-                bytes)
 
 module internal FontFiles =
     let private aliases =

@@ -20,6 +20,16 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   (ADR-0026). Entries below that mention them describe removed code.
 - Removed `StudioIcon` with its bitmaps (use `Fenix.Icons`) and `Theme.Terminal`.
 
+### Web and documents
+
+- `Fenix.Platform.Web` runs programs in a browser, over WebAssembly and the page's
+  canvas: keyboard, composed text, pointer, touch, clipboard, file dialogs, dropped
+  files and folders that last between visits ([docs/web.md](docs/web.md)).
+- `Fenix.Render.Pdf` writes what a program draws as a PDF: a `PdfPage` has a size and
+  a function over `ICanvas`. Text stays text, with only the glyphs it uses.
+- `Fenix.Fonts` holds the bundled fonts, which `Fenix.Render.WebGPU` had, and
+  `TrueTypeFont`, which measures text and makes subsets without native code.
+
 ### Desktop applications
 
 - System file dialogs: `IWindow.FileDialogs` and the `FileDialog` commands open,

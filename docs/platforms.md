@@ -36,6 +36,7 @@ Status meanings:
 | macOS | — | CI authored, never executed |
 | Wayland | — | SDL backend starts, no native validation |
 | Android | 2026-12-10 | `Fenix.Android.slnx` built with 0 warnings/0 errors on `.NET 11.0.100` (API 37); `Sample.Counter.Android` deployed over wireless `adb` and validated live on `realme RMX5020` (Android 16, `arm64-v8a`) with WebGPU Vulkan (`wgpu-native` commit `33133da4` matching `Silk.NET.WebGPU` 2.23.0), FreeType, `Choreographer`, `SafeArea`, touch taps, scrolling, and background/foreground resume |
+| Web | 2026-12-26 | `Sample.Counter.Web` published and used in a Chromium browser: clicks, typing with accents, deleting, themes ([web.md](web.md)). No other browser, no phone |
 | iOS | — | Not started |
 
 ## Services

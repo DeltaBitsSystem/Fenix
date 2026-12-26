@@ -32,16 +32,21 @@
     <Project Path="src/Platform/Fenix.Platform/Fenix.Platform.fsproj" />
     <Project Path="src/Platform/Fenix.Platform.Headless/Fenix.Platform.Headless.fsproj" />
     <Project Path="src/Platform/Fenix.Platform.Sdl/Fenix.Platform.Sdl.fsproj" />
+    <Project Path="src/Platform/Fenix.Platform.Web/Fenix.Platform.Web.fsproj" />
     <Project Path="src/Presentation/Fenix.Presentation.WebGPU.Sdl/Fenix.Presentation.WebGPU.Sdl.fsproj" />
     <Project Path="src/Presentation/Fenix.Presentation/Fenix.Presentation.fsproj" />
     <Project Path="src/Rendering/Fenix.Render.WebGPU/Fenix.Render.WebGPU.fsproj" />
     <Project Path="src/Rendering/Fenix.Render/Fenix.Render.fsproj" />
+    <Project Path="src/Rendering/Fenix.Fonts/Fenix.Fonts.fsproj" />
+    <Project Path="src/Rendering/Fenix.Render.Pdf/Fenix.Render.Pdf.fsproj" />
     <Project Path="src/Gpu/Fenix.Gpu/Fenix.Gpu.fsproj" />
     <Project Path="src/Fenix.Controls/Fenix.Controls.fsproj" />
     <Project Path="src/Fenix.Icons/Fenix.Icons.fsproj" />
     <Project Path="src/Packages/Fenix.Desktop/Fenix.Desktop.fsproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Fenix.Platform.Web.Tests/Fenix.Platform.Web.Tests.fsproj" />
+    <Project Path="tests/Fenix.Render.Pdf.Tests/Fenix.Render.Pdf.Tests.fsproj" />
     <Project Path="tests/Fenix.Core.Tests/Fenix.Core.Tests.fsproj" />
     <Project Path="tests/Fenix.Dsl.Tests/Fenix.Dsl.Tests.fsproj" />
     <Project Path="tests/Fenix.Elmish.Tests/Fenix.Elmish.Tests.fsproj" />

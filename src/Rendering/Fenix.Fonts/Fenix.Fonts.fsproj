@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="TrueTypeFont.fs" />
+    <Compile Include="BundledFonts.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\assets\fonts\BarlowCondensed-SemiBold.ttf" LogicalName="Fenix.Fonts.BarlowCondensed-SemiBold.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\BarlowCondensed-ExtraBold.ttf" LogicalName="Fenix.Fonts.BarlowCondensed-ExtraBold.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\Inter-Regular.ttf" LogicalName="Fenix.Fonts.Inter-Regular.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\Inter-Bold.ttf" LogicalName="Fenix.Fonts.Inter-Bold.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\Inter-Italic.ttf" LogicalName="Fenix.Fonts.Inter-Italic.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\Inter-BoldItalic.ttf" LogicalName="Fenix.Fonts.Inter-BoldItalic.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-Regular.ttf" LogicalName="Fenix.Fonts.JetBrainsMono-Regular.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-Bold.ttf" LogicalName="Fenix.Fonts.JetBrainsMono-Bold.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-Italic.ttf" LogicalName="Fenix.Fonts.JetBrainsMono-Italic.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-BoldItalic.ttf" LogicalName="Fenix.Fonts.JetBrainsMono-BoldItalic.ttf" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\BarlowCondensed-LICENSE.txt" LogicalName="Fenix.Fonts.BarlowCondensed-LICENSE.txt" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\Inter-LICENSE.txt" LogicalName="Fenix.Fonts.Inter-LICENSE.txt" />
+    <EmbeddedResource Include="..\..\..\assets\fonts\JetBrainsMono-LICENSE.txt" LogicalName="Fenix.Fonts.JetBrainsMono-LICENSE.txt" />
+  </ItemGroup>
+</Project>

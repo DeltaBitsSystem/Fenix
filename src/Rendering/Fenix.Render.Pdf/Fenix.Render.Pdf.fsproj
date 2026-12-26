@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="PdfFile.fs" />
+    <Compile Include="PdfCanvas.fs" />
+    <Compile Include="PdfDocument.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />
+    <ProjectReference Include="..\Fenix.Fonts\Fenix.Fonts.fsproj" />
+    <ProjectReference Include="..\Fenix.Render\Fenix.Render.fsproj" />
+  </ItemGroup>
+</Project>

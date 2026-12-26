@@ -19,7 +19,7 @@ if grep -rE "Silk\.NET|\bWgpu\.|wgpu_native" src/ tests/ samples/ engine/ tools/
   exit 1
 fi
 
-for project in Core Layout Dsl Elmish Controls Platform; do
+for project in Core Layout Dsl Elmish Controls Platform Platform.Web Render.Pdf; do
   step "Tests (Fenix.$project.Tests)"
   dotnet run --project "tests/Fenix.$project.Tests"
 done
