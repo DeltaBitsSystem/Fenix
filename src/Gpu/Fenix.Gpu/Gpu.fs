@@ -681,6 +681,8 @@ type GpuDevice
         this.MapAndRead(source.Label, staging, 0UL, destination)
 
     member internal this.CopyForReadback(source: GpuBuffer, offsetBytes: uint64, staging: GpuBuffer, size: uint64) =
+        source.ThrowIfDisposed()
+
         this.SubmitOnce(fun encoder ->
             Wgpu.commandEncoderCopyBufferToBuffer (encoder, source.Handle, offsetBytes, staging.Handle, 0UL, size))
 

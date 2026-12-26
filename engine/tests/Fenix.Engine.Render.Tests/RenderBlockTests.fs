@@ -739,6 +739,58 @@ let tests =
                       (renderer.Stages |> Seq.map _.Name |> List.ofSeq)
                       [ "shadow"; "scene"; "bloom"; "output" ]
                       "each stage is timed")
+          }
+
+          test "a captured frame draws the same picture on another device" {
+              withGpu (fun gpu ->
+                  let scene =
+                      { Scene.Empty with
+                          Objects =
+                              [| { Mesh = Meshes.cube
+                                   Transform = Transform.At(Vector3(0f, 1f, 0f))
+                                   Material = Material.Diffuse(Vector3(0.9f, 0.4f, 0.2f)) } |]
+                          Shadow =
+                              Some
+                                  { Center = Vector3.Zero
+                                    Extent = 8f
+                                    Bias = 0.002f } }
+
+                  use renderer = new WebGpuSceneRenderer(gpu, (fun _ -> scene))
+
+                  use target =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "captured"
+                              160
+                              90
+                              (renderer :> ISceneRenderer).TargetFormat
+                              TextureUsage.RenderAttachment
+                      )
+
+                  let path = IO.Path.Combine(IO.Path.GetTempPath(), $"{Guid.NewGuid()}.fenixframe")
+
+                  try
+                      // The second frame keeps the static shadow map of the first, which the capture must save.
+                      for index in 1..2 do
+                          use encoder = GpuEncoder.Create(gpu, "captured")
+                          renderer.Record(encoder, target, scene)
+
+                          if index = 2 then
+                              FrameCapture.save path encoder
+
+                          encoder.Submit()
+
+                      let expected = gpu.ReadTexture target
+
+                      use other = GpuDevice.Create()
+                      use replay = FrameReplay.Open(other, path)
+                      let drawn = replay.Draw() |> Option.bind _.Texture
+                      other.ThrowIfValidationErrors()
+
+                      Expect.isEmpty replay.Missing "everything the frame reads was saved"
+                      Expect.equal (drawn |> Option.map other.ReadTexture) (Some expected) "the same bytes"
+                  finally
+                      IO.File.Delete path)
           } ]
 
 [<EntryPoint>]

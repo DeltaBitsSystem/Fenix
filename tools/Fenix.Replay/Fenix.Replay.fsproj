@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Fenix.Replay</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Gpu/Fenix.Gpu/Fenix.Gpu.fsproj" />
+    <ProjectReference Include="../../src/Rendering/Fenix.Render/Fenix.Render.fsproj" />
+  </ItemGroup>
+</Project>

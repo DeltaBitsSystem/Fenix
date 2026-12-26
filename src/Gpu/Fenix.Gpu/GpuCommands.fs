@@ -302,6 +302,33 @@ type FrameCommands internal () =
 
         add command
 
+    /// Records a command that came out of another list, checked like the original.
+    member internal this.Repeat(pass, command: GpuCommand) =
+        match command.Kind with
+        | GpuCommandKind.SetPipeline -> this.SetPipeline(pass, command.Resource)
+        | GpuCommandKind.SetBindGroup ->
+            let offset =
+                if command.A = 1 then
+                    ValueSome(uint32 command.Offset)
+                else
+                    ValueNone
+
+            this.SetBindGroup(pass, command.Slot, (command.Resource :?> GpuBindGroup), offset)
+        | GpuCommandKind.SetVertexBuffer ->
+            this.SetVertexBuffer(pass, command.Slot, (command.Resource :?> GpuBuffer), command.Offset, command.Size)
+        | GpuCommandKind.SetIndexBuffer ->
+            this.SetIndexBuffer(
+                pass,
+                (command.Resource :?> GpuBuffer),
+                enum<IndexFormat> command.A,
+                command.Offset,
+                command.Size
+            )
+        | GpuCommandKind.SetViewport
+        | GpuCommandKind.SetScissor
+        | GpuCommandKind.SetStencilReference -> this.SetState(pass, command)
+        | _ -> this.Work(pass, command)
+
     member internal _.Clear() =
         Array.Clear(commands, 0, count)
         count <- 0

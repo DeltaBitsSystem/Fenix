@@ -169,6 +169,7 @@ type RenderPass internal (encoder: GpuEncoder, pass: int) =
     member this.DrawIndexedIndirect(arguments: GpuBuffer, offset: uint64) =
         this.List.Work(pass, GpuCommand.indirect GpuCommandKind.DrawIndexedIndirect arguments offset)
 
+    member internal this.Repeat(command: GpuCommand) = this.List.Repeat(pass, command)
     member _.End() = encoder.EndRender pass
 
 /// One compute pass, recorded like `RenderPass`; `End` must be called exactly once.
@@ -193,6 +194,7 @@ and [<Struct>] ComputePass internal (encoder: GpuEncoder, pass: int) =
     member this.DispatchIndirect(arguments: GpuBuffer, offset: uint64) =
         this.List.Work(pass, GpuCommand.indirect GpuCommandKind.DispatchIndirect arguments offset)
 
+    member internal this.Repeat(command: GpuCommand) = this.List.Repeat(pass, command)
     member _.End() = encoder.EndCompute pass
 
 /// Records the passes and copies of one submission. One made with `GpuEncoder.Create` is submitted with

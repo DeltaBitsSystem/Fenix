@@ -21,6 +21,8 @@
     <Compile Include="GpuTiming.fs" />
     <Compile Include="FrameGraph.fs" />
     <Compile Include="FrameRenderer.fs" />
+    <Compile Include="StructuralJson.fs" />
+    <Compile Include="FrameCapture.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />

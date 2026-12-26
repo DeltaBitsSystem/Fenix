@@ -155,6 +155,16 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
 
     let presented = Event<int64>()
     let mutable presentedFrames = 0L
+
+    let requestedCapture =
+        match Environment.GetEnvironmentVariable "FENIX_GPU_CAPTURE" with
+        | null
+        | "" -> ValueNone
+        | path ->
+            match Int64.TryParse(Environment.GetEnvironmentVariable "FENIX_GPU_CAPTURE_FRAME") with
+            | true, number -> ValueSome struct (path, max 1L number)
+            | _ -> ValueSome struct (path, 60L)
+
     let viewportSync = obj ()
 
     let viewportFactories =
@@ -290,7 +300,19 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                   Elapsed = info.Elapsed }
         | None -> ()
 
+    let captureOnRequest () =
+        match requestedCapture with
+        | ValueSome struct (path, number) when presentedFrames + 1L = number ->
+            (FrameCapture.next device path)
+                .ContinueWith(fun (finished: Threading.Tasks.Task) ->
+                    match finished.Exception with
+                    | null -> Logger.info LogArea.Render (obj ()) $"Frame {number} captured in {path}."
+                    | error -> Logger.error LogArea.Render (obj ()) $"Frame capture failed: {error.InnerException}")
+            |> ignore
+        | _ -> ()
+
     let submit (current: GpuFrame) =
+        captureOnRequest ()
         current.Submit()
         presentedFrames <- presentedFrames + 1L
         recordPresentInterval ()
