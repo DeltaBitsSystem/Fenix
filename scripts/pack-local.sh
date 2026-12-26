@@ -15,6 +15,7 @@ dotnet pack "$root/Fenix.Packages.slnf" -c Release -o "$feed" -p:Version="$versi
 
 # The Android packages need the .NET Android workload, which most machines that pack do not have.
 if [[ "${FENIX_ANDROID:-0}" == 1 ]]; then
+    "$root/scripts/fetch-android-natives.sh"
     for project in src/Platform/Fenix.Platform.Android src/Presentation/Fenix.Presentation.WebGPU.Android; do
         dotnet pack "$root/$project" -c Release -o "$feed" -p:Version="$version" -nologo -v:q
     done

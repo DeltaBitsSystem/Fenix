@@ -38,6 +38,13 @@ find_ndk() {
     return 1
 }
 
+# A library of another release loads and then fails at its first call, so the one that is there has to be this one.
+wgpu_version="$(sed -n 's:.*<WgpuVersion>\(.*\)</WgpuVersion>.*:\1:p' "$root/native/webgpu/runtimes.props")"
+
+has_wgpu() {
+    [[ -f "$native_root/$1/libwgpu_native.so" && "$(cat "$native_root/$1/wgpu.version" 2>/dev/null)" == "$wgpu_version" ]]
+}
+
 # The same pinned release as the desktop: version and checksums come from native/webgpu/runtimes.props.
 fetch_wgpu() {
     local abi="$1" runtime="$2"
@@ -51,7 +58,8 @@ fetch_wgpu() {
     echo "$sum  $tmp_dir/$zip" | sha256sum -c --quiet
     unzip -qo "$tmp_dir/$zip" -d "$tmp_dir/$runtime"
     cp -f "$tmp_dir/$runtime/lib/libwgpu_native.so" "$native_root/$abi/libwgpu_native.so"
-    echo "Installed $native_root/$abi/libwgpu_native.so"
+    echo "$wgpu_version" >"$native_root/$abi/wgpu.version"
+    echo "Installed $native_root/$abi/libwgpu_native.so $wgpu_version"
 }
 
 ensure_freetype_source() {
@@ -158,7 +166,7 @@ for abi in $android_abis; do
             ;;
     esac
 
-    if [[ "$force_build" == "1" || ! -f "$native_root/$abi/libwgpu_native.so" ]]; then
+    if [[ "$force_build" == "1" ]] || ! has_wgpu "$abi"; then
         fetch_wgpu "$abi" "$runtime"
     fi
 

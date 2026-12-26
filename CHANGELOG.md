@@ -48,6 +48,8 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - Two nested clips that do not touch drew without any clip; now they draw nothing.
 - `scripts/pack-local.sh` packed `Fenix.Gpu` without wgpu-native: a project cannot
   reassign a property given with `-p:`. The script now checks the package.
+- `scripts/fetch-android-natives.sh` kept a wgpu-native of an older release; it now
+  fetches the pinned one again when the version changes.
 
 ### Engine
 
