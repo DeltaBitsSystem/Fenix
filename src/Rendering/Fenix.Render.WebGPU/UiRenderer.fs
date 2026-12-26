@@ -2701,7 +2701,7 @@ type WebGpuUiRenderer
 
             state <-
                 { state with
-                    Transform = Matrix3x2.Multiply(state.Transform, matrix) }
+                    Transform = Matrix3x2.Multiply(matrix, state.Transform) }
 
         member _.PopTransform() =
             if states.Count > 1 then

@@ -19,6 +19,7 @@ type ICanvas =
     abstract member DrawImage: ImageHandle * destRect: Rect -> unit
     abstract member PushClip: Rect -> unit
     abstract member PopClip: unit -> unit
+    /// Applies inside the transform in place, so a scene drawn under a scale is scaled whole.
     abstract member PushTransform: Matrix3x2 -> unit
     abstract member PopTransform: unit -> unit
     abstract member Save: unit -> int

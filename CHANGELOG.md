@@ -28,6 +28,7 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - `Fenix.Render.Pdf` writes what a program draws as a PDF: a `PdfPage` has a size and
   a function over `ICanvas`. Text stays text, with only the glyphs it uses.
 - `IconKind.Printer`.
+- Fixed: a transform pushed inside a scale or a turn applied outside of it in the WebGPU canvas.
 - `Fenix.Fonts` holds the bundled fonts, which `Fenix.Render.WebGPU` had, and
   `TrueTypeFont`, which measures text and makes subsets without native code.
 

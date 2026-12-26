@@ -223,6 +223,33 @@ let tests =
                   let translated = draw true
                   Expect.isTrue (translated.Pixels = aligned.Pixels) "Translation must not soften glyphs")
 
+          testCase "A transform applies inside the one in place" (fun _ ->
+              match tryGpu () with
+              | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
+              | Some gpu ->
+                  use gpu = gpu
+
+                  let square x y size (canvas: ICanvas) =
+                      canvas.DrawRect(
+                          { X = x
+                            Y = y
+                            Width = size
+                            Height = size },
+                          Some { Color = white },
+                          None
+                      )
+
+                  let nested =
+                      render gpu 80 80 (fun canvas ->
+                          canvas.PushTransform(System.Numerics.Matrix3x2.CreateScale 2f)
+                          canvas.PushTransform(System.Numerics.Matrix3x2.CreateTranslation(10f, 10f))
+                          square 0f 0f 10f canvas
+                          canvas.PopTransform()
+                          canvas.PopTransform())
+
+                  let expected = render gpu 80 80 (square 20f 20f 20f)
+                  Expect.isTrue (nested.Pixels = expected.Pixels) "The translation is scaled too")
+
           testCase "DrawText rasterizes bundled Inter glyphs" (fun _ ->
               match tryGpu () with
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
