@@ -132,6 +132,9 @@ and IWindow =
     abstract member Resize: Size -> unit
     /// Enters or leaves borderless fullscreen; ignored where windows are always fullscreen.
     abstract member SetFullscreen: bool -> unit
+    /// The picture the system shows for the window, as straight RGBA8 rows from the top. Ignored where the system takes
+    /// it from the installed application instead.
+    abstract member SetIcon: width: int * height: int * rgba: byte[] -> unit
     abstract member Close: unit -> unit
 
 and IApplicationHost =

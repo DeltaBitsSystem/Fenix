@@ -159,6 +159,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     let distance = sdRoundBox(input.local, input.halfSize, input.params.y);
     let aa = max(fwidth(distance), 0.0001);
+    let across = dpdx(input.uv);
+    let down = dpdy(input.uv);
 
     if (kind == 2) {
         coverage = textureSampleLevel(atlasTexture, atlasSampler, input.uv, 0.0).r;
@@ -172,7 +174,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         color = vec4<f32>(sampled.rgb, 1.0);
         coverage = 1.0;
     } else if (kind == 6) {
-        var sampled = textureSampleLevel(atlasTexture, atlasSampler, input.uv, 0.0);
+        var sampled = textureSampleGrad(atlasTexture, atlasSampler, input.uv, across, down);
 
         if (input.params.z > 0.0) {
             sampled = texel(atlasTexture, input.uv);
@@ -1696,7 +1698,8 @@ type WebGpuUiRenderer
                 Some entry
             | _ ->
                 imageMisses <- imageMisses + 1L
-                let bytes = int64 image.Width * int64 image.Height * 4L
+                let levels = ImageLevels.build image
+                let bytes = levels |> Array.sumBy (fun level -> level.Pixels.LongLength)
 
                 while gpuImageBytes + bytes > gpuImageBudget && evictOldestImage () do
                     ()
@@ -1709,14 +1712,18 @@ type WebGpuUiRenderer
                             image.Height
                             TextureFormat.Rgba8Unorm
                             (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
+                        |> TextureSpec.withMips levels.Length
                     )
 
                 try
-                    texture.Write(
-                        TextureRegion.rect 0 0 image.Width image.Height,
-                        image.Width * 4,
-                        ReadOnlySpan(image.Pixels)
-                    )
+                    levels
+                    |> Array.iteri (fun index level ->
+                        texture.Write(
+                            { TextureRegion.rect 0 0 level.Width level.Height with
+                                MipLevel = index },
+                            level.Width * 4,
+                            ReadOnlySpan level.Pixels
+                        ))
 
                     uploadBytes <- uploadBytes + bytes
                     let group = makeQuadBindGroup "ui image" texture.View dummyScene.View

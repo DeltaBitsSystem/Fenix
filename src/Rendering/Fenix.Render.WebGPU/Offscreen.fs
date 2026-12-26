@@ -4,13 +4,15 @@ namespace Fenix.Render.WebGPU
 
 open System
 open System.Collections.Generic
+open System.Numerics
 open Fenix.Core
 open Fenix.Gpu
 open Fenix.Render
 open Microsoft.FSharp.NativeInterop
 open Silk.NET.WebGPU
 
-/// Tightly packed, top-down RGBA8 pixels of one offscreen render.
+/// Tightly packed, top-down RGBA8 pixels of one offscreen render, with straight alpha: a job on a transparent background
+/// comes back with the uncovered pixels clear, ready for a PNG or a window icon.
 type OffscreenImage =
     { Width: int
       Height: int
@@ -86,6 +88,8 @@ type OffscreenCanvasRenderer(gpu: GpuDevice, format: TextureFormat) =
                 1f
 
         use encoder = GpuEncoder.Create(gpu, "offscreen canvas")
+        // The painter's own background decides what is opaque; the renderer's default is an opaque black for windows.
+        renderer.ClearColor <- Vector4.Zero
         renderer.BeginFrame(max 1f scale, destination.Width, destination.Height, NativePtr.nullPtr<TextureView>)
         let canvas = renderer :> ICanvas
         canvas.Clear background
@@ -108,6 +112,14 @@ type OffscreenCanvasRenderer(gpu: GpuDevice, format: TextureFormat) =
                 let red = pixels[offset + 2]
                 pixels[offset + 2] <- pixels[offset]
                 pixels[offset] <- red
+
+        // The target holds premultiplied colour, which would darken every soft edge in a file that expects straight alpha.
+        for offset in 0..4 .. pixels.Length - 4 do
+            let alpha = int pixels[offset + 3]
+
+            if alpha > 0 && alpha < 255 then
+                for channel in offset .. offset + 2 do
+                    pixels[channel] <- byte (min 255 ((int pixels[channel] * 255 + alpha / 2) / alpha))
 
         { Width = width
           Height = height

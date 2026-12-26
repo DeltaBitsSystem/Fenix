@@ -84,5 +84,6 @@ module ScaledWindow =
                       Height = size.Height * scale }
 
             member _.SetFullscreen value = window.SetFullscreen value
+            member _.SetIcon(width, height, rgba) = window.SetIcon(width, height, rgba)
             member _.Close() = window.Close()
             member _.Dispose() = () }

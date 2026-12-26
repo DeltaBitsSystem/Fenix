@@ -203,7 +203,7 @@ struct OutputSettings {
 
     let private noOcclusion =
         """
-fn occlusionFactor(pixel: vec2<i32>, alpha: f32) -> f32 {
+fn occlusionFactor(screen: vec2<i32>, uv: vec2<f32>, alpha: f32) -> f32 {
     return 1.0;
 }
 """
@@ -248,7 +248,8 @@ fn surfaceTangent(pixel: vec2<i32>, p: vec3<f32>, axis: vec2<i32>) -> vec3<f32> 
 }
 
 // A 12-tap disk projected from a world radius, range-checked so silhouettes do not halo the background.
-fn ambientOcclusion(pixel: vec2<i32>) -> f32 {
+// `screen` picks the quarter: under an enlarged scene several output pixels share one depth pixel.
+fn ambientOcclusion(pixel: vec2<i32>, screen: vec2<i32>) -> f32 {
     let raw = textureLoad(sceneDepth, pixel, 0);
     if raw <= 0.0 { return 1.0; }
     let depth = linearDepth(pixel);
@@ -262,8 +263,8 @@ fn ambientOcclusion(pixel: vec2<i32>) -> f32 {
     let pixelsPerUnit = size.y / (2.0 * settings.projection.z * depth);
     let screenRadius = clamp(radius * pixelsPerUnit, 2.0, 64.0);
     // The four pixels of a quad take different quarters of one 48-tap disk; quadAverage joins them.
-    let part = f32((pixel.x & 1) + 2 * (pixel.y & 1));
-    let quad = vec2<f32>(pixel / 2);
+    let part = f32((screen.x & 1) + 2 * (screen.y & 1));
+    let quad = vec2<f32>(screen / 2);
     let noise = fract(52.9829189 * fract(dot(quad, vec2<f32>(0.06711056, 0.00583715))));
     let rotation = (noise + 0.25 * part) * 6.2831853;
     var occluded = 0.0;
@@ -283,16 +284,17 @@ fn ambientOcclusion(pixel: vec2<i32>) -> f32 {
 }
 
 // Mean over the 2x2 quad from its derivatives; a quad across a silhouette keeps its own values.
-fn quadAverage(pixel: vec2<i32>, value: f32, depth: f32) -> f32 {
-    let towards = vec2<f32>(0.5) - vec2<f32>(pixel & vec2<i32>(1));
+fn quadAverage(screen: vec2<i32>, value: f32, depth: f32) -> f32 {
+    let towards = vec2<f32>(0.5) - vec2<f32>(screen & vec2<i32>(1));
     let row = value + towards.x * dpdxFine(value);
     let mean = row + towards.y * dpdyFine(row);
     return select(mean, value, fwidth(depth) > 0.05 * depth);
 }
 
-fn occlusionFactor(pixel: vec2<i32>, alpha: f32) -> f32 {
+fn occlusionFactor(screen: vec2<i32>, uv: vec2<f32>, alpha: f32) -> f32 {
     if settings.tint.w < 0.5 { return 1.0; }
-    let ao = quadAverage(pixel, ambientOcclusion(pixel), linearDepth(pixel));
+    let pixel = vec2<i32>(uv * vec2<f32>(textureDimensions(sceneDepth)));
+    let ao = quadAverage(screen, ambientOcclusion(pixel, screen), linearDepth(pixel));
     let emissive = clamp(alpha - 1.0, 0.0, 1.0);
     return mix(mix(1.0, ao, settings.occlusion.x), 1.0, emissive);
 }
@@ -318,9 +320,8 @@ fn encodeSrgb(linear: vec3<f32>) -> vec3<f32> {
 }
 
 @fragment fn fsOutput(in: FullscreenOut) -> @location(0) vec4<f32> {
-    let pixel = vec2<i32>(in.position.xy);
-    let loaded = textureLoad(scene, pixel, 0);
-    let radiance = max(loaded.rgb, vec3<f32>(0.0)) * occlusionFactor(pixel, loaded.a);
+    let loaded = textureSampleLevel(scene, linearClamp, in.uv, 0.0);
+    let radiance = max(loaded.rgb, vec3<f32>(0.0)) * occlusionFactor(vec2<i32>(in.position.xy), in.uv, loaded.a);
     var x = radiance * exp2(settings.params.x);
     if settings.grade.z > 0.5 {
         x += textureSampleLevel(bloomImage, linearClamp, in.uv, 0.0).rgb * settings.params.y;
@@ -351,7 +352,8 @@ fn encodeSrgb(linear: vec3<f32>) -> vec3<f32> {
 /// Bloom, ambient occlusion, grade, tone mapping and display encoding from a scene-linear HDR
 /// texture to an output target. `Bind` the single-sample HDR source (for example
 /// `RenderTargets.Output`), and the depth buffer when ambient occlusion is wanted, after each
-/// resize; then `Encode` once per frame. The output target must match the source size. On a
+/// resize; then `Encode` once per frame. The output target may be larger than the source,
+/// which is then enlarged smoothly: a scene drawn at a lower resolution under a sharp interface. On a
 /// non-sRGB output format the shader applies the sRGB curve itself.
 [<Sealed>]
 type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutputSettings) =
@@ -435,7 +437,7 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
                     gpu.CreateBindGroupLayout(
                         "hdr output",
                         Array.append
-                            [| BindGroupLayouts.unfilterableTexture2d 0u ShaderStage.Fragment
+                            [| BindGroupLayouts.texture2d 0u ShaderStage.Fragment
                                BindGroupLayouts.uniform 1u ShaderStage.Fragment (uint64 (outputFloats * 4))
                                BindGroupLayouts.texture2d 2u ShaderStage.Fragment
                                BindGroupLayouts.sampler 3u ShaderStage.Fragment |]

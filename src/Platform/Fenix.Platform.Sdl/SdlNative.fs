@@ -173,6 +173,20 @@ module internal SdlNative =
     [<return: MarshalAs(UnmanagedType.I1)>]
     extern bool SDL_SetWindowTitle(nativeint window, string title)
 
+    /// SDL_PIXELFORMAT_ABGR8888: bytes R, G, B, A in memory on the little-endian machines .NET runs on.
+    [<Literal>]
+    let PixelFormatRgbaBytes = 0x16762004u
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern nativeint SDL_CreateSurfaceFrom(int width, int height, uint32 format, nativeint pixels, int pitch)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_DestroySurface(nativeint surface)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_SetWindowIcon(nativeint window, nativeint icon)
+
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     [<return: MarshalAs(UnmanagedType.I1)>]
     extern bool SDL_SetWindowSize(nativeint window, int width, int height)
