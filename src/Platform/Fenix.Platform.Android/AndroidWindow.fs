@@ -259,7 +259,10 @@ type AndroidWindow(context: Context, initialTitle: string) =
         textInputOpt <- Some svc
         svc :> ITextInputService
 
+    let fileDialogs = AndroidFileDialogs context
+
     member _.SurfaceView = surfaceView
+    member _.FileDialogs = fileDialogs
     member _.NativeSurface = nativeSurface
     member _.PublishApplicationEvent evt = appEvents.Trigger evt
     member _.Pause() = scheduler.Pause()
@@ -283,8 +286,7 @@ type AndroidWindow(context: Context, initialTitle: string) =
         member _.InputEvents = inputEvents.Publish
         member _.Clipboard = clipboard
 
-        member _.FileDialogs =
-            FileDialogs.unavailable "File dialogs are not implemented on Android."
+        member _.FileDialogs = fileDialogs :> IFileDialogs
 
         member _.Cursor = cursorService
         member _.TextInput = textInput

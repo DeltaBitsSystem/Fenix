@@ -65,6 +65,12 @@ type FenixActivity() =
         base.OnStop()
         window |> Option.iter (fun w -> w.PublishApplicationEvent Suspended)
 
+    override _.OnActivityResult(requestCode, resultCode, data) =
+        base.OnActivityResult(requestCode, resultCode, data)
+
+        window
+        |> Option.iter (fun w -> w.FileDialogs.Complete(requestCode, resultCode, data) |> ignore)
+
     override _.OnTrimMemory(level) =
         base.OnTrimMemory(level)
         window |> Option.iter (fun w -> w.PublishApplicationEvent LowMemory)

@@ -34,6 +34,8 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - `PageUp` and `PageDown` keys. The keypad's Enter is `Enter` on the desktop too,
   as it already was on Android. The punctuation keys (`Equals`, `Minus`, `Comma`,
   `Period`, `Slash`, brackets and so on) exist too, for shortcuts such as `Ctrl+=`.
+- File dialogs on Android: opening copies the chosen file into the application's
+  documents, and saving gives a free name there. Not tried on a device yet.
 - `drawsOwnFocus` leaves out the focus ring of an element that shows its own focus.
 - `Dialog.createFitted` makes a dialog as tall as its content. Its close button is
   a quiet icon.

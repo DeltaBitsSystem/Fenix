@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Packs every Fenix library into a local NuGet feed with a unique dev version.
 # Consumers reference Fenix.Desktop with Version="0.1.0-dev.*" and a nuget.config
-# that adds the feed. Use --verify to build a clean consumer against the feed.
+# that adds the feed. FENIX_ANDROID=1 packs the Android libraries too. Use --verify to build a clean consumer against the feed.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,6 +12,13 @@ keep="${FENIX_FEED_KEEP:-5}"
 mkdir -p "$feed"
 echo "Packing Fenix $version into $feed"
 dotnet pack "$root/Fenix.Packages.slnf" -c Release -o "$feed" -p:Version="$version" -p:FenixRuntimes=all -nologo -v:q
+
+# The Android packages need the .NET Android workload, which most machines that pack do not have.
+if [[ "${FENIX_ANDROID:-0}" == 1 ]]; then
+    for project in src/Platform/Fenix.Platform.Android src/Presentation/Fenix.Presentation.WebGPU.Android; do
+        dotnet pack "$root/$project" -c Release -o "$feed" -p:Version="$version" -nologo -v:q
+    done
+fi
 
 # An app that uses the feed gets wgpu-native from this package and from nowhere else.
 for library in linux-x64/native/libwgpu_native.so win-x64/native/wgpu_native.dll osx-arm64/native/libwgpu_native.dylib; do

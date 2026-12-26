@@ -8,6 +8,7 @@
     <Compile Include="AndroidDispatcher.fs" />
     <Compile Include="AndroidFrameScheduler.fs" />
     <Compile Include="AndroidServices.fs" />
+    <Compile Include="AndroidFileDialogs.fs" />
     <Compile Include="AndroidWindow.fs" />
     <Compile Include="FenixActivity.fs" />
   </ItemGroup>

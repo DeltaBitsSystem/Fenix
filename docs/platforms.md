@@ -47,7 +47,7 @@ Status meanings:
 | Keyboard and text input | Yes | Untested | Untested | IME composition path exists; composition behavior unverified outside Linux |
 | Clipboard | Yes | Untested | Untested | Text formats only |
 | Cursor changes | Yes | Untested | Untested | `ICursorService` |
-| Native file dialogs | Untested | Untested | Untested | `IFileDialogs` over SDL3, `FileDialog` commands; on Linux SDL needs the desktop portal or `zenity`. Android answers `Unavailable` |
+| Native file dialogs | Untested | Untested | Untested | `IFileDialogs` over SDL3, `FileDialog` commands; on Linux SDL needs the desktop portal or `zenity`. Android copies the chosen file into the app and saves there (builds, not tried on a device) |
 | Files dropped on the window | Untested | Untested | Untested | `FileDropped`, `App.withDroppedFile` |
 | Accessibility bridge | Planned | Planned | Planned | P7.T5/P8.T5 |
 
@@ -123,7 +123,7 @@ file. Record the date, OS version, run command and observed result.
 
 ## Known gaps
 
-- File dialogs are not implemented on Android (the rest of P8.T3).
+- File dialogs on Android build but have not run on a device; saving to a place the user picks is missing.
 - Multi-monitor moves and per-monitor DPI are not validated (P8.T4).
 - Accessibility semantics are not exposed to platform APIs (P7.T5/P8.T5).
 - Wayland native surfaces and layer-shell are a research decision, not a
