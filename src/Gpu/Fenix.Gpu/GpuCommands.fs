@@ -1,11 +1,7 @@
-#nowarn "9" "51"
-
 namespace Fenix.Gpu
 
 open System
-open Fenix.Core
-open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
+open System.Collections.Generic
 
 [<Struct>]
 type ColorLoad =
@@ -19,28 +15,28 @@ type DepthLoad =
 
 [<Struct>]
 type ColorAttachment =
-    { View: nativeptr<TextureView>
-      ResolveTarget: nativeptr<TextureView>
+    { View: GpuTextureView
+      ResolveTarget: GpuTextureView voption
       Load: ColorLoad
       Store: StoreOp }
 
 module ColorAttachment =
     let clear view r g b a =
         { View = view
-          ResolveTarget = NativePtr.nullPtr<TextureView>
+          ResolveTarget = ValueNone
           Load = ClearColor(r, g, b, a)
           Store = StoreOp.Store }
 
     let load view =
         { View = view
-          ResolveTarget = NativePtr.nullPtr<TextureView>
+          ResolveTarget = ValueNone
           Load = LoadColor
           Store = StoreOp.Store }
 
     /// Renders into a multisampled `view`, resolves into `resolveTarget` and discards the samples.
     let resolve view resolveTarget load =
         { View = view
-          ResolveTarget = resolveTarget
+          ResolveTarget = ValueSome resolveTarget
           Load = load
           Store = StoreOp.Discard }
 
@@ -52,7 +48,7 @@ type StencilAttachment =
 
 [<Struct>]
 type DepthAttachment =
-    { View: nativeptr<TextureView>
+    { View: GpuTextureView
       Load: DepthLoad
       Store: StoreOp
       ReadOnly: bool
@@ -80,439 +76,237 @@ module DepthAttachment =
           ReadOnly = true
           Stencil = ValueNone }
 
-/// One render pass. A struct over the native encoder: no allocation per pass or per draw.
-/// `End` closes and releases the pass; it must be called exactly once.
+type GpuCommandKind =
+    | SetPipeline = 0uy
+    | SetBindGroup = 1uy
+    | SetVertexBuffer = 2uy
+    | SetIndexBuffer = 3uy
+    | SetViewport = 4uy
+    | SetScissor = 5uy
+    | SetStencilReference = 6uy
+    | Draw = 7uy
+    | DrawIndexed = 8uy
+    | DrawIndirect = 9uy
+    | DrawIndexedIndirect = 10uy
+    | Dispatch = 11uy
+    | DispatchIndirect = 12uy
+
+/// One command of a pass, as plain data. `GpuCommand` in the encoder says what each number means for each kind.
 [<Struct>]
-type RenderPass internal (api: WebGPU, handle: nativeptr<RenderPassEncoder>) =
-    member _.Handle = handle
+type GpuCommand =
+    { Kind: GpuCommandKind
+      Slot: int
+      Resource: GpuResource
+      Offset: uint64
+      Size: uint64
+      A: int
+      B: int
+      C: int
+      D: int }
 
-    member _.SetPipeline(pipeline: GpuRenderPipeline) =
-        api.RenderPassEncoderSetPipeline(handle, pipeline.Handle)
+module GpuCommand =
+    let inline private make kind slot resource offset size a b c d =
+        { Kind = kind
+          Slot = slot
+          Resource = resource
+          Offset = offset
+          Size = size
+          A = a
+          B = b
+          C = c
+          D = d }
 
-    member _.SetBindGroup(index: int, group: GpuBindGroup) =
-        api.RenderPassEncoderSetBindGroup(handle, uint32 index, group.Handle, 0un, NativePtr.nullPtr<uint32>)
+    let pipeline (value: GpuResource) =
+        make GpuCommandKind.SetPipeline 0 value 0UL 0UL 0 0 0 0
 
-    member _.SetBindGroup(index: int, group: GpuBindGroup, dynamicOffset: uint32) =
-        let mutable offset = dynamicOffset
-        api.RenderPassEncoderSetBindGroup(handle, uint32 index, group.Handle, 1un, &&offset)
+    /// `A` is 1 when `Offset` holds a dynamic offset.
+    let bindGroup slot (group: GpuBindGroup) (dynamicOffset: uint32 voption) =
+        match dynamicOffset with
+        | ValueSome offset -> make GpuCommandKind.SetBindGroup slot group (uint64 offset) 0UL 1 0 0 0
+        | ValueNone -> make GpuCommandKind.SetBindGroup slot group 0UL 0UL 0 0 0 0
 
-    member _.SetVertexBuffer(slot: int, buffer: GpuBuffer) =
-        api.RenderPassEncoderSetVertexBuffer(handle, uint32 slot, buffer.Handle, 0UL, buffer.Size)
+    let vertexBuffer slot (buffer: GpuBuffer) offset size =
+        make GpuCommandKind.SetVertexBuffer slot buffer offset size 0 0 0 0
 
-    member _.SetVertexBuffer(slot: int, buffer: GpuBuffer, offset: uint64, size: uint64) =
-        api.RenderPassEncoderSetVertexBuffer(handle, uint32 slot, buffer.Handle, offset, size)
+    /// `A` is the `IndexFormat`.
+    let indexBuffer (buffer: GpuBuffer) (format: IndexFormat) offset size =
+        make GpuCommandKind.SetIndexBuffer 0 buffer offset size (int format) 0 0 0
 
-    member _.SetIndexBuffer(buffer: GpuBuffer, format: IndexFormat) =
-        api.RenderPassEncoderSetIndexBuffer(handle, buffer.Handle, format, 0UL, buffer.Size)
+    /// The four numbers are float32 bits.
+    let viewport (x: float32) (y: float32) (width: float32) (height: float32) =
+        let bits = BitConverter.SingleToInt32Bits
+        make GpuCommandKind.SetViewport 0 null 0UL 0UL (bits x) (bits y) (bits width) (bits height)
 
-    member _.SetIndexBuffer(buffer: GpuBuffer, format: IndexFormat, offset: uint64, size: uint64) =
-        api.RenderPassEncoderSetIndexBuffer(handle, buffer.Handle, format, offset, size)
+    let scissor x y width height =
+        make GpuCommandKind.SetScissor 0 null 0UL 0UL x y width height
 
-    member _.SetViewport(x: float32, y: float32, width: float32, height: float32) =
-        api.RenderPassEncoderSetViewport(handle, x, y, width, height, 0f, 1f)
+    let stencilReference (reference: uint32) =
+        make GpuCommandKind.SetStencilReference 0 null (uint64 reference) 0UL 0 0 0 0
 
-    member _.SetScissor(x: int, y: int, width: int, height: int) =
-        api.RenderPassEncoderSetScissorRect(handle, uint32 x, uint32 y, uint32 width, uint32 height)
+    let draw vertexCount instanceCount firstVertex firstInstance =
+        make GpuCommandKind.Draw 0 null 0UL 0UL vertexCount instanceCount firstVertex firstInstance
 
-    member _.SetStencilReference(reference: uint32) =
-        api.RenderPassEncoderSetStencilReference(handle, reference)
+    /// The base vertex travels in `Slot`.
+    let drawIndexed indexCount instanceCount firstIndex baseVertex firstInstance =
+        make GpuCommandKind.DrawIndexed baseVertex null 0UL 0UL indexCount instanceCount firstIndex firstInstance
 
-    member _.Draw(vertexCount: int, instanceCount: int, firstVertex: int, firstInstance: int) =
-        api.RenderPassEncoderDraw(
-            handle,
-            uint32 vertexCount,
-            uint32 instanceCount,
-            uint32 firstVertex,
-            uint32 firstInstance
-        )
+    let indirect kind (buffer: GpuBuffer) offset = make kind 0 buffer offset 0UL 0 0 0 0
 
-    member _.Draw(vertexCount: int) =
-        api.RenderPassEncoderDraw(handle, uint32 vertexCount, 1u, 0u, 0u)
+    let dispatch x y z =
+        make GpuCommandKind.Dispatch 0 null 0UL 0UL x y z 0
 
-    member _.DrawIndexed(indexCount: int, instanceCount: int, firstIndex: int, baseVertex: int, firstInstance: int) =
-        api.RenderPassEncoderDrawIndexed(
-            handle,
-            uint32 indexCount,
-            uint32 instanceCount,
-            uint32 firstIndex,
-            baseVertex,
-            uint32 firstInstance
-        )
+/// One step of a frame. A pass names its commands as a range of the list they were recorded in.
+type FrameStep =
+    | RenderStep of label: string * colors: ColorAttachment[] * depth: DepthAttachment voption * first: int * count: int
+    | ComputeStep of label: string * first: int * count: int
+    | CopyBufferStep of
+        source: GpuBuffer *
+        sourceOffset: uint64 *
+        destination: GpuBuffer *
+        destinationOffset: uint64 *
+        size: uint64
+    | CopyTextureStep of source: GpuTexture * destination: GpuTexture
 
-    member _.DrawIndexed(indexCount: int) =
-        api.RenderPassEncoderDrawIndexed(handle, uint32 indexCount, 1u, 0u, 0, 0u)
+    member this.Label =
+        match this with
+        | RenderStep(label, _, _, _, _)
+        | ComputeStep(label, _, _) -> label
+        | CopyBufferStep(source, _, destination, _, _) -> $"{source.Label} -> {destination.Label}"
+        | CopyTextureStep(source, destination) -> $"{source.Label} -> {destination.Label}"
 
-    member _.End() =
-        api.RenderPassEncoderEnd handle
-        api.RenderPassEncoderRelease handle
-
-/// One compute pass; `End` closes and releases it.
-[<Struct>]
-type ComputePass internal (api: WebGPU, handle: nativeptr<ComputePassEncoder>) =
-    member _.Handle = handle
-
-    member _.SetPipeline(pipeline: GpuComputePipeline) =
-        api.ComputePassEncoderSetPipeline(handle, pipeline.Handle)
-
-    member _.SetBindGroup(index: int, group: GpuBindGroup) =
-        api.ComputePassEncoderSetBindGroup(handle, uint32 index, group.Handle, 0un, NativePtr.nullPtr<uint32>)
-
-    member _.Dispatch(x: int, y: int, z: int) =
-        api.ComputePassEncoderDispatchWorkgroups(handle, uint32 (max 1 x), uint32 (max 1 y), uint32 (max 1 z))
-
-    /// Dispatches enough workgroups of `workgroupSize` to cover `count` invocations in X.
-    member this.DispatchCovering(count: int, workgroupSize: int) =
-        this.Dispatch((count + workgroupSize - 1) / max 1 workgroupSize, 1, 1)
-
-    member _.End() =
-        api.ComputePassEncoderEnd handle
-        api.ComputePassEncoderRelease handle
-
-/// Hands out timestamp query indices for named passes; `GpuPassTimer` is the implementation.
-type IPassTimestampSource =
-    abstract Pass: name: string -> PassTimestamps voption
-
-/// A command encoder. An owned encoder is created with `GpuEncoder.Create` and submitted with
-/// `Submit`; a borrowed one wraps the presenter's frame encoder and is submitted by the presenter.
+/// Everything an encoder was asked to do, as data: what tests read, what a capture writes and what the
+/// native encoder is fed from.
 [<Sealed>]
-type GpuEncoder private (gpu: GpuDevice, handle: nativeptr<CommandEncoder>, owned: bool) =
-    let api = gpu.Api
-    let mutable live = true
-    let mutable timing: struct (IPassTimestampSource * string) voption = ValueNone
+type FrameCommands internal () =
+    let mutable commands = Array.zeroCreate<GpuCommand> 256
+    let mutable count = 0
+    let steps = ResizeArray<FrameStep>()
+    let groups = Array.zeroCreate<GpuBindGroup> 8
+    let vertexBuffers = Array.zeroCreate<GpuBuffer> 8
+    let vertexOffsets = Array.zeroCreate<uint64> 8
+    let vertexSizes = Array.zeroCreate<uint64> 8
+    let mutable pipeline: GpuResource = null
+    let mutable indexed = false
+    let mutable openPass = 0
+    let mutable passes = 0
+    let mutable passFirst = 0
+    let mutable passLabel = ""
 
-    let scoped () =
-        match timing with
-        | ValueSome(struct (source, name)) -> source.Pass name
-        | ValueNone -> ValueNone
+    let add (command: GpuCommand) =
+        if count = commands.Length then
+            Array.Resize(&commands, count * 2)
 
-    let ensureLive () =
-        if not live then
-            invalidOp "The command encoder was already submitted or disposed."
+        commands[count] <- command
+        count <- count + 1
 
-    static member Create(gpu: GpuDevice, label: string) =
-        use arena = new NativeArena()
-        let mutable descriptor = CommandEncoderDescriptor()
-        descriptor.Label <- arena.Utf8 label
-        let handle = gpu.Api.DeviceCreateCommandEncoder(gpu.Handle, arena.One descriptor)
+    let reject reason =
+        invalidOp $"Pass '{passLabel}', command {count - passFirst}: {reason}"
 
-        if Native.isNull handle then
-            Gpu.fail (CreationFailed($"command encoder '{label}'", ""))
+    let check pass =
+        if pass <> openPass then
+            invalidOp "The pass already ended."
 
-        new GpuEncoder(gpu, handle, true)
+    let slot index limit =
+        if index < 0 || index >= limit then
+            reject $"slot {index} does not exist."
 
-    /// Wraps an encoder owned elsewhere. Disposal and `Submit` do not touch it.
-    static member Borrow(gpu: GpuDevice, handle: nativeptr<CommandEncoder>) = new GpuEncoder(gpu, handle, false)
+    member _.Steps: IReadOnlyList<FrameStep> = steps
+    member _.CommandCount = count
+    member _.Commands(first: int, count: int) = ReadOnlySpan(commands, first, count)
+    member internal _.PassFirst = passFirst
+    member internal _.PassLabel = passLabel
 
-    member _.Device = gpu
-    member _.Handle = handle
+    /// Opens a pass and returns its number, which every command of the pass carries.
+    member internal _.Open label =
+        if openPass <> 0 then
+            invalidOp $"Pass '{label}' cannot begin before '{passLabel}' ends."
 
-    /// Times every pass begun until `StopTiming` under `name`, including passes that library code begins on this
-    /// encoder; several passes under one name report their sum.
-    member _.TimeAs(source: IPassTimestampSource, name: string) =
-        timing <- ValueSome(struct (source, name))
+        passes <- passes + 1
+        openPass <- passes
+        passFirst <- count
+        passLabel <- label
+        pipeline <- null
+        indexed <- false
+        Array.Clear groups
+        Array.Clear vertexBuffers
+        openPass
 
-    member _.StopTiming() = timing <- ValueNone
+    member internal _.Close pass =
+        check pass
+        openPass <- 0
 
-    member this.BeginRenderPass(colors: ColorAttachment[], depth: DepthAttachment voption) =
-        this.BeginRenderPass(colors, depth, scoped ())
+    member internal _.Add(step: FrameStep) =
+        if openPass <> 0 then
+            invalidOp $"A copy cannot be recorded inside pass '{passLabel}'."
 
-    /// `timestamps` records the GPU start and end of the pass into a `GpuPassTimer` query set.
-    member _.BeginRenderPass
-        (colors: ColorAttachment[], depth: DepthAttachment voption, timestamps: PassTimestamps voption)
-        =
-        ensureLive ()
+        steps.Add step
 
-        let attachments =
-            NativePtr.stackalloc<RenderPassColorAttachment> (max 1 colors.Length)
+    member internal _.AddPass(step: FrameStep) = steps.Add step
 
-        for index in 0 .. colors.Length - 1 do
-            let color = colors[index]
-            let mutable attachment = RenderPassColorAttachment()
-            attachment.View <- color.View
-            attachment.ResolveTarget <- color.ResolveTarget
-            attachment.StoreOp <- color.Store
+    /// Setting the state a pass already has records nothing.
+    member internal _.SetPipeline(pass, value: GpuResource) =
+        check pass
 
-            match color.Load with
-            | ClearColor(r, g, b, a) ->
-                attachment.LoadOp <- LoadOp.Clear
-                attachment.ClearValue <- Color(r, g, b, a)
-            | LoadColor -> attachment.LoadOp <- LoadOp.Load
+        if not (obj.ReferenceEquals(pipeline, value)) then
+            value.ThrowIfDisposed()
+            pipeline <- value
+            add (GpuCommand.pipeline value)
 
-            NativePtr.set attachments index attachment
+    member internal _.SetBindGroup(pass, index, group: GpuBindGroup, offset: uint32 voption) =
+        check pass
+        slot index groups.Length
 
-        let mutable depthAttachment = RenderPassDepthStencilAttachment()
-        let mutable descriptor = RenderPassDescriptor()
-        descriptor.ColorAttachmentCount <- unativeint colors.Length
+        if offset.IsSome || not (obj.ReferenceEquals(groups[index], group)) then
+            group.ThrowIfDisposed()
+            groups[index] <- if offset.IsSome then null else group
+            add (GpuCommand.bindGroup index group offset)
 
-        descriptor.ColorAttachments <-
-            if colors.Length = 0 then
-                NativePtr.nullPtr<RenderPassColorAttachment>
-            else
-                attachments
-
-        match depth with
-        | ValueSome value ->
-            depthAttachment.View <- value.View
-            depthAttachment.DepthReadOnly <- Silk.NET.Core.Bool32(value.ReadOnly)
-
-            if not value.ReadOnly then
-                depthAttachment.DepthStoreOp <- value.Store
-
-                match value.Load with
-                | ClearDepth clear ->
-                    depthAttachment.DepthLoadOp <- LoadOp.Clear
-                    depthAttachment.DepthClearValue <- clear
-                | LoadDepth -> depthAttachment.DepthLoadOp <- LoadOp.Load
-
-            match value.Stencil with
-            | ValueSome stencil ->
-                depthAttachment.StencilLoadOp <- stencil.Load
-                depthAttachment.StencilStoreOp <- stencil.Store
-                depthAttachment.StencilClearValue <- stencil.Clear
-            | ValueNone -> depthAttachment.StencilReadOnly <- Silk.NET.Core.Bool32(false)
-
-            descriptor.DepthStencilAttachment <- &&depthAttachment
-        | ValueNone -> ()
-
-        let mutable timestampWrites = RenderPassTimestampWrites()
-
-        match timestamps with
-        | ValueSome writes ->
-            timestampWrites.QuerySet <- writes.QuerySet
-            timestampWrites.BeginningOfPassWriteIndex <- writes.Begin
-            timestampWrites.EndOfPassWriteIndex <- writes.End
-            descriptor.TimestampWrites <- &&timestampWrites
-        | ValueNone -> ()
-
-        let pass = api.CommandEncoderBeginRenderPass(handle, &descriptor)
-
-        if Native.isNull pass then
-            Gpu.fail (CreationFailed("a render pass", ""))
-
-        RenderPass(api, pass)
-
-    member this.BeginRenderPass(color: ColorAttachment, depth: DepthAttachment voption) =
-        this.BeginRenderPass([| color |], depth)
-
-    /// A depth-only pass (shadow maps, depth prepasses).
-    member this.BeginDepthPass(depth: DepthAttachment) =
-        this.BeginRenderPass([||], ValueSome depth)
-
-    member this.BeginComputePass() = this.BeginComputePass(scoped ())
-
-    member _.BeginComputePass(timestamps: PassTimestamps voption) =
-        ensureLive ()
-        let mutable descriptor = ComputePassDescriptor()
-        let mutable timestampWrites = ComputePassTimestampWrites()
-
-        match timestamps with
-        | ValueSome writes ->
-            timestampWrites.QuerySet <- writes.QuerySet
-            timestampWrites.BeginningOfPassWriteIndex <- writes.Begin
-            timestampWrites.EndOfPassWriteIndex <- writes.End
-            descriptor.TimestampWrites <- &&timestampWrites
-        | ValueNone -> ()
-
-        let pass = api.CommandEncoderBeginComputePass(handle, &descriptor)
-
-        if Native.isNull pass then
-            Gpu.fail (CreationFailed("a compute pass", ""))
-
-        ComputePass(api, pass)
-
-    member _.CopyBuffer
-        (source: GpuBuffer, sourceOffset: uint64, destination: GpuBuffer, destinationOffset: uint64, size: uint64)
-        =
-        ensureLive ()
-
-        if sourceOffset + size > source.Size || destinationOffset + size > destination.Size then
-            invalidArg (nameof size) $"Copying {size} bytes overruns '{source.Label}' or '{destination.Label}'."
-
-        api.CommandEncoderCopyBufferToBuffer(
-            handle,
-            source.Handle,
-            sourceOffset,
-            destination.Handle,
-            destinationOffset,
-            size
-        )
-
-    /// Copies mip 0 of every layer. Both textures must share size and format.
-    member _.CopyTexture(source: GpuTexture, destination: GpuTexture) =
-        ensureLive ()
+    member internal _.SetVertexBuffer(pass, index, buffer: GpuBuffer, offset, size) =
+        check pass
+        slot index vertexBuffers.Length
 
         if
-            source.Width <> destination.Width
-            || source.Height <> destination.Height
-            || source.Format <> destination.Format
+            not (obj.ReferenceEquals(vertexBuffers[index], buffer))
+            || vertexOffsets[index] <> offset
+            || vertexSizes[index] <> size
         then
-            invalidArg (nameof destination) $"'{source.Label}' and '{destination.Label}' differ in size or format."
+            buffer.ThrowIfDisposed()
+            vertexBuffers[index] <- buffer
+            vertexOffsets[index] <- offset
+            vertexSizes[index] <- size
+            add (GpuCommand.vertexBuffer index buffer offset size)
 
-        let aspect =
-            if TextureFormats.isDepth source.Format then
-                TextureAspect.DepthOnly
-            else
-                TextureAspect.All
+    member internal _.SetIndexBuffer(pass, buffer: GpuBuffer, format, offset, size) =
+        check pass
+        buffer.ThrowIfDisposed()
+        indexed <- true
+        add (GpuCommand.indexBuffer buffer format offset size)
 
-        let mutable from = ImageCopyTexture()
-        from.Texture <- source.Handle
-        from.Aspect <- aspect
-        let mutable into = ImageCopyTexture()
-        into.Texture <- destination.Handle
-        into.Aspect <- aspect
+    member internal _.SetState(pass, command: GpuCommand) =
+        check pass
+        add command
 
-        let mutable extent =
-            Extent3D(uint32 source.Width, uint32 source.Height, uint32 (min source.Layers destination.Layers))
+    member internal _.Work(pass, command: GpuCommand) =
+        check pass
 
-        api.CommandEncoderCopyTextureToTexture(handle, &from, &into, &extent)
+        if isNull pipeline then
+            reject "no pipeline is set."
 
-    /// Finishes and submits an owned encoder. Borrowed encoders are submitted by their owner.
-    member _.Submit() =
-        ensureLive ()
+        match command.Kind with
+        | GpuCommandKind.DrawIndexed
+        | GpuCommandKind.DrawIndexedIndirect when not indexed -> reject "no index buffer is set."
+        | _ -> ()
 
-        if not owned then
-            invalidOp "A borrowed encoder is submitted by its owner."
+        if not (isNull command.Resource) then
+            command.Resource.ThrowIfDisposed()
 
-        live <- false
+        add command
 
-        try
-            let commands =
-                api.CommandEncoderFinish(handle, NativePtr.nullPtr<CommandBufferDescriptor>)
-
-            if Native.isNull commands then
-                Gpu.fail (CreationFailed("a command buffer", ""))
-
-            gpu.SubmitCommands commands
-        finally
-            api.CommandEncoderRelease handle
-
-    interface IDisposable with
-        member _.Dispose() =
-            if live then
-                live <- false
-
-                if owned then
-                    api.CommandEncoderRelease handle
-
-/// One acquired surface frame: encoder, surface texture and color view. The presenter owns at most
-/// one frame at a time and disposes it after `Submit`.
-[<Sealed>]
-type GpuFrame
-    private
-    (
-        gpu: GpuDevice,
-        surface: GpuSurface,
-        encoder: nativeptr<CommandEncoder>,
-        texture: nativeptr<Texture>,
-        view: nativeptr<TextureView>,
-        timestamp: int64,
-        elapsed: TimeSpan
-    ) =
-    let api = gpu.Api
-    let mutable commandEncoder = encoder
-    let mutable disposed = false
-    let mutable submitted = false
-    let borrowed = GpuEncoder.Borrow(gpu, encoder)
-
-    member _.Device = gpu
-    member _.Surface = surface
-    member _.Encoder = borrowed
-    member _.ColorView = view
-    member _.Width = surface.Width
-    member _.Height = surface.Height
-    member _.Timestamp = timestamp
-    member _.Elapsed = elapsed
-    member _.IsSubmitted = submitted
-
-    member _.Submit() =
-        if submitted then
-            true
-        elif Native.isNull commandEncoder then
-            false
-        else
-            let commands =
-                api.CommandEncoderFinish(commandEncoder, NativePtr.nullPtr<CommandBufferDescriptor>)
-
-            try
-                if Native.isNull commands then
-                    false
-                else
-                    gpu.SubmitCommands commands
-                    gpu.Poll false
-                    surface.Present()
-                    submitted <- true
-                    true
-            finally
-                api.CommandEncoderRelease commandEncoder
-                commandEncoder <- NativePtr.nullPtr<CommandEncoder>
-
-    static member Begin(gpu: GpuDevice, surface: GpuSurface, timestamp: int64, elapsed: TimeSpan) : GpuFrame option =
-        if gpu.IsLost then
-            Gpu.fail (DeviceLost gpu.DeviceLostMessage)
-
-        let api = gpu.Api
-
-        match surface.Acquire() with
-        | struct (SurfaceGetCurrentTextureStatus.Success, texture) when not (Native.isNull texture) ->
-            let mutable descriptor = CommandEncoderDescriptor()
-            let encoder = api.DeviceCreateCommandEncoder(gpu.Handle, &descriptor)
-
-            if Native.isNull encoder then
-                surface.Release texture
-                None
-            else
-                let view = api.TextureCreateView(texture, NativePtr.nullPtr<TextureViewDescriptor>)
-
-                if Native.isNull view then
-                    api.CommandEncoderRelease encoder
-                    surface.Release texture
-                    None
-                else
-                    Some(new GpuFrame(gpu, surface, encoder, texture, view, timestamp, elapsed))
-        | struct (SurfaceGetCurrentTextureStatus.Outdated, texture)
-        | struct (SurfaceGetCurrentTextureStatus.Lost, texture) ->
-            surface.Release texture
-            Logger.debug LogArea.Render (obj ()) "WebGPU surface was outdated or lost; reconfiguring."
-
-            if surface.Width > 0 && surface.Height > 0 then
-                surface.Configure(surface.Width, surface.Height)
-
-            None
-        | struct (_, texture) ->
-            surface.Release texture
-            None
-
-    interface IDisposable with
-        member _.Dispose() =
-            if not disposed then
-                disposed <- true
-
-                if not (Native.isNull view) then
-                    api.TextureViewRelease view
-
-                if not (Native.isNull commandEncoder) then
-                    api.CommandEncoderRelease commandEncoder
-                    commandEncoder <- NativePtr.nullPtr<CommandEncoder>
-
-                surface.Release texture
-
-/// One scene submission: the encoder the UI also uses, the offscreen target and the frame clock.
-/// Keeping time explicit makes simulation and rendering separable.
-type SceneFrame =
-    { Device: GpuDevice
-      Encoder: GpuEncoder
-      Target: GpuTexture
-      Width: int
-      Height: int
-      Timestamp: int64
-      Elapsed: TimeSpan }
-
-/// Content rendered into the offscreen scene texture before the Fenix UI composes it as the frame
-/// background. The engine implements this; the presenter calls it.
-type ISceneRenderer =
-    abstract member Render: SceneFrame -> unit
-    /// Format of the scene texture the presenter allocates.
-    abstract member TargetFormat: TextureFormat
-    /// True while the scene animates on its own; the presenter then requests the next frame after
-    /// each present. False lets an idle scene cost nothing.
-    abstract member WantsNextFrame: bool
+    member internal _.Clear() =
+        Array.Clear(commands, 0, count)
+        count <- 0
+        steps.Clear()
+        Array.Clear groups
+        Array.Clear vertexBuffers
+        pipeline <- null
+        openPass <- 0

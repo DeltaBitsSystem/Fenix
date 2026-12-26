@@ -1,11 +1,10 @@
-#nowarn "9"
+#nowarn "9" "51"
 
 namespace Fenix.Gpu
 
 open System
 open System.Collections.Generic
 open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
 
 /// Counts live GPU objects and their estimated bytes, per label. Thread-safe: resources may be
 /// released from a different thread than the one that created them.
@@ -41,8 +40,9 @@ type internal GpuResourceTracker() =
     member _.Live() =
         lock gate (fun () -> live |> Seq.map (fun pair -> pair.Key, pair.Value) |> List.ofSeq)
 
-/// Base of every tracked WebGPU object. Disposal releases the native handle once and untracks it.
-[<AbstractClass>]
+/// Base of every WebGPU object. Disposal releases the native handle once and untracks it. Each one
+/// remembers what it was made from, so a frame that uses it can be written to a file and made again.
+[<AbstractClass; AllowNullLiteral>]
 type GpuResource internal (label: string, tracker: GpuResourceTracker, trackKey: string, bytes: int64) =
     let mutable disposed = false
     do tracker.Add(trackKey, bytes)
@@ -63,13 +63,12 @@ type GpuResource internal (label: string, tracker: GpuResourceTracker, trackKey:
                 this.ReleaseNative()
                 tracker.Remove(trackKey, bytes)
 
-[<Sealed>]
+[<Sealed; AllowNullLiteral>]
 type GpuBuffer
     internal
     (
-        api: WebGPU,
-        queue: nativeptr<Queue>,
-        handle: nativeptr<Buffer>,
+        queue: nativeptr<Wgpu.Queue>,
+        handle: nativeptr<Wgpu.Buffer>,
         label: string,
         size: uint64,
         usage: BufferUsage,
@@ -77,7 +76,7 @@ type GpuBuffer
     ) =
     inherit GpuResource(label, tracker, "buffer:" + label, int64 size)
 
-    member _.Handle = handle
+    member internal _.Handle = handle
     member _.Size = size
     member _.Usage = usage
 
@@ -99,40 +98,85 @@ type GpuBuffer
 
         if byteCount > 0UL then
             use pinned = fixed data
-
-            api.QueueWriteBuffer(queue, handle, offsetBytes, NativePtr.toVoidPtr pinned, unativeint byteCount)
+            Wgpu.queueWriteBuffer (queue, handle, offsetBytes, NativePtr.toNativeInt pinned, unativeint byteCount)
 
     member this.Write<'T when 'T: unmanaged>(data: ReadOnlySpan<'T>) = this.Write(data, 0UL)
 
-    override _.ReleaseNative() =
-        if not (Native.isNull handle) then
-            api.BufferRelease handle
+    override _.ReleaseNative() = Wgpu.bufferRelease handle
 
-[<Sealed>]
-type GpuTextureView internal (api: WebGPU, handle: nativeptr<TextureView>, label: string, tracker) =
-    inherit GpuResource(label, tracker, "view:" + label, 0L)
-
-    member _.Handle = handle
-
-    override _.ReleaseNative() =
-        if not (Native.isNull handle) then
-            api.TextureViewRelease handle
-
-[<Sealed>]
-type GpuTexture
+/// What a pass draws into and a shader reads: part of a texture, or the picture of a window for one frame.
+[<Sealed; AllowNullLiteral>]
+type GpuTextureView
     internal
     (
-        api: WebGPU,
-        queue: nativeptr<Queue>,
-        handle: nativeptr<Texture>,
-        view: nativeptr<TextureView>,
-        spec: TextureSpec,
-        bytes: int64,
-        tracker
+        handle: nativeptr<Wgpu.TextureView>,
+        texture: GpuTexture,
+        spec: TextureViewSpec,
+        format: TextureFormat,
+        width: int,
+        height: int,
+        tracker,
+        trackKey
     ) =
+    inherit GpuResource(spec.Label, tracker, trackKey, 0L)
+
+    member internal _.Handle = handle
+    /// The texture it belongs to; none for the picture of a window, which the system owns.
+    member _.Texture = Option.ofObj texture
+    member _.Spec = spec
+    member _.Format = format
+    member _.Width = width
+    member _.Height = height
+
+    override _.ReleaseNative() = Wgpu.textureViewRelease handle
+
+and [<Sealed; AllowNullLiteral>] GpuTexture
+    internal (queue: nativeptr<Wgpu.Queue>, handle: nativeptr<Wgpu.Texture>, spec: TextureSpec, bytes: int64, tracker) as this
+    =
     inherit GpuResource(spec.Label, tracker, "texture:" + spec.Label, bytes)
 
-    member _.Handle = handle
+    let createView (viewSpec: TextureViewSpec) =
+        use arena = new NativeArena()
+        let mutable descriptor = Wgpu.TextureViewDescriptor()
+        descriptor.Label <- arena.Text viewSpec.Label
+        descriptor.Format <- spec.Format
+        descriptor.Dimension <- viewSpec.Dimension
+        descriptor.BaseMipLevel <- uint32 viewSpec.BaseMipLevel
+        descriptor.MipLevelCount <- uint32 (max 1 viewSpec.MipLevelCount)
+        descriptor.BaseArrayLayer <- uint32 viewSpec.BaseLayer
+        descriptor.ArrayLayerCount <- uint32 (max 1 viewSpec.LayerCount)
+        descriptor.Aspect <- viewSpec.Aspect
+        let created = Wgpu.textureCreateView (handle, &&descriptor)
+
+        if Native.isNull created then
+            Gpu.fail (CreationFailed($"texture view '{viewSpec.Label}'", ""))
+
+        new GpuTextureView(
+            created,
+            this,
+            viewSpec,
+            spec.Format,
+            max 1 (spec.Width >>> viewSpec.BaseMipLevel),
+            max 1 (spec.Height >>> viewSpec.BaseMipLevel),
+            tracker,
+            "view:" + viewSpec.Label
+        )
+
+    let view =
+        createView
+            { Label = spec.Label
+              Dimension =
+                (if spec.Layers > 1 then
+                     TextureViewDimension.D2Array
+                 else
+                     TextureViewDimension.D2)
+              BaseMipLevel = 0
+              MipLevelCount = spec.MipLevels
+              BaseLayer = 0
+              LayerCount = spec.Layers
+              Aspect = TextureAspect.All }
+
+    member internal _.Handle = handle
     /// Default view: every mip and layer (a 2D array view when `Layers > 1`).
     member _.View = view
     member _.Spec = spec
@@ -166,31 +210,29 @@ type GpuTexture
                 invalidArg (nameof region) $"Texture '{spec.Label}' has {spec.Layers} layers."
 
             use pinned = fixed data
-            let mutable destination = ImageCopyTexture()
+            let mutable destination = Wgpu.TexelCopyTextureInfo()
             destination.Texture <- handle
             destination.MipLevel <- uint32 region.MipLevel
-            destination.Origin <- Origin3D(uint32 region.X, uint32 region.Y, uint32 region.Layer)
+            destination.Origin.X <- uint32 region.X
+            destination.Origin.Y <- uint32 region.Y
+            destination.Origin.Z <- uint32 region.Layer
             destination.Aspect <- TextureAspect.All
-            let mutable layout = TextureDataLayout()
-            layout.Offset <- 0UL
+            let mutable layout = Wgpu.TexelCopyBufferLayout()
             layout.BytesPerRow <- uint32 bytesPerRow
             layout.RowsPerImage <- uint32 blockRows
+            // The last mips of a compressed texture still occupy a whole block.
+            let mutable extent = Wgpu.Extent3D()
+            extent.Width <- uint32 (TextureFormats.blocks spec.Format region.Width * side)
+            extent.Height <- uint32 (blockRows * side)
+            extent.DepthOrArrayLayers <- uint32 region.Layers
 
-            let mutable extent =
-                // The last mips of a compressed texture still occupy a whole block.
-                Extent3D(
-                    uint32 (TextureFormats.blocks spec.Format region.Width * side),
-                    uint32 (blockRows * side),
-                    uint32 region.Layers
-                )
-
-            api.QueueWriteTexture(
+            Wgpu.queueWriteTexture (
                 queue,
-                &destination,
-                NativePtr.toVoidPtr pinned,
+                &&destination,
+                NativePtr.toNativeInt pinned,
                 unativeint required,
-                &layout,
-                &extent
+                &&layout,
+                &&extent
             )
 
     /// Uploads a whole mip level of layer 0, rows tightly packed.
@@ -201,100 +243,27 @@ type GpuTexture
     /// Creates a view over part of the texture, owned by the caller.
     member this.CreateView(viewSpec: TextureViewSpec) =
         this.ThrowIfDisposed()
-        let mutable descriptor = TextureViewDescriptor()
-        descriptor.Format <- spec.Format
-        descriptor.Dimension <- viewSpec.Dimension
-        descriptor.BaseMipLevel <- uint32 viewSpec.BaseMipLevel
-        descriptor.MipLevelCount <- uint32 (max 1 viewSpec.MipLevelCount)
-        descriptor.BaseArrayLayer <- uint32 viewSpec.BaseLayer
-        descriptor.ArrayLayerCount <- uint32 (max 1 viewSpec.LayerCount)
-        descriptor.Aspect <- viewSpec.Aspect
-
-        use arena = new NativeArena()
-        descriptor.Label <- arena.Utf8 viewSpec.Label
-        let created = api.TextureCreateView(handle, arena.One descriptor)
-
-        if Native.isNull created then
-            Gpu.fail (CreationFailed($"texture view '{viewSpec.Label}'", ""))
-
-        new GpuTextureView(api, created, viewSpec.Label, tracker)
+        createView viewSpec
 
     override _.ReleaseNative() =
-        if not (Native.isNull view) then
-            api.TextureViewRelease view
+        (view :> IDisposable).Dispose()
+        Wgpu.textureRelease handle
 
-        if not (Native.isNull handle) then
-            api.TextureRelease handle
-
-[<Sealed>]
-type GpuSampler internal (api: WebGPU, handle: nativeptr<Sampler>, label: string, tracker) =
+[<Sealed; AllowNullLiteral>]
+type GpuSampler internal (handle: nativeptr<Wgpu.Sampler>, label: string, spec: SamplerSpec, tracker) =
     inherit GpuResource(label, tracker, "sampler:" + label, 0L)
 
-    member _.Handle = handle
+    member internal _.Handle = handle
+    member _.Spec = spec
+    override _.ReleaseNative() = Wgpu.samplerRelease handle
 
-    override _.ReleaseNative() =
-        if not (Native.isNull handle) then
-            api.SamplerRelease handle
-
-[<Sealed>]
-type GpuShader internal (api: WebGPU, handle: nativeptr<ShaderModule>, label: string, tracker) =
+[<Sealed; AllowNullLiteral>]
+type GpuShader internal (handle: nativeptr<Wgpu.ShaderModule>, label: string, wgsl: string, tracker) =
     inherit GpuResource(label, tracker, "shader:" + label, 0L)
 
-    member _.Handle = handle
-
-    override _.ReleaseNative() =
-        if not (Native.isNull handle) then
-            api.ShaderModuleRelease handle
-
-[<Sealed>]
-type GpuBindGroupLayout internal (api: WebGPU, handle: nativeptr<BindGroupLayout>, label: string, tracker) =
-    inherit GpuResource(label, tracker, "bind group layout:" + label, 0L)
-
-    member _.Handle = handle
-
-    override _.ReleaseNative() =
-        if not (Native.isNull handle) then
-            api.BindGroupLayoutRelease handle
-
-[<Sealed>]
-type GpuPipelineLayout internal (api: WebGPU, handle: nativeptr<PipelineLayout>, label: string, tracker) =
-    inherit GpuResource(label, tracker, "pipeline layout:" + label, 0L)
-
-    member _.Handle = handle
-
-    override _.ReleaseNative() =
-        if not (Native.isNull handle) then
-            api.PipelineLayoutRelease handle
-
-[<Sealed>]
-type GpuBindGroup internal (api: WebGPU, handle: nativeptr<BindGroup>, label: string, tracker) =
-    inherit GpuResource(label, tracker, "bind group:" + label, 0L)
-
-    member _.Handle = handle
-
-    override _.ReleaseNative() =
-        if not (Native.isNull handle) then
-            api.BindGroupRelease handle
-
-[<Sealed>]
-type GpuRenderPipeline internal (api: WebGPU, handle: nativeptr<RenderPipeline>, label: string, tracker) =
-    inherit GpuResource(label, tracker, "render pipeline:" + label, 0L)
-
-    member _.Handle = handle
-
-    override _.ReleaseNative() =
-        if not (Native.isNull handle) then
-            api.RenderPipelineRelease handle
-
-[<Sealed>]
-type GpuComputePipeline internal (api: WebGPU, handle: nativeptr<ComputePipeline>, label: string, tracker) =
-    inherit GpuResource(label, tracker, "compute pipeline:" + label, 0L)
-
-    member _.Handle = handle
-
-    override _.ReleaseNative() =
-        if not (Native.isNull handle) then
-            api.ComputePipelineRelease handle
+    member internal _.Handle = handle
+    member _.Wgsl = wgsl
+    override _.ReleaseNative() = Wgpu.shaderModuleRelease handle
 
 /// Collects disposables in creation order and releases them in reverse. A failed multi-step
 /// creation disposes the owner so nothing created before the failure leaks.
@@ -316,9 +285,18 @@ type GpuOwner() =
             while releases.Count > 0 do
                 releases.Pop().Dispose()
 
+/// Timestamp queries of a device, handed out in pairs by `GpuPassTimer`.
+[<Sealed>]
+type GpuQuerySet internal (handle: nativeptr<Wgpu.QuerySet>, label: string, count: int, tracker) =
+    inherit GpuResource(label, tracker, "queries:" + label, 0L)
+
+    member internal _.Handle = handle
+    member _.Count = count
+    override _.ReleaseNative() = Wgpu.querySetRelease handle
+
 /// Query indices one pass writes its GPU start and end timestamps to; handed out by `GpuPassTimer`.
 [<Struct>]
 type PassTimestamps =
-    { QuerySet: nativeptr<QuerySet>
+    { Queries: GpuQuerySet
       Begin: uint32
       End: uint32 }

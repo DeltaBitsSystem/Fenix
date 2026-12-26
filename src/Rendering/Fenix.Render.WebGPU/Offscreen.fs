@@ -8,8 +8,6 @@ open System.Numerics
 open Fenix.Core
 open Fenix.Gpu
 open Fenix.Render
-open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
 
 /// Tightly packed, top-down RGBA8 pixels of one offscreen render, with straight alpha: a job on a transparent background
 /// comes back with the uncovered pixels clear, ready for a PNG or a window icon.
@@ -59,7 +57,7 @@ type OffscreenCanvasRenderer(gpu: GpuDevice, format: TextureFormat) =
             targets[key] <- texture
             texture
 
-    new(gpu: GpuDevice) = new OffscreenCanvasRenderer(gpu, TextureFormat.Rgba8Unorm)
+    new(gpu: GpuDevice) = new OffscreenCanvasRenderer(gpu, TextureFormat.RGBA8Unorm)
 
     member _.Device = gpu
     member _.Format = format
@@ -90,7 +88,7 @@ type OffscreenCanvasRenderer(gpu: GpuDevice, format: TextureFormat) =
         use encoder = GpuEncoder.Create(gpu, "offscreen canvas")
         // The painter's own background decides what is opaque; the renderer's default is an opaque black for windows.
         renderer.ClearColor <- Vector4.Zero
-        renderer.BeginFrame(max 1f scale, destination.Width, destination.Height, NativePtr.nullPtr<TextureView>)
+        renderer.BeginFrame(max 1f scale, destination.Width, destination.Height, ValueNone)
         let canvas = renderer :> ICanvas
         canvas.Clear background
         paint canvas
@@ -107,7 +105,7 @@ type OffscreenCanvasRenderer(gpu: GpuDevice, format: TextureFormat) =
 
         let pixels = gpu.ReadTexture texture
 
-        if format = TextureFormat.Bgra8Unorm || format = TextureFormat.Bgra8UnormSrgb then
+        if format = TextureFormat.BGRA8Unorm || format = TextureFormat.BGRA8UnormSrgb then
             for offset in 0..4 .. pixels.Length - 4 do
                 let red = pixels[offset + 2]
                 pixels[offset + 2] <- pixels[offset]

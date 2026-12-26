@@ -1,7 +1,5 @@
 namespace Fenix.Gpu
 
-open Silk.NET.WebGPU
-
 /// Why a WebGPU operation could not complete. Creation functions raise it inside `GpuException`;
 /// `Gpu.attempt` turns a creation block into a `Result`.
 type GpuError =
@@ -145,7 +143,7 @@ type TextureViewSpec =
 module TextureViewSpec =
     let layer label index =
         { Label = label
-          Dimension = TextureViewDimension.Dimension2D
+          Dimension = TextureViewDimension.D2
           BaseMipLevel = 0
           MipLevelCount = 1
           BaseLayer = index
@@ -241,46 +239,46 @@ module TextureFormats =
         | TextureFormat.Stencil8 -> 1
         | TextureFormat.R16Uint
         | TextureFormat.R16Sint
-        | TextureFormat.R16float
+        | TextureFormat.R16Float
         | TextureFormat.RG8Unorm
         | TextureFormat.RG8Snorm
         | TextureFormat.RG8Uint
         | TextureFormat.RG8Sint
         | TextureFormat.Depth16Unorm -> 2
-        | TextureFormat.Rgba16Uint
-        | TextureFormat.Rgba16Sint
-        | TextureFormat.Rgba16float
+        | TextureFormat.RGBA16Uint
+        | TextureFormat.RGBA16Sint
+        | TextureFormat.RGBA16Float
         | TextureFormat.RG32Uint
         | TextureFormat.RG32Sint
-        | TextureFormat.RG32float -> 8
-        | TextureFormat.Rgba32Uint
-        | TextureFormat.Rgba32Sint
-        | TextureFormat.Rgba32float -> 16
+        | TextureFormat.RG32Float -> 8
+        | TextureFormat.RGBA32Uint
+        | TextureFormat.RGBA32Sint
+        | TextureFormat.RGBA32Float -> 16
         | _ -> 4
 
     /// Side, in texels, of the blocks a format stores: 4 for the BC family, 1 for the rest.
     let blockSize format =
         match format with
-        | TextureFormat.BC1RgbaUnorm
-        | TextureFormat.BC1RgbaUnormSrgb
-        | TextureFormat.BC3RgbaUnorm
-        | TextureFormat.BC3RgbaUnormSrgb
+        | TextureFormat.BC1RGBAUnorm
+        | TextureFormat.BC1RGBAUnormSrgb
+        | TextureFormat.BC3RGBAUnorm
+        | TextureFormat.BC3RGBAUnormSrgb
         | TextureFormat.BC4RUnorm
         | TextureFormat.BC5RGUnorm
-        | TextureFormat.BC7RgbaUnorm
-        | TextureFormat.BC7RgbaUnormSrgb -> 4
+        | TextureFormat.BC7RGBAUnorm
+        | TextureFormat.BC7RGBAUnormSrgb -> 4
         | _ -> 1
 
     let bytesPerBlock format =
         match format with
-        | TextureFormat.BC1RgbaUnorm
-        | TextureFormat.BC1RgbaUnormSrgb
+        | TextureFormat.BC1RGBAUnorm
+        | TextureFormat.BC1RGBAUnormSrgb
         | TextureFormat.BC4RUnorm -> 8
-        | TextureFormat.BC3RgbaUnorm
-        | TextureFormat.BC3RgbaUnormSrgb
+        | TextureFormat.BC3RGBAUnorm
+        | TextureFormat.BC3RGBAUnormSrgb
         | TextureFormat.BC5RGUnorm
-        | TextureFormat.BC7RgbaUnorm
-        | TextureFormat.BC7RgbaUnormSrgb -> 16
+        | TextureFormat.BC7RGBAUnorm
+        | TextureFormat.BC7RGBAUnormSrgb -> 16
         | _ -> bytesPerPixel format
 
     /// Blocks that cover `texels` along one side.
@@ -301,22 +299,22 @@ module TextureFormats =
         | TextureFormat.Depth16Unorm
         | TextureFormat.Depth24Plus
         | TextureFormat.Depth24PlusStencil8
-        | TextureFormat.Depth32float
-        | TextureFormat.Depth32floatStencil8 -> true
+        | TextureFormat.Depth32Float
+        | TextureFormat.Depth32FloatStencil8 -> true
         | _ -> false
 
     let hasStencil format =
         match format with
         | TextureFormat.Depth24PlusStencil8
-        | TextureFormat.Depth32floatStencil8
+        | TextureFormat.Depth32FloatStencil8
         | TextureFormat.Stencil8 -> true
         | _ -> false
 
     let isSrgb format =
         match format with
-        | TextureFormat.Rgba8UnormSrgb
-        | TextureFormat.Bgra8UnormSrgb
-        | TextureFormat.BC1RgbaUnormSrgb
-        | TextureFormat.BC3RgbaUnormSrgb
-        | TextureFormat.BC7RgbaUnormSrgb -> true
+        | TextureFormat.RGBA8UnormSrgb
+        | TextureFormat.BGRA8UnormSrgb
+        | TextureFormat.BC1RGBAUnormSrgb
+        | TextureFormat.BC3RGBAUnormSrgb
+        | TextureFormat.BC7RGBAUnormSrgb -> true
         | _ -> false

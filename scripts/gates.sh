@@ -14,10 +14,8 @@ step "Build (Fenix.slnx, Debug)"
 dotnet build Fenix.slnx -c Debug
 
 step "GPU backend boundary gate"
-silk_allow='^(src/Gpu/|src/Rendering/Fenix.Render.WebGPU/|src/Presentation/Fenix.Presentation.WebGPU.Sdl/|src/Presentation/Fenix.Presentation.WebGPU.Android/|engine/src/Fenix.Engine.Render.WebGPU/|engine/samples/|engine/tests/Fenix.Engine.Render.Tests/|tests/Fenix.Render.Tests/)'
-
-if grep -ri "silk" src/ tests/ samples/ engine/ --exclude-dir=bin --exclude-dir=obj | grep -vE "$silk_allow"; then
-  echo "Silk references outside the GPU backend projects" >&2
+if grep -rE "Silk\.NET|\bWgpu\.|wgpu_native" src/ tests/ samples/ engine/ --include='*.fs' --include='*.fsproj' | grep -vE '^(src/Gpu/Fenix.Gpu/|tests/Fenix.Render.Tests/BindingTests.fs)'; then
+  echo "The native WebGPU API is used outside Fenix.Gpu" >&2
   exit 1
 fi
 

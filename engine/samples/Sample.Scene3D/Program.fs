@@ -12,7 +12,6 @@ open Fenix.Render.WebGPU
 open Fenix.Elmish
 open Fenix.Layout
 open Fenix.Engine.Render.WebGPU
-open Silk.NET.WebGPU
 
 let private optionValue (name: string) (argv: string[]) =
     argv
@@ -42,7 +41,7 @@ let private capture (width: int) (height: int) (elapsed: TimeSpan) (path: string
                 "scene capture"
                 width
                 height
-                TextureFormat.Rgba8Unorm
+                TextureFormat.RGBA8Unorm
                 (TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding)
         )
 
@@ -52,16 +51,16 @@ let private capture (width: int) (height: int) (elapsed: TimeSpan) (path: string
                 "frame capture"
                 width
                 height
-                TextureFormat.Rgba8Unorm
+                TextureFormat.RGBA8Unorm
                 (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
         )
 
     use sceneRenderer = new WebGpuSceneRenderer(gpu, Demo.sceneAt)
-    use uiRenderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+    use uiRenderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
     use encoder = GpuEncoder.Create(gpu, "scene capture")
     sceneRenderer.Record(encoder, sceneTarget, Demo.sceneAt elapsed)
 
-    uiRenderer.BeginFrame(1f, width, height, sceneTarget.View)
+    uiRenderer.BeginFrame(1f, width, height, ValueSome sceneTarget.View)
     let canvas = uiRenderer :> ICanvas
     canvas.Clear(Color.Black)
 

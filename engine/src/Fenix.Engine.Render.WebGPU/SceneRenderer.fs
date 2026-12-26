@@ -5,7 +5,6 @@ open System.Collections.Generic
 open System.Numerics
 open Fenix.Engine.Core
 open Fenix.Gpu
-open Silk.NET.WebGPU
 
 [<RequireQualifiedAccess>]
 type ScenePass =
@@ -71,7 +70,7 @@ type private GpuMesh =
 /// depth scene targets, `DirectionalShadowPass` and `HdrOutputPass`.
 [<Sealed>]
 type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: SceneRendererSettings) =
-    let targetFormat = TextureFormat.Rgba8Unorm
+    let targetFormat = TextureFormat.RGBA8Unorm
     let frameFloats = 92
     let objectStrideBytes = 256
     let objectUniformBytes = 160UL
@@ -206,16 +205,16 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
         texture
 
     let environmentFallback =
-        solidTexture "scene environment fallback" TextureFormat.Rgba8Unorm [| 0uy; 0uy; 0uy; 255uy |]
+        solidTexture "scene environment fallback" TextureFormat.RGBA8Unorm [| 0uy; 0uy; 0uy; 255uy |]
 
     let whiteSrgb =
-        solidTexture "scene white srgb" TextureFormat.Rgba8UnormSrgb [| 255uy; 255uy; 255uy; 255uy |]
+        solidTexture "scene white srgb" TextureFormat.RGBA8UnormSrgb [| 255uy; 255uy; 255uy; 255uy |]
 
     let whiteLinear =
-        solidTexture "scene white linear" TextureFormat.Rgba8Unorm [| 255uy; 255uy; 255uy; 255uy |]
+        solidTexture "scene white linear" TextureFormat.RGBA8Unorm [| 255uy; 255uy; 255uy; 255uy |]
 
     let flatNormal =
-        solidTexture "scene flat normal" TextureFormat.Rgba8Unorm [| 128uy; 128uy; 255uy; 255uy |]
+        solidTexture "scene flat normal" TextureFormat.RGBA8Unorm [| 128uy; 128uy; 255uy; 255uy |]
 
     let environmentSampler =
         owner.Own(
@@ -272,8 +271,8 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
             | _ ->
                 let format =
                     match value.ColorSpace with
-                    | TextureColorSpace.Srgb -> TextureFormat.Rgba8UnormSrgb
-                    | TextureColorSpace.Linear -> TextureFormat.Rgba8Unorm
+                    | TextureColorSpace.Srgb -> TextureFormat.RGBA8UnormSrgb
+                    | TextureColorSpace.Linear -> TextureFormat.RGBA8Unorm
 
                 let uploaded =
                     gpu.CreateTexture(
@@ -531,6 +530,7 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
 
         let pass =
             encoder.BeginRenderPass(
+                "scene",
                 targets.ColorAttachment(ClearColor(float sky.X, float sky.Y, float sky.Z, 1.0)),
                 ReversedDepth.clearAttachment targets StoreOp.Discard
             )

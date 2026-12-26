@@ -8,8 +8,6 @@ open System.IO.Compression
 open Fenix.Gpu
 open Fenix.Render
 open Fenix.Render.WebGPU
-open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
 
 type Tolerance = { Channel: int; MaxRatio: float }
 
@@ -228,14 +226,14 @@ let render
                 "golden target"
                 width
                 height
-                TextureFormat.Rgba8Unorm
+                TextureFormat.RGBA8Unorm
                 (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
         )
 
     let encoder = GpuEncoder.Create(gpu, "test frame")
 
     try
-        renderer.BeginFrame(scale, width, height, NativePtr.nullPtr<TextureView>)
+        renderer.BeginFrame(scale, width, height, ValueNone)
         paint (renderer :> ICanvas)
         renderer.Finish(encoder, target.View)
 

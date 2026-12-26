@@ -8,7 +8,6 @@ open Fenix.Platform.Android
 open Fenix.Presentation
 open Fenix.Render
 open Fenix.Render.WebGPU
-open Silk.NET.WebGPU
 
 type WebGpuAndroidPresenter(window: AndroidWindow, ?device: GpuDevice) =
     let ownsDevice = device.IsNone
@@ -68,7 +67,7 @@ type WebGpuAndroidPresenter(window: AndroidWindow, ?device: GpuDevice) =
                                 "android-scene"
                                 width
                                 height
-                                TextureFormat.Rgba8Unorm
+                                TextureFormat.RGBA8Unorm
                                 (TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding)
                         )
                     )
@@ -76,7 +75,7 @@ type WebGpuAndroidPresenter(window: AndroidWindow, ?device: GpuDevice) =
             let format =
                 surface
                 |> Option.map (fun current -> current.Format)
-                |> Option.defaultValue TextureFormat.Rgba8Unorm
+                |> Option.defaultValue TextureFormat.RGBA8Unorm
 
             match uiRenderer with
             | Some renderer when renderer.TargetFormat = format -> ()
@@ -131,7 +130,7 @@ type WebGpuAndroidPresenter(window: AndroidWindow, ?device: GpuDevice) =
                     frame <- Some current
                     let scene = sceneTexture.Value
                     let renderer = uiRenderer.Value
-                    renderer.BeginFrame(scale, width, height, scene.View)
+                    renderer.BeginFrame(scale, width, height, ValueSome scene.View)
                     Some(renderer :> ICanvas)
 
         member _.EndFrame() =
@@ -143,9 +142,7 @@ type WebGpuAndroidPresenter(window: AndroidWindow, ?device: GpuDevice) =
                 try
                     let renderer = uiRenderer.Value
                     renderer.Finish(current.Encoder, current.ColorView)
-
-                    if not (current.Submit()) then
-                        Logger.error LogArea.Render (obj ()) "WebGPU could not submit the Android frame command buffer."
+                    current.Submit()
                 finally
                     (current :> IDisposable).Dispose()
 

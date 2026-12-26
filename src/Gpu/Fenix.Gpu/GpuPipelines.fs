@@ -2,7 +2,6 @@ namespace Fenix.Gpu
 
 open System
 open System.Collections.Generic
-open Silk.NET.WebGPU
 
 [<Struct>]
 type VertexAttributeSpec =
@@ -64,6 +63,17 @@ module VertexBufferSpec =
     let perVertex formats = packed VertexStepMode.Vertex formats
     let perInstance formats = packed VertexStepMode.Instance formats
 
+type BlendComponent =
+    { Operation: BlendOperation
+      Source: BlendFactor
+      Destination: BlendFactor }
+
+module BlendComponent =
+    let add source destination =
+        { Operation = BlendOperation.Add
+          Source = source
+          Destination = destination }
+
 /// How a color target combines fragment output with the attachment.
 [<RequireQualifiedAccess>]
 type ColorBlend =
@@ -72,6 +82,19 @@ type ColorBlend =
     | Premultiplied
     | Additive
     | Custom of color: BlendComponent * alpha: BlendComponent
+
+    member internal this.Components =
+        let overAlpha source =
+            BlendComponent.add source BlendFactor.OneMinusSrcAlpha
+
+        match this with
+        | Replace -> None
+        | Alpha -> Some(overAlpha BlendFactor.SrcAlpha, overAlpha BlendFactor.One)
+        | Premultiplied -> Some(overAlpha BlendFactor.One, overAlpha BlendFactor.One)
+        | Additive ->
+            let sum = BlendComponent.add BlendFactor.One BlendFactor.One
+            Some(sum, sum)
+        | Custom(color, alpha) -> Some(color, alpha)
 
 [<Struct>]
 type ColorTargetSpec =
@@ -169,7 +192,7 @@ module RenderPipelineSpec =
                   Targets = [| ColorTargetSpec.opaque targetFormat |] }
           DepthStencil = None
           Topology = PrimitiveTopology.TriangleList
-          FrontFace = FrontFace.Ccw
+          FrontFace = FrontFace.CCW
           CullMode = CullMode.None
           Samples = 1
           AlphaToCoverage = false }
@@ -198,6 +221,22 @@ type ComputePipelineSpec =
       Layout: GpuPipelineLayout
       Shader: GpuShader
       Entry: string }
+
+[<Sealed; AllowNullLiteral>]
+type GpuRenderPipeline internal (handle: nativeptr<Wgpu.RenderPipeline>, spec: RenderPipelineSpec, tracker) =
+    inherit GpuResource(spec.Label, tracker, "render pipeline:" + spec.Label, 0L)
+
+    member internal _.Handle = handle
+    member _.Spec = spec
+    override _.ReleaseNative() = Wgpu.renderPipelineRelease handle
+
+[<Sealed; AllowNullLiteral>]
+type GpuComputePipeline internal (handle: nativeptr<Wgpu.ComputePipeline>, spec: ComputePipelineSpec, tracker) =
+    inherit GpuResource(spec.Label, tracker, "compute pipeline:" + spec.Label, 0L)
+
+    member internal _.Handle = handle
+    member _.Spec = spec
+    override _.ReleaseNative() = Wgpu.computePipelineRelease handle
 
 /// Equal keys share one value. The cache owns every value it returns and disposes each once.
 [<Sealed>]

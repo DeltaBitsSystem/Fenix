@@ -1,0 +1,41 @@
+<Project>
+  <!-- Puts wgpu-native next to every application that references Fenix.Gpu. The build downloads the pinned
+       release once, checks its sha256 and keeps it in ~/.fenix.
+
+       FenixRuntimes says for which systems: by default the one that builds, "all" for the packages, and the
+       target of a cross publish, e.g. dotnet publish -r win-x64 -p:FenixRuntimes=win-x64. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../../native/webgpu/runtimes.props" />
+  <PropertyGroup>
+    <FenixRuntimes Condition="'$(FenixRuntimes)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</FenixRuntimes>
+    <FenixRuntimes Condition="'$(FenixRuntimes)' == 'all'">linux-x64;linux-arm64;win-x64;win-arm64;osx-x64;osx-arm64</FenixRuntimes>
+    <WgpuCache Condition="'$(WgpuCache)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))/.fenix/native/wgpu-$(WgpuVersion)</WgpuCache>
+  </PropertyGroup>
+  <ItemGroup>
+    <WantedRuntime Include="$(FenixRuntimes)" />
+    <UnwantedRuntime Include="@(WgpuRuntime)" />
+    <UnwantedRuntime Remove="@(WantedRuntime)" />
+    <WgpuRuntime Remove="@(UnwantedRuntime)" />
+    <WgpuRuntime Update="@(WgpuRuntime)" Runtime="%(Identity)" />
+    <None Include="@(WgpuRuntime->'$(WgpuCache)/%(Identity)/%(Library)')"
+          Link="runtimes/%(Runtime)/native/%(Library)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Pack="true"
+          PackagePath="runtimes/%(Runtime)/native" />
+  </ItemGroup>
+  <Target Name="FetchWgpu" BeforeTargets="PrepareForBuild;AssignTargetPaths;_GetPackageFiles">
+    <PropertyGroup>
+      <WgpuDownloads>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)wgpu-$(WgpuVersion)</WgpuDownloads>
+    </PropertyGroup>
+    <ItemGroup>
+      <MissingWgpu Include="@(WgpuRuntime)" Condition="!Exists('$(WgpuCache)/%(Identity)/%(Library)')" />
+    </ItemGroup>
+    <DownloadFile SourceUrl="$(WgpuReleases)/%(MissingWgpu.Zip)" DestinationFolder="$(WgpuDownloads)" Retries="3"
+                  Condition="'@(MissingWgpu)' != ''" />
+    <VerifyFileHash File="$(WgpuDownloads)/%(MissingWgpu.Zip)" Hash="%(MissingWgpu.Sha256)" Condition="'@(MissingWgpu)' != ''" />
+    <Unzip SourceFiles="$(WgpuDownloads)/%(MissingWgpu.Zip)" DestinationFolder="$(WgpuDownloads)/%(MissingWgpu.Identity)"
+           Condition="'@(MissingWgpu)' != ''" />
+    <Copy SourceFiles="$(WgpuDownloads)/%(MissingWgpu.Identity)/lib/%(MissingWgpu.Library)"
+          DestinationFolder="$(WgpuCache)/%(MissingWgpu.Identity)" Condition="'@(MissingWgpu)' != ''" />
+  </Target>
+</Project>

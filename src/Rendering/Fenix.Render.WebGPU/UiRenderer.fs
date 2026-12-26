@@ -1,5 +1,3 @@
-#nowarn "9" "51"
-
 namespace Fenix.Render.WebGPU
 
 open System
@@ -10,13 +8,6 @@ open System.Runtime.InteropServices
 open Fenix.Core
 open Fenix.Gpu
 open Fenix.Render
-open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
-
-module private Native =
-    let checkPointer (label: string) (pointer: nativeptr<'T>) =
-        if NativePtr.toNativeInt pointer = 0n then
-            invalidOp $"WebGPU could not create {label}."
 
 module private Shaders =
     let ui =
@@ -501,8 +492,8 @@ type WebGpuUiRenderer
     let pathCache = new TessellationCache(256, 16L * 1024L * 1024L)
 
     let targetIsSrgb =
-        targetFormat = TextureFormat.Bgra8UnormSrgb
-        || targetFormat = TextureFormat.Rgba8UnormSrgb
+        targetFormat = TextureFormat.BGRA8UnormSrgb
+        || targetFormat = TextureFormat.RGBA8UnormSrgb
 
     let sampler =
         device.CreateSampler("ui sampler", SamplerSpec.linearClamp |> SamplerSpec.withAnisotropy 8us)
@@ -513,7 +504,7 @@ type WebGpuUiRenderer
                 "empty scene"
                 1
                 1
-                TextureFormat.Rgba8Unorm
+                TextureFormat.RGBA8Unorm
                 (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
         )
 
@@ -532,83 +523,27 @@ type WebGpuUiRenderer
     do dummyAtlas.Write(TextureRegion.rect 0 0 1 1, 1, ReadOnlySpan([| 255uy |]))
 
     let quadLayout =
-        let mutable bufferLayout = BufferBindingLayout()
-        bufferLayout.Type <- BufferBindingType.Uniform
-        bufferLayout.HasDynamicOffset <- Silk.NET.Core.Bool32(0u)
-        bufferLayout.MinBindingSize <- 32UL
-
-        let mutable bufferEntry = BindGroupLayoutEntry()
-        bufferEntry.Binding <- 0u
-        bufferEntry.Visibility <- ShaderStage.Vertex ||| ShaderStage.Fragment
-        bufferEntry.Buffer <- bufferLayout
-
-        let mutable textureLayout = TextureBindingLayout()
-        textureLayout.SampleType <- TextureSampleType.Float
-        textureLayout.ViewDimension <- TextureViewDimension.Dimension2D
-        textureLayout.Multisampled <- Silk.NET.Core.Bool32(0u)
-
-        let mutable atlasEntry = BindGroupLayoutEntry()
-        atlasEntry.Binding <- 1u
-        atlasEntry.Visibility <- ShaderStage.Fragment
-        atlasEntry.Texture <- textureLayout
-
-        let mutable samplerLayout = SamplerBindingLayout()
-        samplerLayout.Type <- SamplerBindingType.Filtering
-
-        let mutable samplerEntry = BindGroupLayoutEntry()
-        samplerEntry.Binding <- 2u
-        samplerEntry.Visibility <- ShaderStage.Fragment
-        samplerEntry.Sampler <- samplerLayout
-
-        let mutable sceneEntry = BindGroupLayoutEntry()
-        sceneEntry.Binding <- 3u
-        sceneEntry.Visibility <- ShaderStage.Fragment
-        sceneEntry.Texture <- textureLayout
-
-        device.CreateBindGroupLayout("ui", [| bufferEntry; atlasEntry; samplerEntry; sceneEntry |])
+        device.CreateBindGroupLayout(
+            "ui",
+            [| BindGroupLayouts.uniform 0u (ShaderStage.Vertex ||| ShaderStage.Fragment) 32UL
+               BindGroupLayouts.texture2d 1u ShaderStage.Fragment
+               BindGroupLayouts.sampler 2u ShaderStage.Fragment
+               BindGroupLayouts.texture2d 3u ShaderStage.Fragment |]
+        )
 
     let pathLayout =
-        let mutable bufferLayout = BufferBindingLayout()
-        bufferLayout.Type <- BufferBindingType.Uniform
-        bufferLayout.HasDynamicOffset <- Silk.NET.Core.Bool32(0u)
-        bufferLayout.MinBindingSize <- 32UL
-
-        let mutable bufferEntry = BindGroupLayoutEntry()
-        bufferEntry.Binding <- 0u
-        bufferEntry.Visibility <- ShaderStage.Vertex ||| ShaderStage.Fragment
-        bufferEntry.Buffer <- bufferLayout
-        device.CreateBindGroupLayout("path", [| bufferEntry |])
+        device.CreateBindGroupLayout(
+            "path",
+            [| BindGroupLayouts.uniform 0u (ShaderStage.Vertex ||| ShaderStage.Fragment) 32UL |]
+        )
 
     let compositeLayout =
-        let mutable bufferLayout = BufferBindingLayout()
-        bufferLayout.Type <- BufferBindingType.Uniform
-        bufferLayout.HasDynamicOffset <- Silk.NET.Core.Bool32(0u)
-        bufferLayout.MinBindingSize <- 32UL
-
-        let mutable bufferEntry = BindGroupLayoutEntry()
-        bufferEntry.Binding <- 0u
-        bufferEntry.Visibility <- ShaderStage.Fragment
-        bufferEntry.Buffer <- bufferLayout
-
-        let mutable textureLayout = TextureBindingLayout()
-        textureLayout.SampleType <- TextureSampleType.Float
-        textureLayout.ViewDimension <- TextureViewDimension.Dimension2D
-        textureLayout.Multisampled <- Silk.NET.Core.Bool32(0u)
-
-        let mutable textureEntry = BindGroupLayoutEntry()
-        textureEntry.Binding <- 1u
-        textureEntry.Visibility <- ShaderStage.Fragment
-        textureEntry.Texture <- textureLayout
-
-        let mutable samplerLayout = SamplerBindingLayout()
-        samplerLayout.Type <- SamplerBindingType.Filtering
-
-        let mutable samplerEntry = BindGroupLayoutEntry()
-        samplerEntry.Binding <- 2u
-        samplerEntry.Visibility <- ShaderStage.Fragment
-        samplerEntry.Sampler <- samplerLayout
-
-        device.CreateBindGroupLayout("composite", [| bufferEntry; textureEntry; samplerEntry |])
+        device.CreateBindGroupLayout(
+            "composite",
+            [| BindGroupLayouts.uniform 0u ShaderStage.Fragment 32UL
+               BindGroupLayouts.texture2d 1u ShaderStage.Fragment
+               BindGroupLayouts.sampler 2u ShaderStage.Fragment |]
+        )
 
     let quadPipelineLayout = device.CreatePipelineLayout("ui", [| quadLayout |])
     let pathPipelineLayout = device.CreatePipelineLayout("path", [| pathLayout |])
@@ -616,23 +551,11 @@ type WebGpuUiRenderer
     let compositePipelineLayout =
         device.CreatePipelineLayout("composite", [| compositeLayout |])
 
-    let blendState
-        (sourceColor: BlendFactor)
-        (destinationColor: BlendFactor)
-        (sourceAlpha: BlendFactor)
-        (destinationAlpha: BlendFactor)
-        =
-        let mutable color = BlendComponent()
-        color.Operation <- BlendOperation.Add
-        color.SrcFactor <- sourceColor
-        color.DstFactor <- destinationColor
-
-        let mutable alpha = BlendComponent()
-        alpha.Operation <- BlendOperation.Add
-        alpha.SrcFactor <- sourceAlpha
-        alpha.DstFactor <- destinationAlpha
-
-        ColorBlend.Custom(color, alpha)
+    let blendState sourceColor destinationColor sourceAlpha destinationAlpha =
+        ColorBlend.Custom(
+            BlendComponent.add sourceColor destinationColor,
+            BlendComponent.add sourceAlpha destinationAlpha
+        )
 
     let stencilFace compare passOp : StencilFaceSpec =
         { Compare = compare
@@ -805,76 +728,34 @@ type WebGpuUiRenderer
         buffer
 
     let pathBindGroup =
-        let mutable entry = BindGroupEntry()
-        entry.Binding <- 0u
-        entry.Buffer <- globalsBuffer.Handle
-        entry.Offset <- 0UL
-        entry.Size <- 32UL
-        device.CreateBindGroup("path", pathLayout, [| entry |])
+        device.CreateBindGroup("path", pathLayout, [| BindGroups.buffer 0u globalsBuffer |])
 
-    let makeQuadBindGroup (label: string) (texture: nativeptr<TextureView>) (scene: nativeptr<TextureView>) =
-        let mutable uniformEntry = BindGroupEntry()
-        uniformEntry.Binding <- 0u
-        uniformEntry.Buffer <- globalsBuffer.Handle
-        uniformEntry.Offset <- 0UL
-        uniformEntry.Size <- 32UL
-
-        let mutable textureEntry = BindGroupEntry()
-        textureEntry.Binding <- 1u
-        textureEntry.TextureView <- texture
-
-        let mutable samplerEntry = BindGroupEntry()
-        samplerEntry.Binding <- 2u
-        samplerEntry.Sampler <- sampler.Handle
-
-        let mutable sceneEntry = BindGroupEntry()
-        sceneEntry.Binding <- 3u
-        sceneEntry.TextureView <- scene
-
-        device.CreateBindGroup(label, quadLayout, [| uniformEntry; textureEntry; samplerEntry; sceneEntry |])
+    let makeQuadBindGroup label (texture: GpuTextureView) (scene: GpuTextureView) =
+        device.CreateBindGroup(
+            label,
+            quadLayout,
+            [| BindGroups.buffer 0u globalsBuffer
+               BindGroups.view 1u texture
+               BindGroups.sampler 2u sampler
+               BindGroups.view 3u scene |]
+        )
 
     let defaultQuadGroup =
         makeQuadBindGroup "ui default" dummyAtlas.View dummyScene.View
 
     let mutable sceneGroup: GpuBindGroup option = None
-    let mutable boundSceneAddress = 0n
 
     let viewportTextures =
-        Dictionary<string, struct (nativeint * GpuBindGroup * int * int)>()
+        Dictionary<string, struct (GpuTextureView * GpuBindGroup * int * int)>()
 
-    let makeCompositeGroup (label: string) (buffer: GpuBuffer) (texture: nativeptr<TextureView>) =
-        let mutable uniformEntry = BindGroupEntry()
-        uniformEntry.Binding <- 0u
-        uniformEntry.Buffer <- buffer.Handle
-        uniformEntry.Offset <- 0UL
-        uniformEntry.Size <- 32UL
-
-        let mutable textureEntry = BindGroupEntry()
-        textureEntry.Binding <- 1u
-        textureEntry.TextureView <- texture
-
-        let mutable samplerEntry = BindGroupEntry()
-        samplerEntry.Binding <- 2u
-        samplerEntry.Sampler <- sampler.Handle
-
-        device.CreateBindGroup(label, compositeLayout, [| uniformEntry; textureEntry; samplerEntry |])
-
-    let makeBlurGroup (buffer: GpuBuffer) (texture: nativeptr<TextureView>) =
-        let mutable uniformEntry = BindGroupEntry()
-        uniformEntry.Binding <- 0u
-        uniformEntry.Buffer <- buffer.Handle
-        uniformEntry.Offset <- 0UL
-        uniformEntry.Size <- 32UL
-
-        let mutable textureEntry = BindGroupEntry()
-        textureEntry.Binding <- 1u
-        textureEntry.TextureView <- texture
-
-        let mutable samplerEntry = BindGroupEntry()
-        samplerEntry.Binding <- 2u
-        samplerEntry.Sampler <- sampler.Handle
-
-        device.CreateBindGroup("ui blur source", compositeLayout, [| uniformEntry; textureEntry; samplerEntry |])
+    let makeCompositeGroup label (buffer: GpuBuffer) (texture: GpuTextureView) =
+        device.CreateBindGroup(
+            label,
+            compositeLayout,
+            [| BindGroups.buffer 0u buffer
+               BindGroups.view 1u texture
+               BindGroups.sampler 2u sampler |]
+        )
 
     let mutable instanceBuffer: GpuBuffer option = None
     let mutable instanceBufferBytes = 0
@@ -904,7 +785,7 @@ type WebGpuUiRenderer
     let mutable surfaceHeight = 1
     let mutable scale = 1f
     let mutable supersample = 1f
-    let mutable sceneView = NativePtr.nullPtr<TextureView>
+    let mutable sceneView: GpuTextureView voption = ValueNone
     let mutable stencilTarget: GpuTexture option = None
     let mutable state = Unchecked.defaultof<CanvasState>
 
@@ -940,16 +821,16 @@ type WebGpuUiRenderer
     let mutable imageMisses = 0L
     let mutable imageEvictions = 0L
     let mutable gpuImageBytes = 0L
-    let mutable lastPipeline = 0n
-    let mutable lastBindGroup = 0n
-    let mutable frameEncoder = NativePtr.nullPtr<CommandEncoder>
+    let mutable lastPipeline: GpuRenderPipeline = null
+    let mutable lastBindGroup: GpuBindGroup = null
+    let mutable frameEncoder: GpuEncoder = null
     let mutable uiTarget: GpuTexture option = None
     // The scene is composed straight into the surface unless a layer blends with what is behind it.
     let mutable sceneIsFirstItem = false
     let mutable layerReadsBackdrop = false
     let mutable retained = false
-    let mutable sceneSource: (nativeint * GpuBindGroup) option = None
-    let mutable uiSource: (nativeint * GpuBindGroup) option = None
+    let mutable sceneSource: (GpuTextureView * GpuBindGroup) option = None
+    let mutable uiSource: (GpuTextureView * GpuBindGroup) option = None
 
     let colorToVector (color: Fenix.Core.Color) =
         Vector4(float32 color.R / 255f, float32 color.G / 255f, float32 color.B / 255f, float32 color.A / 255f)
@@ -1009,13 +890,20 @@ type WebGpuUiRenderer
 
     let currentLayerItems () = layers[currentLayer].Items
 
-    let setPipeline (pass: nativeptr<RenderPassEncoder>) (pipeline: GpuRenderPipeline) =
-        let address = NativePtr.toNativeInt pipeline.Handle
-
-        if address <> lastPipeline then
-            device.Api.RenderPassEncoderSetPipeline(pass, pipeline.Handle)
+    let setPipeline (pass: RenderPass) (pipeline: GpuRenderPipeline) =
+        if not (obj.ReferenceEquals(lastPipeline, pipeline)) then
+            pass.SetPipeline pipeline
             pipelineSwitches <- pipelineSwitches + 1
-            lastPipeline <- address
+            lastPipeline <- pipeline
+
+    let setBindGroup (pass: RenderPass) (group: GpuBindGroup) =
+        if not (obj.ReferenceEquals(lastBindGroup, group)) then
+            pass.SetBindGroup(0, group)
+            bindGroupSwitches <- bindGroupSwitches + 1
+            lastBindGroup <- group
+
+    let setScissor (pass: RenderPass) (scissor: Scissor) =
+        pass.SetScissor(scissor.MinX, scissor.MinY, max 1 scissor.Width, max 1 scissor.Height)
 
     let flushQuads () =
         match activeQuad with
@@ -1710,7 +1598,7 @@ type WebGpuUiRenderer
                             "ui image"
                             image.Width
                             image.Height
-                            TextureFormat.Rgba8Unorm
+                            TextureFormat.RGBA8Unorm
                             (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
                         |> TextureSpec.withMips levels.Length
                     )
@@ -1746,137 +1634,78 @@ type WebGpuUiRenderer
         elif depth >= 8 then 0xFFu
         else (1u <<< depth) - 1u
 
-    let drawQuadsInPass (pass: nativeptr<RenderPassEncoder>) (buffer: GpuBuffer) (batches: QuadBatch list) =
+    let drawQuadsInPass (pass: RenderPass) (buffer: GpuBuffer) (batches: QuadBatch list) =
         setPipeline pass quadPipeline
-        device.Api.RenderPassEncoderSetVertexBuffer(pass, 0u, buffer.Handle, 0UL, uint64 instanceBufferBytes)
+        pass.SetVertexBuffer(0, buffer, 0UL, uint64 instanceBufferBytes)
 
         for batch in batches do
             let scissor = batch.Scissor
 
             if scissor.Width > 0 && scissor.Height > 0 then
-                device.Api.RenderPassEncoderSetStencilReference(pass, stencilReference batch.ClipDepth)
-                let groupAddress = NativePtr.toNativeInt batch.Group.Handle
-
-                if groupAddress <> lastBindGroup then
-                    device.Api.RenderPassEncoderSetBindGroup(
-                        pass,
-                        0u,
-                        batch.Group.Handle,
-                        0un,
-                        NativePtr.nullPtr<uint32>
-                    )
-
-                    lastBindGroup <- groupAddress
-                    bindGroupSwitches <- bindGroupSwitches + 1
-
-                device.Api.RenderPassEncoderSetScissorRect(
-                    pass,
-                    uint32 scissor.MinX,
-                    uint32 scissor.MinY,
-                    uint32 scissor.Width,
-                    uint32 scissor.Height
-                )
-
-                device.Api.RenderPassEncoderDraw(pass, 6u, uint32 batch.InstanceCount, 0u, uint32 batch.FirstInstance)
+                pass.SetStencilReference(stencilReference batch.ClipDepth)
+                setBindGroup pass batch.Group
+                setScissor pass scissor
+                pass.Draw(6, batch.InstanceCount, 0, batch.FirstInstance)
                 drawCalls <- drawCalls + 1
                 instanceCount <- instanceCount + batch.InstanceCount
 
-    let drawPathsInPass (pass: nativeptr<RenderPassEncoder>) (buffer: GpuBuffer) (batches: PathBatch list) =
+    let drawPathsInPass (pass: RenderPass) (buffer: GpuBuffer) (batches: PathBatch list) =
         setPipeline pass pathPipeline
-        device.Api.RenderPassEncoderSetBindGroup(pass, 0u, pathBindGroup.Handle, 0un, NativePtr.nullPtr<uint32>)
-        lastBindGroup <- NativePtr.toNativeInt pathBindGroup.Handle
-        bindGroupSwitches <- bindGroupSwitches + 1
-        device.Api.RenderPassEncoderSetVertexBuffer(pass, 0u, buffer.Handle, 0UL, uint64 pathVertexBufferBytes)
+        setBindGroup pass pathBindGroup
+        pass.SetVertexBuffer(0, buffer, 0UL, uint64 pathVertexBufferBytes)
 
         for batch in batches do
             let scissor = batch.Scissor
 
             if scissor.Width > 0 && scissor.Height > 0 then
-                device.Api.RenderPassEncoderSetStencilReference(pass, stencilReference batch.ClipDepth)
-
-                device.Api.RenderPassEncoderSetScissorRect(
-                    pass,
-                    uint32 scissor.MinX,
-                    uint32 scissor.MinY,
-                    uint32 scissor.Width,
-                    uint32 scissor.Height
-                )
-
-                device.Api.RenderPassEncoderDraw(pass, uint32 batch.VertexCount, 1u, uint32 batch.FirstVertex, 0u)
+                pass.SetStencilReference(stencilReference batch.ClipDepth)
+                setScissor pass scissor
+                pass.Draw(batch.VertexCount, 1, batch.FirstVertex, 0)
                 drawCalls <- drawCalls + 1
                 pathVertexCount <- pathVertexCount + batch.VertexCount
 
-    let beginPass (view: nativeptr<TextureView>) (clear: bool) (clearColor: Vector4) (stencil: bool) =
-        let mutable attachment = RenderPassColorAttachment()
-        attachment.View <- view
-        attachment.LoadOp <- (if clear then LoadOp.Clear else LoadOp.Load)
-        attachment.StoreOp <- StoreOp.Store
-
-        let mutable color = Silk.NET.WebGPU.Color()
-        color.R <- float clearColor.X
-        color.G <- float clearColor.Y
-        color.B <- float clearColor.Z
-        color.A <- float clearColor.W
-        attachment.ClearValue <- color
-
-        let mutable depthStencilAttachment = RenderPassDepthStencilAttachment()
-
-        if stencil then
-            let target = ensureStencilTarget ()
-            depthStencilAttachment.View <- target.View
-            depthStencilAttachment.DepthLoadOp <- LoadOp.Clear
-            depthStencilAttachment.DepthStoreOp <- StoreOp.Discard
-            depthStencilAttachment.DepthClearValue <- 1f
-            depthStencilAttachment.DepthReadOnly <- Silk.NET.Core.Bool32(0u)
-            depthStencilAttachment.StencilLoadOp <- LoadOp.Clear
-            depthStencilAttachment.StencilStoreOp <- StoreOp.Discard
-            depthStencilAttachment.StencilClearValue <- 0u
-            depthStencilAttachment.StencilReadOnly <- Silk.NET.Core.Bool32(0u)
-
-        let mutable descriptor = RenderPassDescriptor()
-        descriptor.ColorAttachmentCount <- 1un
-        descriptor.ColorAttachments <- &&attachment
-
-        descriptor.DepthStencilAttachment <-
-            if stencil then
-                &&depthStencilAttachment
+    let beginPass label (view: GpuTextureView) (clear: bool) (clearColor: Vector4) (stencil: bool) =
+        let color =
+            if clear then
+                ColorAttachment.clear
+                    view
+                    (float clearColor.X)
+                    (float clearColor.Y)
+                    (float clearColor.Z)
+                    (float clearColor.W)
             else
-                NativePtr.nullPtr<RenderPassDepthStencilAttachment>
+                ColorAttachment.load view
 
-        let pass = device.Api.CommandEncoderBeginRenderPass(frameEncoder, &descriptor)
-        Native.checkPointer "render pass" pass
+        let depth =
+            if stencil then
+                ValueSome
+                    { DepthAttachment.clear (ensureStencilTarget().View) 1f StoreOp.Discard with
+                        Stencil =
+                            ValueSome
+                                { Load = LoadOp.Clear
+                                  Store = StoreOp.Discard
+                                  Clear = 0u } }
+            else
+                ValueNone
+
         passCount <- passCount + 1
-        lastPipeline <- 0n
-        lastBindGroup <- 0n
-        pass
+        lastPipeline <- null
+        lastBindGroup <- null
+        frameEncoder.BeginRenderPass(label, color, depth)
 
-    let endPass (pass: nativeptr<RenderPassEncoder>) =
-        device.Api.RenderPassEncoderEnd pass
-        device.Api.RenderPassEncoderRelease pass
-
-    let drawClipInPass (pass: nativeptr<RenderPassEncoder>) (buffer: GpuBuffer) (batch: PathBatch) (level: int) =
+    let drawClipInPass (pass: RenderPass) (buffer: GpuBuffer) (batch: PathBatch) (level: int) =
         if batch.VertexCount > 0 && batch.Scissor.Width > 0 && batch.Scissor.Height > 0 then
             setPipeline pass (clipPipeline level)
-            device.Api.RenderPassEncoderSetBindGroup(pass, 0u, pathBindGroup.Handle, 0un, NativePtr.nullPtr<uint32>)
-            lastBindGroup <- NativePtr.toNativeInt pathBindGroup.Handle
-            bindGroupSwitches <- bindGroupSwitches + 1
-            device.Api.RenderPassEncoderSetVertexBuffer(pass, 0u, buffer.Handle, 0UL, uint64 pathVertexBufferBytes)
-            device.Api.RenderPassEncoderSetStencilReference(pass, uint32 (1 <<< level))
-
-            device.Api.RenderPassEncoderSetScissorRect(
-                pass,
-                uint32 batch.Scissor.MinX,
-                uint32 batch.Scissor.MinY,
-                uint32 batch.Scissor.Width,
-                uint32 batch.Scissor.Height
-            )
-
-            device.Api.RenderPassEncoderDraw(pass, uint32 batch.VertexCount, 1u, uint32 batch.FirstVertex, 0u)
+            setBindGroup pass pathBindGroup
+            pass.SetVertexBuffer(0, buffer, 0UL, uint64 pathVertexBufferBytes)
+            pass.SetStencilReference(uint32 (1 <<< level))
+            setScissor pass batch.Scissor
+            pass.Draw(batch.VertexCount, 1, batch.FirstVertex, 0)
             drawCalls <- drawCalls + 1
 
     let compositeTextureWithScissor
         (source: GpuTexture)
-        (targetView: nativeptr<TextureView>)
+        (targetView: GpuTextureView)
         (clear: bool)
         (clearColor: Vector4)
         (scissor: Scissor)
@@ -1892,7 +1721,7 @@ type WebGpuUiRenderer
         let group = makeCompositeGroup "ui composite" buffer source.View
 
         try
-            let pass = beginPass targetView clear clearColor stencil
+            let pass = beginPass "ui composite" targetView clear clearColor stencil
 
             try
                 if stencil then
@@ -1903,24 +1732,17 @@ type WebGpuUiRenderer
                             |> Option.iter (fun batch -> drawClipInPass pass vertexBuffer batch level)
                     | None -> ()
 
-                    device.Api.RenderPassEncoderSetStencilReference(pass, stencilReference stencilDepth)
+                    pass.SetStencilReference(stencilReference stencilDepth)
 
                 let pipeline = getCompositePipeline mode replace stencil
                 setPipeline pass pipeline
-                device.Api.RenderPassEncoderSetBindGroup(pass, 0u, group.Handle, 0un, NativePtr.nullPtr<uint32>)
+                setBindGroup pass group
 
-                device.Api.RenderPassEncoderSetScissorRect(
-                    pass,
-                    uint32 scissor.MinX,
-                    uint32 scissor.MinY,
-                    uint32 (max 1 scissor.Width),
-                    uint32 (max 1 scissor.Height)
-                )
-
-                device.Api.RenderPassEncoderDraw(pass, 3u, 1u, 0u, 0u)
+                setScissor pass scissor
+                pass.Draw 3
                 drawCalls <- drawCalls + 1
             finally
-                endPass pass
+                pass.End()
         finally
             (group :> IDisposable).Dispose()
 
@@ -1934,20 +1756,16 @@ type WebGpuUiRenderer
     let sceneParamsData = [| 1f; 0f; 0f; 0f; 0f; 0f; 0f; 0f |]
     do sceneParams.Write(ReadOnlySpan sceneParamsData)
 
-    let sourceGroup cached label buffer (view: nativeptr<TextureView>) =
-        let address = NativePtr.toNativeInt view
-
+    let sourceGroup cached label buffer (view: GpuTextureView) =
         match cached with
-        | Some(cachedAddress, group) when cachedAddress = address -> cached, group
+        | Some(cachedView, group) when obj.ReferenceEquals(cachedView, view) -> cached, group
         | _ ->
             cached
             |> Option.iter (fun (_, group: GpuBindGroup) -> (group :> IDisposable).Dispose())
 
             let group = makeCompositeGroup label buffer view
-            Some(address, group), group
+            Some(view, group), group
 
-    /// The groups are cached by view address, which a new texture may reuse, so every painted
-    /// frame starts without them.
     let releaseSources () =
         sceneSource |> Option.iter (fun (_, group) -> (group :> IDisposable).Dispose())
         uiSource |> Option.iter (fun (_, group) -> (group :> IDisposable).Dispose())
@@ -1955,7 +1773,7 @@ type WebGpuUiRenderer
         uiSource <- None
 
     /// Draws the scene and the retained UI over it in one pass on the surface.
-    let compose (targetView: nativeptr<TextureView>) (scene: nativeptr<TextureView>) (ui: GpuTexture) =
+    let compose (targetView: GpuTextureView) (scene: GpuTextureView) (ui: GpuTexture) =
         let conversion =
             match sceneIsSrgb, targetIsSrgb with
             | true, false -> 2f
@@ -1972,23 +1790,23 @@ type WebGpuUiRenderer
         sceneSource <- nextScene
         let nextUi, uiGroup = sourceGroup uiSource "ui surface source" uiParams ui.View
         uiSource <- nextUi
-        let pass = beginPass targetView true clearColor false
+        let pass = beginPass "ui over scene" targetView true clearColor false
 
         try
             let draw (pipeline: GpuRenderPipeline) (group: GpuBindGroup) =
                 setPipeline pass pipeline
-                device.Api.RenderPassEncoderSetBindGroup(pass, 0u, group.Handle, 0un, NativePtr.nullPtr<uint32>)
-                device.Api.RenderPassEncoderDraw(pass, 3u, 1u, 0u, 0u)
+                setBindGroup pass group
+                pass.Draw 3
                 drawCalls <- drawCalls + 1
 
             draw (getCompositePipeline Normal true false) sceneGroup
             draw (getCompositePipeline Normal false false) uiGroup
         finally
-            endPass pass
+            pass.End()
 
     let compositeTexture
         (source: GpuTexture)
-        (targetView: nativeptr<TextureView>)
+        (targetView: GpuTextureView)
         (clear: bool)
         (clearColor: Vector4)
         (clip: Rect option)
@@ -2025,19 +1843,19 @@ type WebGpuUiRenderer
                0f |]
 
         let buffer = makePassBuffer data
-        let group = makeBlurGroup buffer source.View
+        let group = makeCompositeGroup "ui blur source" buffer source.View
 
         try
-            let pass = beginPass destination.View true Vector4.Zero false
+            let pass = beginPass "ui blur" destination.View true Vector4.Zero false
 
             try
                 setPipeline pass blurPipeline
-                device.Api.RenderPassEncoderSetBindGroup(pass, 0u, group.Handle, 0un, NativePtr.nullPtr<uint32>)
-                device.Api.RenderPassEncoderSetScissorRect(pass, 0u, 0u, uint32 width, uint32 height)
-                device.Api.RenderPassEncoderDraw(pass, 3u, 1u, 0u, 0u)
+                setBindGroup pass group
+                pass.SetScissor(0, 0, width, height)
+                pass.Draw 3
                 drawCalls <- drawCalls + 1
             finally
-                endPass pass
+                pass.End()
         finally
             (group :> IDisposable).Dispose()
 
@@ -2051,26 +1869,6 @@ type WebGpuUiRenderer
             recordBlur horizontal vertical 0f 1f
             releaseTransient horizontal
             vertical
-
-    let copyTexture (source: GpuTexture) (destination: GpuTexture) =
-        let mutable sourceImage = ImageCopyTexture()
-        sourceImage.Texture <- source.Handle
-        sourceImage.MipLevel <- 0u
-        sourceImage.Origin <- Origin3D()
-        sourceImage.Aspect <- TextureAspect.All
-
-        let mutable destinationImage = ImageCopyTexture()
-        destinationImage.Texture <- destination.Handle
-        destinationImage.MipLevel <- 0u
-        destinationImage.Origin <- Origin3D()
-        destinationImage.Aspect <- TextureAspect.All
-
-        let mutable extent = Extent3D()
-        extent.Width <- uint32 width
-        extent.Height <- uint32 height
-        extent.DepthOrArrayLayers <- 1u
-
-        device.Api.CommandEncoderCopyTextureToTexture(frameEncoder, &sourceImage, &destinationImage, &extent)
 
     let rec renderLayer (layerId: int) (inherited: PathBatch option[]) (target: GpuTexture option) : GpuTexture =
         let layer = layers[layerId]
@@ -2116,10 +1914,10 @@ type WebGpuUiRenderer
             match pass with
             | Some value ->
                 flushBatches ()
-                endPass value
+                value.End()
             | None -> ()
 
-            let value = beginPass target.View clear layerClearColor true
+            let value = beginPass $"ui layer {layerId}" target.View clear layerClearColor true
             pass <- Some value
             clear <- false
             preparedDepth <- depth
@@ -2149,7 +1947,7 @@ type WebGpuUiRenderer
 
             match pass with
             | Some value ->
-                endPass value
+                value.End()
                 pass <- None
             | None -> ()
 
@@ -2206,7 +2004,7 @@ type WebGpuUiRenderer
                 if options.BackdropBlur > 0f then
                     let backdrop = acquireTransient ()
                     let blurredBackdrop = acquireTransient ()
-                    copyTexture target backdrop
+                    frameEncoder.CopyTexture(target, backdrop)
                     recordBlur backdrop blurredBackdrop 1f 0f
                     recordBlur blurredBackdrop backdrop 0f 1f
 
@@ -2308,17 +2106,15 @@ type WebGpuUiRenderer
     member _.SetSceneViewportTexture(key: string, texture: GpuTexture option) =
         match texture with
         | Some tex ->
-            let viewAddr = NativePtr.toNativeInt tex.View
-
             match viewportTextures.TryGetValue key with
-            | true, struct (cachedAddr, _, _, _) when cachedAddr = viewAddr -> ()
+            | true, struct (cached, _, _, _) when obj.ReferenceEquals(cached, tex.View) -> ()
             | true, struct (_, existingGroup, _, _) ->
                 (existingGroup :> IDisposable).Dispose()
                 let group = makeQuadBindGroup ("scene:" + key) tex.View dummyScene.View
-                viewportTextures[key] <- struct (viewAddr, group, tex.Width, tex.Height)
+                viewportTextures[key] <- struct (tex.View, group, tex.Width, tex.Height)
             | false, _ ->
                 let group = makeQuadBindGroup ("scene:" + key) tex.View dummyScene.View
-                viewportTextures[key] <- struct (viewAddr, group, tex.Width, tex.Height)
+                viewportTextures[key] <- struct (tex.View, group, tex.Width, tex.Height)
         | None ->
             match viewportTextures.TryGetValue key with
             | true, struct (_, existingGroup, _, _) ->
@@ -2326,7 +2122,7 @@ type WebGpuUiRenderer
                 viewportTextures.Remove key |> ignore
             | false, _ -> ()
 
-    member _.BeginFrame(scaleFactor: float32, pixelWidth: int, pixelHeight: int, scene: nativeptr<TextureView>) =
+    member _.BeginFrame(scaleFactor: float32, pixelWidth: int, pixelHeight: int, scene: GpuTextureView voption) =
         let factor = max 1f supersample
         surfaceWidth <- max 1 pixelWidth
         surfaceHeight <- max 1 pixelHeight
@@ -2387,12 +2183,9 @@ type WebGpuUiRenderer
         sceneGroup |> Option.iter (fun group -> (group :> IDisposable).Dispose())
 
         sceneGroup <-
-            if NativePtr.toNativeInt scene = 0n then
-                None
-            else
-                Some(makeQuadBindGroup "ui scene" dummyAtlas.View scene)
-
-        boundSceneAddress <- NativePtr.toNativeInt scene
+            match scene with
+            | ValueSome view -> Some(makeQuadBindGroup "ui scene" dummyAtlas.View view)
+            | ValueNone -> None
 
         for buffer in deferredBuffers do
             (buffer :> IDisposable).Dispose()
@@ -2403,9 +2196,9 @@ type WebGpuUiRenderer
 
     /// Records the UI display list into the target view. Scene rendering must already
     /// have been recorded into the same encoder and frame.
-    member _.Finish(encoder: GpuEncoder, targetView: nativeptr<TextureView>) =
+    member _.Finish(encoder: GpuEncoder, targetView: GpuTextureView) =
         flushQuads ()
-        frameEncoder <- encoder.Handle
+        frameEncoder <- encoder
 
         if instances.Count > 0 then
             let requiredBytes = instances.Count * sizeof<float32>
@@ -2435,7 +2228,7 @@ type WebGpuUiRenderer
         let baseLayer = renderLayer 0 noClips (Some target)
 
         if retained then
-            compose targetView sceneView baseLayer
+            compose targetView sceneView.Value baseLayer
         else
             // The base layer is rendered into the (possibly supersampled) UI target; the
             // final composite downsamples it into the surface with a surface-sized scissor.
@@ -2463,10 +2256,10 @@ type WebGpuUiRenderer
     member _.CanCompose = retained && uiTarget.IsSome
 
     /// Composes `scene` and the UI of the last `Finish` into the target, without painting it again.
-    member _.Compose(encoder: GpuEncoder, targetView: nativeptr<TextureView>, scene: nativeptr<TextureView>) =
+    member _.Compose(encoder: GpuEncoder, targetView: GpuTextureView, scene: GpuTextureView) =
         match uiTarget with
         | Some ui when retained ->
-            frameEncoder <- encoder.Handle
+            frameEncoder <- encoder
             compose targetView scene ui
         | _ -> invalidOp "There is no retained UI to compose; check CanCompose first."
 
@@ -2627,7 +2420,7 @@ type WebGpuUiRenderer
             let logicalHeight = float32 height / scale
             let group = sceneGroup |> Option.defaultValue defaultQuadGroup
 
-            if NativePtr.toNativeInt sceneView <> 0n then
+            if sceneView.IsSome then
                 let isFirst = currentLayer = 0 && layers[0].Items.Count = 0 && instances.Count = 0
 
                 addInstance

@@ -1,121 +1,176 @@
 namespace Fenix.Gpu
 
-open Silk.NET.WebGPU
+open System
 
-/// Typed constructors for bind-group layout entries.
+/// What a shader expects at one binding.
+[<RequireQualifiedAccess>]
+type BindingLayout =
+    | Uniform of dynamicOffset: bool * minimumSize: uint64
+    | Storage of readOnly: bool
+    | Texture of sample: TextureSampleType * dimension: TextureViewDimension * multisampled: bool
+    | StorageTexture of access: StorageTextureAccess * format: TextureFormat * dimension: TextureViewDimension
+    | Sampler of SamplerBindingType
+
+type BindGroupLayoutEntry =
+    { Binding: uint32
+      Visibility: ShaderStage
+      Layout: BindingLayout }
+
+[<Sealed; AllowNullLiteral>]
+type GpuBindGroupLayout
+    internal (handle: nativeptr<Wgpu.BindGroupLayout>, label: string, entries: BindGroupLayoutEntry[], tracker) =
+    inherit GpuResource(label, tracker, "bind group layout:" + label, 0L)
+
+    member internal _.Handle = handle
+    member _.Entries = entries
+    override _.ReleaseNative() = Wgpu.bindGroupLayoutRelease handle
+
+[<Sealed; AllowNullLiteral>]
+type GpuPipelineLayout
+    internal (handle: nativeptr<Wgpu.PipelineLayout>, label: string, groups: GpuBindGroupLayout[], tracker) =
+    inherit GpuResource(label, tracker, "pipeline layout:" + label, 0L)
+
+    member internal _.Handle = handle
+    member _.Groups = groups
+    override _.ReleaseNative() = Wgpu.pipelineLayoutRelease handle
+
+/// What a bind group puts at one binding.
+[<RequireQualifiedAccess>]
+type BindingResource =
+    | Buffer of buffer: GpuBuffer * offset: uint64 * size: uint64
+    | View of GpuTextureView
+    | Sampler of GpuSampler
+
+type BindGroupEntry =
+    { Binding: uint32
+      Resource: BindingResource }
+
+[<Sealed; AllowNullLiteral>]
+type GpuBindGroup
+    internal
+    (handle: nativeptr<Wgpu.BindGroup>, label: string, layout: GpuBindGroupLayout, entries: BindGroupEntry[], tracker) =
+    inherit GpuResource(label, tracker, "bind group:" + label, 0L)
+
+    member internal _.Handle = handle
+    member _.Layout = layout
+    member _.Entries = entries
+    override _.ReleaseNative() = Wgpu.bindGroupRelease handle
+
+/// Constructors for bind-group layout entries.
 module BindGroupLayouts =
-    let private entry binding visibility =
-        let mutable value = BindGroupLayoutEntry()
-        value.Binding <- binding
-        value.Visibility <- visibility
-        value
-
-    let private buffer binding visibility kind dynamicOffset minBindingSize =
-        let mutable value = entry binding visibility
-        value.Buffer.Type <- kind
-        value.Buffer.HasDynamicOffset <- Silk.NET.Core.Bool32(dynamicOffset: bool)
-        value.Buffer.MinBindingSize <- minBindingSize
-        value
+    let private entry binding visibility layout =
+        { Binding = binding
+          Visibility = visibility
+          Layout = layout }
 
     let uniform binding visibility minBindingSize =
-        buffer binding visibility BufferBindingType.Uniform false minBindingSize
+        entry binding visibility (BindingLayout.Uniform(false, minBindingSize))
 
     /// A uniform bound with a per-draw dynamic offset (one buffer, many objects).
     let dynamicUniform binding visibility minBindingSize =
-        buffer binding visibility BufferBindingType.Uniform true minBindingSize
+        entry binding visibility (BindingLayout.Uniform(true, minBindingSize))
 
     let storage binding visibility readOnly =
-        buffer
-            binding
-            visibility
-            (if readOnly then
-                 BufferBindingType.ReadOnlyStorage
-             else
-                 BufferBindingType.Storage)
-            false
-            0UL
+        entry binding visibility (BindingLayout.Storage readOnly)
 
     let texture binding visibility sampleType dimension multisampled =
-        let mutable value = entry binding visibility
-        value.Texture.SampleType <- sampleType
-        value.Texture.ViewDimension <- dimension
-        value.Texture.Multisampled <- Silk.NET.Core.Bool32(multisampled: bool)
-        value
+        entry binding visibility (BindingLayout.Texture(sampleType, dimension, multisampled))
 
     let texture2d binding visibility =
-        texture binding visibility TextureSampleType.Float TextureViewDimension.Dimension2D false
+        texture binding visibility TextureSampleType.Float TextureViewDimension.D2 false
 
     let unfilterableTexture2d binding visibility =
-        texture binding visibility TextureSampleType.UnfilterableFloat TextureViewDimension.Dimension2D false
+        texture binding visibility TextureSampleType.UnfilterableFloat TextureViewDimension.D2 false
 
     let textureArray binding visibility =
-        texture binding visibility TextureSampleType.Float TextureViewDimension.Dimension2DArray false
+        texture binding visibility TextureSampleType.Float TextureViewDimension.D2Array false
 
     let depthTexture binding visibility =
-        texture binding visibility TextureSampleType.Depth TextureViewDimension.Dimension2D false
+        texture binding visibility TextureSampleType.Depth TextureViewDimension.D2 false
 
     let depthMultisampled binding visibility =
-        texture binding visibility TextureSampleType.Depth TextureViewDimension.Dimension2D true
+        texture binding visibility TextureSampleType.Depth TextureViewDimension.D2 true
 
     let storageTexture binding visibility access format dimension =
-        let mutable value = entry binding visibility
-        value.StorageTexture.Access <- access
-        value.StorageTexture.Format <- format
-        value.StorageTexture.ViewDimension <- dimension
-        value
+        entry binding visibility (BindingLayout.StorageTexture(access, format, dimension))
 
     let storageTexture2dWrite binding visibility format =
-        storageTexture binding visibility StorageTextureAccess.WriteOnly format TextureViewDimension.Dimension2D
+        storageTexture binding visibility StorageTextureAccess.WriteOnly format TextureViewDimension.D2
 
     let sampler binding visibility =
-        let mutable value = entry binding visibility
-        value.Sampler.Type <- SamplerBindingType.Filtering
-        value
+        entry binding visibility (BindingLayout.Sampler SamplerBindingType.Filtering)
 
     let nonFilteringSampler binding visibility =
-        let mutable value = entry binding visibility
-        value.Sampler.Type <- SamplerBindingType.NonFiltering
-        value
+        entry binding visibility (BindingLayout.Sampler SamplerBindingType.NonFiltering)
 
     let comparisonSampler binding visibility =
-        let mutable value = entry binding visibility
-        value.Sampler.Type <- SamplerBindingType.Comparison
-        value
+        entry binding visibility (BindingLayout.Sampler SamplerBindingType.Comparison)
 
-/// Typed constructors for bind-group entries over Fenix resources.
+/// Constructors for bind-group entries.
 module BindGroups =
-    let buffer binding (resource: GpuBuffer) =
-        let mutable value = BindGroupEntry()
-        value.Binding <- binding
-        value.Buffer <- resource.Handle
-        value.Offset <- 0UL
-        value.Size <- resource.Size
-        value
-
     /// Binds `size` bytes at `offset`. Use for dynamic-offset uniforms, where the bound window is
     /// one object's slot.
     let bufferRange binding (resource: GpuBuffer) offset size =
-        let mutable value = BindGroupEntry()
-        value.Binding <- binding
-        value.Buffer <- resource.Handle
-        value.Offset <- offset
-        value.Size <- size
-        value
+        { Binding = binding
+          Resource = BindingResource.Buffer(resource, offset, size) }
 
-    let texture binding (resource: GpuTexture) =
-        let mutable value = BindGroupEntry()
-        value.Binding <- binding
-        value.TextureView <- resource.View
-        value
+    let buffer binding (resource: GpuBuffer) =
+        bufferRange binding resource 0UL resource.Size
 
     let view binding (resource: GpuTextureView) =
-        let mutable value = BindGroupEntry()
-        value.Binding <- binding
-        value.TextureView <- resource.Handle
-        value
+        { Binding = binding
+          Resource = BindingResource.View resource }
+
+    let texture binding (resource: GpuTexture) = view binding resource.View
 
     let sampler binding (resource: GpuSampler) =
-        let mutable value = BindGroupEntry()
-        value.Binding <- binding
-        value.Sampler <- resource.Handle
+        { Binding = binding
+          Resource = BindingResource.Sampler resource }
+
+module internal NativeBindings =
+    let layoutEntry (entry: BindGroupLayoutEntry) =
+        let mutable value = Wgpu.BindGroupLayoutEntry()
+        value.Binding <- entry.Binding
+        value.Visibility <- entry.Visibility
+
+        match entry.Layout with
+        | BindingLayout.Uniform(dynamicOffset, minimumSize) ->
+            value.Buffer.Type <- BufferBindingType.Uniform
+            value.Buffer.HasDynamicOffset <- Native.bool dynamicOffset
+            value.Buffer.MinBindingSize <- minimumSize
+        | BindingLayout.Storage readOnly ->
+            value.Buffer.Type <-
+                if readOnly then
+                    BufferBindingType.ReadOnlyStorage
+                else
+                    BufferBindingType.Storage
+        | BindingLayout.Texture(sample, dimension, multisampled) ->
+            value.Texture.SampleType <- sample
+            value.Texture.ViewDimension <- dimension
+            value.Texture.Multisampled <- Native.bool multisampled
+        | BindingLayout.StorageTexture(access, format, dimension) ->
+            value.StorageTexture.Access <- access
+            value.StorageTexture.Format <- format
+            value.StorageTexture.ViewDimension <- dimension
+        | BindingLayout.Sampler kind -> value.Sampler.Type <- kind
+
+        value
+
+    let groupEntry (entry: BindGroupEntry) =
+        let mutable value = Wgpu.BindGroupEntry()
+        value.Binding <- entry.Binding
+
+        match entry.Resource with
+        | BindingResource.Buffer(buffer, offset, size) ->
+            buffer.ThrowIfDisposed()
+            value.Buffer <- buffer.Handle
+            value.Offset <- offset
+            value.Size <- size
+        | BindingResource.View view ->
+            view.ThrowIfDisposed()
+            value.TextureView <- view.Handle
+        | BindingResource.Sampler sampler ->
+            sampler.ThrowIfDisposed()
+            value.Sampler <- sampler.Handle
+
         value

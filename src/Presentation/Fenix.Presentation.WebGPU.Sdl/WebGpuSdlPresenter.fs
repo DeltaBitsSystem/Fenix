@@ -11,8 +11,6 @@ open Fenix.Platform.Sdl
 open Fenix.Presentation
 open Fenix.Render
 open Fenix.Render.WebGPU
-open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
 
 module internal SdlWindowProperties =
     [<Literal>]
@@ -145,7 +143,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
     let sceneFormat =
         sceneRenderer
         |> Option.map (fun renderer -> renderer.TargetFormat)
-        |> Option.defaultValue TextureFormat.Rgba8Unorm
+        |> Option.defaultValue TextureFormat.RGBA8Unorm
 
     let mutable uiRenderer: WebGpuUiRenderer option = None
     let mutable frame: GpuFrame option = None
@@ -221,7 +219,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
             let format =
                 surface
                 |> Option.map (fun surface -> surface.Format)
-                |> Option.defaultValue TextureFormat.Rgba8Unorm
+                |> Option.defaultValue TextureFormat.RGBA8Unorm
 
             match uiRenderer with
             | Some renderer when renderer.TargetFormat = format -> ()
@@ -293,15 +291,9 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
         | None -> ()
 
     let submit (current: GpuFrame) =
-        let submitted = current.Submit()
-
-        if submitted then
-            presentedFrames <- presentedFrames + 1L
-            recordPresentInterval ()
-        else
-            Logger.error LogArea.Render (obj ()) "WebGPU could not submit the frame command buffer."
-
-        submitted
+        current.Submit()
+        presentedFrames <- presentedFrames + 1L
+        recordPresentInterval ()
 
     member _.Gpu = device
 
@@ -487,10 +479,10 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                                 renderer.SetSceneViewportTexture(key, Some tex))
 
                     renderer.SceneIsSrgb <-
-                        sceneFormat = TextureFormat.Rgba8UnormSrgb
-                        || sceneFormat = TextureFormat.Bgra8UnormSrgb
+                        sceneFormat = TextureFormat.RGBA8UnormSrgb
+                        || sceneFormat = TextureFormat.BGRA8UnormSrgb
 
-                    renderer.BeginFrame(scale, width, height, scene.View)
+                    renderer.BeginFrame(scale, width, height, ValueSome scene.View)
                     Some(renderer :> ICanvas)
 
         member _.EndFrame() =
@@ -516,7 +508,7 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                                     height
                                     (surface
                                      |> Option.map (fun surface -> surface.Format)
-                                     |> Option.defaultValue TextureFormat.Rgba8Unorm)
+                                     |> Option.defaultValue TextureFormat.RGBA8Unorm)
                                     (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
                             ))
 
@@ -530,36 +522,37 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                         else
                             renderer.Finish(current.Encoder, target.View))
 
-                    if submit current then
-                        match captureTarget with
-                        | Some target ->
-                            device.Poll true
-                            let pixels = device.ReadTexture(target)
+                    submit current
 
-                            let format =
-                                surface
-                                |> Option.map (fun surface -> surface.Format)
-                                |> Option.defaultValue TextureFormat.Rgba8Unorm
+                    match captureTarget with
+                    | Some target ->
+                        device.Poll true
+                        let pixels = device.ReadTexture(target)
 
-                            if format = TextureFormat.Bgra8Unorm || format = TextureFormat.Bgra8UnormSrgb then
-                                for offset in 0..4 .. pixels.Length - 4 do
-                                    let red = pixels.[offset + 2]
-                                    pixels.[offset + 2] <- pixels.[offset]
-                                    pixels.[offset] <- red
+                        let format =
+                            surface
+                            |> Option.map (fun surface -> surface.Format)
+                            |> Option.defaultValue TextureFormat.RGBA8Unorm
 
-                            capture
-                            |> Option.iter (fun path -> CanvasCapture.writePixels path width height pixels)
+                        if format = TextureFormat.BGRA8Unorm || format = TextureFormat.BGRA8UnormSrgb then
+                            for offset in 0..4 .. pixels.Length - 4 do
+                                let red = pixels.[offset + 2]
+                                pixels.[offset + 2] <- pixels.[offset]
+                                pixels.[offset] <- red
 
-                            let captured =
-                                { Width = width
-                                  Height = height
-                                  Rgba = pixels }
+                        capture
+                        |> Option.iter (fun path -> CanvasCapture.writePixels path width height pixels)
 
-                            for waiter in waiters do
-                                waiter.TrySetResult captured |> ignore
-                        | None -> ()
+                        let captured =
+                            { Width = width
+                              Height = height
+                              Rgba = pixels }
 
-                        presented.Trigger presentedFrames
+                        for waiter in waiters do
+                            waiter.TrySetResult captured |> ignore
+                    | None -> ()
+
+                    presented.Trigger presentedFrames
                 finally
                     // A frame that failed before its pixels were read still answers every waiter.
                     for waiter in waiters do
@@ -594,8 +587,8 @@ type WebGpuSdlPresenter(window: IWindow, createSceneRenderer: (GpuDevice -> ISce
                         renderScene current info scene
                         renderer.Compose(current.Encoder, current.ColorView, scene.View)
 
-                        if submit current then
-                            presented.Trigger presentedFrames
+                        submit current
+                        presented.Trigger presentedFrames
                     finally
                         (current :> IDisposable).Dispose()
 

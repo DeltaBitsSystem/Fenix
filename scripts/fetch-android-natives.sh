@@ -3,7 +3,6 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 native_root="$root/src/Presentation/Fenix.Presentation.WebGPU.Android/native/android"
-wgpu_version="${WGPU_VERSION:-33133da4ec5a0174cb21539ef2d3346f75200411}"
 freetype_version="${FREETYPE_VERSION:-2.13.3}"
 android_api="${ANDROID_API:-26}"
 android_abis="${ANDROID_ABIS:-arm64-v8a x86_64}"
@@ -39,73 +38,20 @@ find_ndk() {
     return 1
 }
 
-find_libclang() {
-    local ndk="$1"
-    for dir in \
-        "$ndk/toolchains/llvm/prebuilt/linux-x86_64/lib64" \
-        "$ndk/toolchains/llvm/prebuilt/linux-x86_64/lib" \
-        "/usr/lib" \
-        "/usr/lib/x86_64-linux-gnu"; do
-        if compgen -G "$dir/libclang.so*" >/dev/null 2>&1; then
-            echo "$dir"
-            return 0
-        fi
-    done
-    return 1
-}
-
-ensure_wgpu_source() {
-    local wgpu_src="$tmp_dir/wgpu-native"
-    if [[ ! -d "$wgpu_src" ]]; then
-        echo "Fetching gfx-rs/wgpu-native (${wgpu_version})..."
-        git init -q "$wgpu_src"
-        git -C "$wgpu_src" remote add origin https://github.com/gfx-rs/wgpu-native.git
-        git -C "$wgpu_src" fetch -q --depth 1 origin "$wgpu_version"
-        git -C "$wgpu_src" checkout -q FETCH_HEAD
-        git -C "$wgpu_src" submodule update -q --init --recursive --depth 1
-    fi
-}
-
-build_wgpu_cargo() {
-    local ndk="$1"
-    local android_abi="$2"
-    local rust_target="$3"
-    local clang_target="$4"
-    local llvm_bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
-    local linker="${llvm_bin}/${clang_target}${android_api}-clang"
-    local ar="${llvm_bin}/llvm-ar"
-    local strip="${llvm_bin}/llvm-strip"
-    local wgpu_src="$tmp_dir/wgpu-native"
-    local target_upper
-    target_upper="$(echo "$rust_target" | tr '[:lower:]-' '[:upper:]_')"
-    local target_under
-    target_under="$(echo "$rust_target" | tr '-' '_')"
-
-    ensure_wgpu_source
-
-    local libclang_dir=""
-    if libclang_dir="$(find_libclang "$ndk")"; then
-        export LIBCLANG_PATH="$libclang_dir"
-    fi
-
-    local ndk_sysroot="$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
-    local clang_res_dir
-    clang_res_dir="$(ls -1d "$ndk/toolchains/llvm/prebuilt/linux-x86_64/lib/clang"/* 2>/dev/null | head -n 1 || true)"
-
-    echo "Building libwgpu_native.so (${wgpu_version}) for ${android_abi} (${rust_target})..."
-    (
-        cd "$wgpu_src"
-        export "CARGO_TARGET_${target_upper}_LINKER=$linker"
-        export "CC_${target_under}=$linker"
-        export "AR_${target_under}=$ar"
-        export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$ndk_sysroot${clang_res_dir:+ -resource-dir $clang_res_dir} -isystem $ndk_sysroot/usr/include/$clang_target -isystem $ndk_sysroot/usr/include"
-        export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
-        cargo build --release --target "$rust_target"
-    )
-
-    cp -f "$wgpu_src/target/$rust_target/release/libwgpu_native.so" "$native_root/$android_abi/libwgpu_native.so"
-    "$strip" --strip-unneeded "$native_root/$android_abi/libwgpu_native.so" || true
-    echo "Installed $native_root/$android_abi/libwgpu_native.so"
+# The same pinned release as the desktop: version and checksums come from native/webgpu/runtimes.props.
+fetch_wgpu() {
+    local abi="$1" runtime="$2"
+    local pins="$root/native/webgpu/runtimes.props"
+    local releases line zip sum
+    releases="$(sed -n 's:.*<WgpuReleases>\(.*\)</WgpuReleases>.*:\1:p' "$pins")"
+    line="$(grep "Include=\"$runtime\"" "$pins")"
+    zip="$(sed 's/.*Zip="\([^"]*\)".*/\1/' <<<"$line")"
+    sum="$(sed 's/.*Sha256="\([^"]*\)".*/\1/' <<<"$line")"
+    curl -fsSL "$releases/$zip" -o "$tmp_dir/$zip"
+    echo "$sum  $tmp_dir/$zip" | sha256sum -c --quiet
+    unzip -qo "$tmp_dir/$zip" -d "$tmp_dir/$runtime"
+    cp -f "$tmp_dir/$runtime/lib/libwgpu_native.so" "$native_root/$abi/libwgpu_native.so"
+    echo "Installed $native_root/$abi/libwgpu_native.so"
 }
 
 ensure_freetype_source() {
@@ -199,11 +145,11 @@ fi
 for abi in $android_abis; do
     case "$abi" in
         arm64-v8a)
-            rust_target="aarch64-linux-android"
+            runtime="android-arm64"
             clang_target="aarch64-linux-android"
             ;;
         x86_64)
-            rust_target="x86_64-linux-android"
+            runtime="android-x64"
             clang_target="x86_64-linux-android"
             ;;
         *)
@@ -213,7 +159,7 @@ for abi in $android_abis; do
     esac
 
     if [[ "$force_build" == "1" || ! -f "$native_root/$abi/libwgpu_native.so" ]]; then
-        build_wgpu_cargo "$ndk" "$abi" "$rust_target" "$clang_target"
+        fetch_wgpu "$abi" "$runtime"
     fi
 
     if [[ "$force_build" == "1" || ! -f "$native_root/$abi/libfreetype.so" ]]; then

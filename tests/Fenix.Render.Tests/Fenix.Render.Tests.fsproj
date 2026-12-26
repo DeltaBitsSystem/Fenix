@@ -3,6 +3,7 @@
     <Compile Include="UnitTests.fs" />
     <Compile Include="SvgPathTests.fs" />
     <Compile Include="RenderTests.fs" />
+    <Compile Include="BindingTests.fs" />
     <Compile Include="GpuApiTests.fs" />
     <Compile Include="ShaderLibraryTests.fs" />
     <Compile Include="FontConcurrencyTests.fs" />
@@ -20,5 +21,8 @@
     <ProjectReference Include="..\..\src\Rendering\Fenix.Render.WebGPU\Fenix.Render.WebGPU.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Layout\Fenix.Layout.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Dsl\Fenix.Dsl.fsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="webgpu-layouts.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -6,7 +6,6 @@ open Fenix.Core
 open Fenix.Gpu
 open Fenix.Render
 open Fenix.Render.WebGPU
-open Silk.NET.WebGPU
 open Fenix.Render.Tests.Golden
 
 let private rect x y w h : Rect = { X = x; Y = y; Width = w; Height = h }
@@ -44,7 +43,7 @@ let private renderScene scale width height paint =
     | None -> None
     | Some gpu ->
         use gpu = gpu
-        use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+        use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
         let frame = Golden.render gpu renderer scale width height paint
         Expect.isEmpty (gpu.TakeValidationErrors()) "golden scene must not produce validation errors"
         Some frame

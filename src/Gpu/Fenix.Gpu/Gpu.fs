@@ -4,17 +4,11 @@ namespace Fenix.Gpu
 
 open System
 open System.Collections.Concurrent
-open System.IO
+open System.Collections.Generic
 open System.Runtime.InteropServices
-open System.Text
 open System.Threading
 open Fenix.Core
 open Microsoft.FSharp.NativeInterop
-open Silk.NET.Core.Contexts
-open Silk.NET.WebGPU
-
-[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
-type internal WgpuDevicePoll = delegate of device: nativeint * wait: byte * submission: nativeint -> byte
 
 /// How finished frames reach the screen. The surface uses the first mode the platform offers.
 [<RequireQualifiedAccess>]
@@ -41,13 +35,13 @@ module PresentPreference =
 
 /// One window surface: native surface handle, chosen configuration and present lifecycle.
 /// A GpuDevice can own several surfaces.
+[<Sealed>]
 type GpuSurface
     internal
     (
-        api: WebGPU,
-        adapter: nativeptr<Adapter>,
-        device: nativeptr<Device>,
-        handle: nativeptr<Surface>,
+        adapter: nativeptr<Wgpu.Adapter>,
+        device: nativeptr<Wgpu.Device>,
+        handle: nativeptr<Wgpu.Surface>,
         tracker: GpuResourceTracker
     ) =
     let mutable format = TextureFormat.Undefined
@@ -61,8 +55,6 @@ type GpuSurface
     let mutable acquired = false
     let mutable waiting = ValueNone
     do tracker.Add("surface", 0L)
-
-    member _.Handle = handle
 
     /// sRGB surfaces blend in linear light (right for 3D). UI surfaces set this to false so
     /// alpha blends in sRGB space like CSS and design tools.
@@ -83,11 +75,16 @@ type GpuSurface
         if acquired then
             waiting <- ValueSome(struct (requestedWidth, requestedHeight))
         elif requestedWidth > 0 && requestedHeight > 0 then
-            let mutable capabilities = SurfaceCapabilities()
-            api.SurfaceGetCapabilities(handle, adapter, &capabilities)
+            let mutable capabilities = Wgpu.SurfaceCapabilities()
+
+            if
+                Wgpu.surfaceGetCapabilities (handle, adapter, &&capabilities)
+                <> Wgpu.Status.Success
+            then
+                Gpu.fail (CreationFailed("a surface configuration", "the adapter cannot present to this window"))
 
             try
-                let read count (pointer: nativeptr<'T>) =
+                let read (count: unativeint) (pointer: nativeptr<'T>) =
                     Array.init (int count) (fun index -> NativePtr.get pointer index)
 
                 let formats = read capabilities.FormatCount capabilities.Formats
@@ -95,8 +92,8 @@ type GpuSurface
                 let alphaModes = read capabilities.AlphaModeCount capabilities.AlphaModes
 
                 let preference =
-                    let srgb = [ TextureFormat.Bgra8UnormSrgb; TextureFormat.Rgba8UnormSrgb ]
-                    let unorm = [ TextureFormat.Bgra8Unorm; TextureFormat.Rgba8Unorm ]
+                    let srgb = [ TextureFormat.BGRA8UnormSrgb; TextureFormat.RGBA8UnormSrgb ]
+                    let unorm = [ TextureFormat.BGRA8Unorm; TextureFormat.RGBA8Unorm ]
                     if this.PreferSrgb then srgb @ unorm else unorm @ srgb
 
                 let chosenFormat =
@@ -115,7 +112,7 @@ type GpuSurface
                     else
                         CompositeAlphaMode.Auto
 
-                let mutable configuration = SurfaceConfiguration()
+                let mutable configuration = Wgpu.SurfaceConfiguration()
                 configuration.Device <- device
                 configuration.Format <- chosenFormat
                 configuration.Usage <- TextureUsage.RenderAttachment
@@ -123,7 +120,7 @@ type GpuSurface
                 configuration.Width <- uint32 requestedWidth
                 configuration.Height <- uint32 requestedHeight
                 configuration.PresentMode <- chosenPresentMode
-                api.SurfaceConfigure(handle, &configuration)
+                Wgpu.surfaceConfigure (handle, &&configuration)
                 format <- chosenFormat
                 isSrgb <- TextureFormats.isSrgb chosenFormat
                 alphaMode <- chosenAlphaMode
@@ -131,20 +128,20 @@ type GpuSurface
                 width <- requestedWidth
                 height <- requestedHeight
             finally
-                api.SurfaceCapabilitiesFreeMembers capabilities
+                Wgpu.surfaceCapabilitiesFreeMembers capabilities
 
-    member _.Acquire() =
-        let mutable current = SurfaceTexture()
-        api.SurfaceGetCurrentTexture(handle, &current)
+    member internal _.Acquire() =
+        let mutable current = Wgpu.SurfaceTexture()
+        Wgpu.surfaceGetCurrentTexture (handle, &&current)
         acquired <- not (Native.isNull current.Texture)
         struct (current.Status, current.Texture)
 
-    member _.Present() = api.SurfacePresent handle
+    member internal _.Present() = Wgpu.surfacePresent handle |> ignore
 
     /// Gives back what `Acquire` returned.
-    member internal this.Release(texture: nativeptr<Texture>) =
+    member internal this.Release(texture: nativeptr<Wgpu.Texture>) =
         if not (Native.isNull texture) then
-            api.TextureRelease texture
+            Wgpu.textureRelease texture
 
         acquired <- false
 
@@ -158,57 +155,89 @@ type GpuSurface
         member _.Dispose() =
             if not disposed then
                 disposed <- true
-
-                if not (Native.isNull handle) then
-                    api.SurfaceRelease handle
-
+                Wgpu.surfaceRelease handle
                 tracker.Remove("surface", 0L)
+
+/// Every buffer and texture can be copied out, so that any frame of any application can be captured.
+module private Capturable =
+    let buffer (usage: BufferUsage) =
+        // WebGPU allows nothing but the matching copy next to a mapped usage.
+        if usage &&& (BufferUsage.MapRead ||| BufferUsage.MapWrite) = BufferUsage.None then
+            usage ||| BufferUsage.CopySrc
+        else
+            usage
+
+/// The callbacks a device holds for its whole life. The runtime calls them through raw addresses, so
+/// something managed must keep them alive.
+type internal DeviceCallbacks() =
+    let validationErrors = ConcurrentQueue<GpuValidationError>()
+    let mutable lost = false
+    let mutable lostMessage = ""
+
+    let onLost =
+        Wgpu.DeviceLostCallback(fun _ reason message _ _ ->
+            // Closing the application destroys the device too; that is not a loss.
+            if reason <> Wgpu.DeviceLostReason.Destroyed then
+                lostMessage <- Native.text message
+                lost <- true)
+
+    let onError =
+        Wgpu.UncapturedErrorCallback(fun _ kind message _ _ ->
+            let text = Native.text message
+
+            validationErrors.Enqueue { Kind = string kind; Message = text }
+
+            Logger.error LogArea.Render (obj ()) $"WebGPU {kind}: {text}")
+
+    member _.Lost = lost
+    member _.LostMessage = lostMessage
+    member _.ValidationErrors = validationErrors
+    member _.OnLost = Native.callback onLost
+    member _.OnError = Native.callback onError
 
 /// One WebGPU instance, adapter, device and queue: the only factory for GPU objects. Engine,
 /// presentation and UI rendering of an application share one device.
+[<Sealed>]
 type GpuDevice
     private
     (
-        api: WebGPU,
-        nativeContext: DefaultNativeContext,
-        instance: nativeptr<Instance>,
-        adapter: nativeptr<Adapter>,
-        device: nativeptr<Device>,
-        queue: nativeptr<Queue>,
-        poll: bool -> unit,
+        instance: nativeptr<Wgpu.Instance>,
+        adapter: nativeptr<Wgpu.Adapter>,
+        device: nativeptr<Wgpu.Device>,
+        queue: nativeptr<Wgpu.Queue>,
         capabilities: GpuCapabilities,
-        validationErrors: ConcurrentQueue<GpuValidationError>,
-        errorCallback: PfnErrorCallback,
-        deviceLostCallback: PfnDeviceLostCallback,
-        health: (bool * string) ref,
+        callbacks: DeviceCallbacks,
         tracker: GpuResourceTracker
     ) =
     let creationGate = obj ()
-    let scopeMessage = ref ""
+    let mutable scopeMessage = ""
 
-    let scopeCallback =
-        PfnErrorCallback.From(
-            ErrorCallback(fun errorType message _ ->
-                if errorType <> ErrorType.NoError then
-                    scopeMessage.Value <- $"{errorType}: {Native.stringFromUtf8 message}")
-        )
+    let onScope =
+        Wgpu.PopErrorScopeCallback(fun status kind message _ _ ->
+            if status <> Wgpu.PopErrorScopeStatus.Success || kind <> Wgpu.ErrorType.NoError then
+                scopeMessage <- $"{kind}: {Native.text message}")
 
+    let labels = new LabelCache()
+    let commandLists = Stack<FrameCommands>()
     let mutable disposed = false
 
     /// Runs one native creation inside a validation error scope so the driver's message becomes
     /// the `GpuError`, instead of an anonymous null handle.
     let validated (label: string) (onError: string -> GpuError) (release: nativeptr<'T> -> unit) create =
         lock creationGate (fun () ->
-            scopeMessage.Value <- ""
-            api.DevicePushErrorScope(device, ErrorFilter.Validation)
+            scopeMessage <- ""
+            Wgpu.devicePushErrorScope (device, Wgpu.ErrorFilter.Validation)
             let handle: nativeptr<'T> = create ()
-            api.DevicePopErrorScope(device, scopeCallback, NativePtr.toVoidPtr (NativePtr.nullPtr<byte>))
+            let mutable popped = Wgpu.PopErrorScopeCallbackInfo()
+            popped.Mode <- Wgpu.CallbackMode.AllowSpontaneous
+            popped.Callback <- Native.callback onScope
+            Wgpu.devicePopErrorScope (device, popped) |> ignore
 
-            if scopeMessage.Value <> "" then
+            if scopeMessage <> "" then
                 if not (Native.isNull handle) then
                     release handle
 
-                Gpu.fail (onError scopeMessage.Value)
+                Gpu.fail (onError scopeMessage)
             elif Native.isNull handle then
                 Gpu.fail (onError $"the driver returned no {label}")
             else
@@ -216,28 +245,56 @@ type GpuDevice
 
     let creationFailed label message = CreationFailed(label, message)
 
-    member _.Api = api
-    member _.Instance = instance
-    member _.Adapter = adapter
-    member _.Handle = device
-    member _.Queue = queue
+    member internal _.Handle = device
+    member internal _.Queue = queue
+    member internal _.Labels = labels
+    member internal _.Tracker = tracker
     member _.Capabilities = capabilities
-    member _.IsLost = fst health.Value
-    member _.DeviceLostMessage = snd health.Value
+    member _.IsLost = callbacks.Lost
+    member _.DeviceLostMessage = callbacks.LostMessage
     member _.ResourceCount = tracker.Count
     member _.EstimatedGpuBytes = tracker.Bytes
     member _.LiveResources = tracker.Live()
-    member internal _.Tracker = tracker
-    member _.Poll(wait: bool) = poll wait
+
+    /// `count` timestamp slots, written in pairs by passes.
+    member _.CreateTimestampQueries(label: string, count: int) =
+        use arena = new NativeArena()
+        let mutable descriptor = Wgpu.QuerySetDescriptor()
+        descriptor.Label <- arena.Text label
+        descriptor.Type <- Wgpu.QueryType.Timestamp
+        descriptor.Count <- uint32 count
+
+        let handle =
+            validated label (fun message -> creationFailed $"queries '{label}'" message) Wgpu.querySetRelease (fun () ->
+                Wgpu.deviceCreateQuerySet (device, &&descriptor))
+
+        new GpuQuerySet(handle, label, count, tracker)
+
+    /// Runs the callbacks of finished work, after waiting for all of it when `wait`.
+    member _.Poll(wait: bool) =
+        Wgpu.devicePoll (device, Native.bool wait, NativePtr.nullPtr<uint64>) |> ignore
+
+    /// Nanoseconds of one tick of a timestamp query.
+    member _.TimestampPeriod = Wgpu.queueGetTimestampPeriod queue
+
+    /// Called with the commands of the next frame shown in a window, before they reach the GPU.
+    member val internal NextFrame: (FrameCommands -> unit) voption = ValueNone with get, set
+
+    member internal _.RentCommands() =
+        lock commandLists (fun () ->
+            match commandLists.TryPop() with
+            | true, list -> list
+            | _ -> FrameCommands())
+
+    member internal _.ReturnCommands(list: FrameCommands) =
+        list.Clear()
+        lock commandLists (fun () -> commandLists.Push list)
 
     member _.TakeValidationErrors() =
-        let errors = ResizeArray<GpuValidationError>()
-        let mutable current = Unchecked.defaultof<GpuValidationError>
+        [ let mutable current = Unchecked.defaultof<GpuValidationError>
 
-        while validationErrors.TryDequeue(&current) do
-            errors.Add current
-
-        List.ofSeq errors
+          while callbacks.ValidationErrors.TryDequeue(&current) do
+              current ]
 
     member this.ThrowIfValidationErrors() =
         let errors = this.TakeValidationErrors()
@@ -246,25 +303,23 @@ type GpuDevice
             raise (GpuValidationException errors)
 
     member _.CreateSurface(source: SurfaceSource) : GpuSurface =
-        let handle = GpuDevice.CreateNativeSurface(api, instance, source)
-        new GpuSurface(api, adapter, device, handle, tracker)
+        new GpuSurface(adapter, device, GpuDevice.CreateNativeSurface(instance, source), tracker)
 
     member _.CreateBuffer(label: string, usage: BufferUsage, size: uint64) : GpuBuffer =
         let alignedSize = max 4UL ((size + 3UL) &&& ~~~3UL)
-        let mutable descriptor = BufferDescriptor()
-        descriptor.Usage <- usage
+        let mutable descriptor = Wgpu.BufferDescriptor()
+        descriptor.Usage <- Capturable.buffer usage
         descriptor.Size <- alignedSize
-        descriptor.MappedAtCreation <- Silk.NET.Core.Bool32(false)
 
         use arena = new NativeArena()
-        descriptor.Label <- arena.Utf8 label
+        descriptor.Label <- arena.Text label
         let descriptorPtr = arena.One descriptor
 
         let handle =
-            validated "buffer" (creationFailed $"buffer '{label}'") api.BufferRelease (fun () ->
-                api.DeviceCreateBuffer(device, descriptorPtr))
+            validated "buffer" (creationFailed $"buffer '{label}'") Wgpu.bufferRelease (fun () ->
+                Wgpu.deviceCreateBuffer (device, descriptorPtr))
 
-        new GpuBuffer(api, queue, handle, label, alignedSize, usage, tracker)
+        new GpuBuffer(queue, handle, label, alignedSize, usage, tracker)
 
     /// Creates a buffer sized to `contents` (rounded up to 4 bytes) and uploads them.
     member this.CreateBufferWithData<'T when 'T: unmanaged and 'T: struct and 'T :> ValueType and 'T: (new: unit -> 'T)>
@@ -295,27 +350,23 @@ type GpuDevice
                 MipLevels = max 1 spec.MipLevels
                 Samples = max 1 spec.Samples }
 
-        let mutable descriptor = TextureDescriptor()
-        descriptor.Usage <- spec.Usage
-        descriptor.Dimension <- TextureDimension.Dimension2D
-        descriptor.Size <- Extent3D(uint32 width, uint32 height, uint32 layers)
+        let mutable descriptor = Wgpu.TextureDescriptor()
+        descriptor.Usage <- spec.Usage ||| TextureUsage.CopySrc
+        descriptor.Dimension <- Wgpu.TextureDimension.D2
+        descriptor.Size.Width <- uint32 width
+        descriptor.Size.Height <- uint32 height
+        descriptor.Size.DepthOrArrayLayers <- uint32 layers
         descriptor.Format <- spec.Format
         descriptor.MipLevelCount <- uint32 spec.MipLevels
         descriptor.SampleCount <- uint32 spec.Samples
 
         use arena = new NativeArena()
-        descriptor.Label <- arena.Utf8 spec.Label
+        descriptor.Label <- arena.Text spec.Label
         let descriptorPtr = arena.One descriptor
 
         let handle =
-            validated "texture" (creationFailed $"texture '{spec.Label}'") api.TextureRelease (fun () ->
-                api.DeviceCreateTexture(device, descriptorPtr))
-
-        let view = api.TextureCreateView(handle, NativePtr.nullPtr<TextureViewDescriptor>)
-
-        if Native.isNull view then
-            api.TextureRelease handle
-            Gpu.fail (CreationFailed($"texture view '{spec.Label}'", ""))
+            validated "texture" (creationFailed $"texture '{spec.Label}'") Wgpu.textureRelease (fun () ->
+                Wgpu.deviceCreateTexture (device, descriptorPtr))
 
         let mipBytes =
             let mutable total = 0L
@@ -329,10 +380,10 @@ type GpuDevice
 
         let bytes = mipBytes * int64 layers * int64 spec.Samples
 
-        new GpuTexture(api, queue, handle, view, spec, bytes, tracker)
+        new GpuTexture(queue, handle, spec, bytes, tracker)
 
     member _.CreateSampler(label: string, spec: SamplerSpec) : GpuSampler =
-        let mutable descriptor = SamplerDescriptor()
+        let mutable descriptor = Wgpu.SamplerDescriptor()
         descriptor.AddressModeU <- spec.AddressU
         descriptor.AddressModeV <- spec.AddressV
         descriptor.AddressModeW <- spec.AddressW
@@ -352,92 +403,89 @@ type GpuDevice
         descriptor.MaxAnisotropy <- if allLinear then max 1us spec.MaxAnisotropy else 1us
 
         use arena = new NativeArena()
-        descriptor.Label <- arena.Utf8 label
+        descriptor.Label <- arena.Text label
         let descriptorPtr = arena.One descriptor
 
         let handle =
-            validated "sampler" (creationFailed $"sampler '{label}'") api.SamplerRelease (fun () ->
-                api.DeviceCreateSampler(device, descriptorPtr))
+            validated "sampler" (creationFailed $"sampler '{label}'") Wgpu.samplerRelease (fun () ->
+                Wgpu.deviceCreateSampler (device, descriptorPtr))
 
-        new GpuSampler(api, handle, label, tracker)
+        new GpuSampler(handle, label, spec, tracker)
 
     /// Compiles one WGSL module. Compilation errors raise `ShaderCompile` with the driver message.
     member _.CreateShader(label: string, wgsl: string) : GpuShader =
         use arena = new NativeArena()
-        let mutable source = ShaderModuleWGSLDescriptor()
-        source.Chain.SType <- SType.ShaderModuleWgslDescriptor
-        source.Code <- arena.Utf8 wgsl
-        let mutable descriptor = ShaderModuleDescriptor()
+        let mutable source = Wgpu.ShaderSourceWGSL()
+        source.Chain.SType <- Wgpu.SType.ShaderSourceWGSL
+        source.Code <- arena.Text wgsl
+        let mutable descriptor = Wgpu.ShaderModuleDescriptor()
         descriptor.NextInChain <- Native.asChain (arena.One source)
-        descriptor.Label <- arena.Utf8 label
+        descriptor.Label <- arena.Text label
         let descriptorPtr = arena.One descriptor
 
         let handle =
-            validated "shader module" (fun message -> ShaderCompile(label, message)) api.ShaderModuleRelease (fun () ->
-                api.DeviceCreateShaderModule(device, descriptorPtr))
+            validated "shader module" (fun message -> ShaderCompile(label, message)) Wgpu.shaderModuleRelease (fun () ->
+                Wgpu.deviceCreateShaderModule (device, descriptorPtr))
 
-        new GpuShader(api, handle, label, tracker)
+        new GpuShader(handle, label, wgsl, tracker)
 
     member _.CreateBindGroupLayout(label: string, entries: BindGroupLayoutEntry[]) : GpuBindGroupLayout =
-        use pinned = fixed entries
-        let mutable descriptor = BindGroupLayoutDescriptor()
-        descriptor.EntryCount <- unativeint entries.Length
-        descriptor.Entries <- pinned
-
         use arena = new NativeArena()
-        descriptor.Label <- arena.Utf8 label
+        let mutable descriptor = Wgpu.BindGroupLayoutDescriptor()
+        descriptor.EntryCount <- unativeint entries.Length
+        descriptor.Entries <- arena.Array(Array.map NativeBindings.layoutEntry entries)
+        descriptor.Label <- arena.Text label
         let descriptorPtr = arena.One descriptor
 
         let handle =
             validated
                 "bind group layout"
                 (creationFailed $"bind group layout '{label}'")
-                api.BindGroupLayoutRelease
-                (fun () -> api.DeviceCreateBindGroupLayout(device, descriptorPtr))
+                Wgpu.bindGroupLayoutRelease
+                (fun () -> Wgpu.deviceCreateBindGroupLayout (device, descriptorPtr))
 
-        new GpuBindGroupLayout(api, handle, label, tracker)
+        new GpuBindGroupLayout(handle, label, entries, tracker)
 
     member _.CreatePipelineLayout(label: string, layouts: GpuBindGroupLayout[]) : GpuPipelineLayout =
-        let handles = layouts |> Array.map (fun layout -> layout.Handle)
-        use pinned = fixed handles
-        let mutable descriptor = PipelineLayoutDescriptor()
-        descriptor.BindGroupLayoutCount <- unativeint handles.Length
-        descriptor.BindGroupLayouts <- pinned
-
         use arena = new NativeArena()
-        descriptor.Label <- arena.Utf8 label
+
+        let handles =
+            layouts |> Array.map (fun layout -> NativePtr.toNativeInt layout.Handle)
+
+        let mutable descriptor = Wgpu.PipelineLayoutDescriptor()
+        descriptor.BindGroupLayoutCount <- unativeint handles.Length
+        descriptor.BindGroupLayouts <- arena.Array handles
+        descriptor.Label <- arena.Text label
         let descriptorPtr = arena.One descriptor
 
         let handle =
             validated
                 "pipeline layout"
                 (creationFailed $"pipeline layout '{label}'")
-                api.PipelineLayoutRelease
-                (fun () -> api.DeviceCreatePipelineLayout(device, descriptorPtr))
+                Wgpu.pipelineLayoutRelease
+                (fun () -> Wgpu.deviceCreatePipelineLayout (device, descriptorPtr))
 
-        new GpuPipelineLayout(api, handle, label, tracker)
+        new GpuPipelineLayout(handle, label, layouts, tracker)
 
     member _.CreateBindGroup(label: string, layout: GpuBindGroupLayout, entries: BindGroupEntry[]) : GpuBindGroup =
-        use pinned = fixed entries
-        let mutable descriptor = BindGroupDescriptor()
+        use arena = new NativeArena()
+        let mutable descriptor = Wgpu.BindGroupDescriptor()
         descriptor.Layout <- layout.Handle
         descriptor.EntryCount <- unativeint entries.Length
-        descriptor.Entries <- pinned
-
-        use arena = new NativeArena()
-        descriptor.Label <- arena.Utf8 label
+        descriptor.Entries <- arena.Array(Array.map NativeBindings.groupEntry entries)
+        descriptor.Label <- arena.Text label
         let descriptorPtr = arena.One descriptor
 
         let handle =
-            validated "bind group" (creationFailed $"bind group '{label}'") api.BindGroupRelease (fun () ->
-                api.DeviceCreateBindGroup(device, descriptorPtr))
+            validated "bind group" (creationFailed $"bind group '{label}'") Wgpu.bindGroupRelease (fun () ->
+                Wgpu.deviceCreateBindGroup (device, descriptorPtr))
 
-        new GpuBindGroup(api, handle, label, tracker)
+        new GpuBindGroup(handle, label, layout, entries, tracker)
 
     member _.CreateRenderPipeline(spec: RenderPipelineSpec) : GpuRenderPipeline =
         use arena = new NativeArena()
-        let mutable descriptor = RenderPipelineDescriptor()
-        descriptor.Label <- arena.Utf8 spec.Label
+        let mutable descriptor = Wgpu.RenderPipelineDescriptor()
+        descriptor.Label <- arena.Text spec.Label
         descriptor.Layout <- spec.Layout.Handle
 
         let layouts =
@@ -446,29 +494,25 @@ type GpuDevice
                 let attributes =
                     buffer.Attributes
                     |> Array.map (fun attribute ->
-                        let mutable value = VertexAttribute()
+                        let mutable value = Wgpu.VertexAttribute()
                         value.Format <- attribute.Format
                         value.Offset <- attribute.Offset
                         value.ShaderLocation <- attribute.Location
                         value)
 
-                let mutable layout = VertexBufferLayout()
+                let mutable layout = Wgpu.VertexBufferLayout()
                 layout.ArrayStride <- buffer.Stride
                 layout.StepMode <- buffer.StepMode
                 layout.AttributeCount <- unativeint attributes.Length
                 layout.Attributes <- arena.Array attributes
                 layout)
 
-        let mutable vertex = VertexState()
+        let mutable vertex = Wgpu.VertexState()
         vertex.Module <- spec.Shader.Handle
-        vertex.EntryPoint <- arena.Utf8 spec.VertexEntry
+        vertex.EntryPoint <- arena.Text spec.VertexEntry
         vertex.BufferCount <- unativeint layouts.Length
 
-        vertex.Buffers <-
-            if layouts.Length = 0 then
-                NativePtr.nullPtr<VertexBufferLayout>
-            else
-                arena.Array layouts
+        vertex.Buffers <- arena.Array layouts
 
         descriptor.Vertex <- vertex
 
@@ -477,47 +521,29 @@ type GpuDevice
             let targets =
                 fragment.Targets
                 |> Array.map (fun target ->
-                    let mutable state = ColorTargetState()
+                    let mutable state = Wgpu.ColorTargetState()
                     state.Format <- target.Format
                     state.WriteMask <- target.WriteMask
 
-                    let blendComponent operation source destination =
-                        let mutable value = BlendComponent()
-                        value.Operation <- operation
-                        value.SrcFactor <- source
-                        value.DstFactor <- destination
-                        value
+                    let native (value: BlendComponent) =
+                        let mutable state = Wgpu.BlendComponent()
+                        state.Operation <- value.Operation
+                        state.SrcFactor <- value.Source
+                        state.DstFactor <- value.Destination
+                        state
 
-                    let blend =
-                        match target.Blend with
-                        | ColorBlend.Replace -> None
-                        | ColorBlend.Alpha ->
-                            Some(
-                                blendComponent BlendOperation.Add BlendFactor.SrcAlpha BlendFactor.OneMinusSrcAlpha,
-                                blendComponent BlendOperation.Add BlendFactor.One BlendFactor.OneMinusSrcAlpha
-                            )
-                        | ColorBlend.Premultiplied ->
-                            let premultiplied =
-                                blendComponent BlendOperation.Add BlendFactor.One BlendFactor.OneMinusSrcAlpha
-
-                            Some(premultiplied, premultiplied)
-                        | ColorBlend.Additive ->
-                            let additive = blendComponent BlendOperation.Add BlendFactor.One BlendFactor.One
-                            Some(additive, additive)
-                        | ColorBlend.Custom(color, alpha) -> Some(color, alpha)
-
-                    blend
+                    target.Blend.Components
                     |> Option.iter (fun (color, alpha) ->
-                        let mutable value = BlendState()
-                        value.Color <- color
-                        value.Alpha <- alpha
+                        let mutable value = Wgpu.BlendState()
+                        value.Color <- native color
+                        value.Alpha <- native alpha
                         state.Blend <- arena.One value)
 
                     state)
 
-            let mutable stage = FragmentState()
+            let mutable stage = Wgpu.FragmentState()
             stage.Module <- spec.Shader.Handle
-            stage.EntryPoint <- arena.Utf8 fragment.Entry
+            stage.EntryPoint <- arena.Text fragment.Entry
             stage.TargetCount <- unativeint targets.Length
             stage.Targets <- arena.Array targets
             descriptor.Fragment <- arena.One stage)
@@ -525,16 +551,22 @@ type GpuDevice
         spec.DepthStencil
         |> Option.iter (fun depth ->
             let face (value: StencilFaceSpec) =
-                let mutable state = StencilFaceState()
+                let mutable state = Wgpu.StencilFaceState()
                 state.Compare <- value.Compare
                 state.FailOp <- value.FailOp
                 state.DepthFailOp <- value.DepthFailOp
                 state.PassOp <- value.PassOp
                 state
 
-            let mutable state = DepthStencilState()
+            let mutable state = Wgpu.DepthStencilState()
             state.Format <- depth.Format
-            state.DepthWriteEnabled <- Silk.NET.Core.Bool32(depth.WriteDepth)
+
+            state.DepthWriteEnabled <-
+                if depth.WriteDepth then
+                    Wgpu.OptionalBool.True
+                else
+                    Wgpu.OptionalBool.False
+
             state.DepthCompare <- depth.Compare
             state.DepthBias <- depth.Bias
             state.DepthBiasSlopeScale <- depth.SlopeScale
@@ -551,7 +583,7 @@ type GpuDevice
         descriptor.Primitive.CullMode <- spec.CullMode
         descriptor.Multisample.Count <- uint32 (max 1 spec.Samples)
         descriptor.Multisample.Mask <- UInt32.MaxValue
-        descriptor.Multisample.AlphaToCoverageEnabled <- Silk.NET.Core.Bool32(spec.AlphaToCoverage)
+        descriptor.Multisample.AlphaToCoverageEnabled <- Native.bool spec.AlphaToCoverage
 
         let descriptorPtr = arena.One descriptor
 
@@ -559,18 +591,18 @@ type GpuDevice
             validated
                 "render pipeline"
                 (creationFailed $"render pipeline '{spec.Label}'")
-                api.RenderPipelineRelease
-                (fun () -> api.DeviceCreateRenderPipeline(device, descriptorPtr))
+                Wgpu.renderPipelineRelease
+                (fun () -> Wgpu.deviceCreateRenderPipeline (device, descriptorPtr))
 
-        new GpuRenderPipeline(api, handle, spec.Label, tracker)
+        new GpuRenderPipeline(handle, spec, tracker)
 
     member _.CreateComputePipeline(spec: ComputePipelineSpec) : GpuComputePipeline =
         use arena = new NativeArena()
-        let mutable descriptor = ComputePipelineDescriptor()
-        descriptor.Label <- arena.Utf8 spec.Label
+        let mutable descriptor = Wgpu.ComputePipelineDescriptor()
+        descriptor.Label <- arena.Text spec.Label
         descriptor.Layout <- spec.Layout.Handle
         descriptor.Compute.Module <- spec.Shader.Handle
-        descriptor.Compute.EntryPoint <- arena.Utf8 spec.Entry
+        descriptor.Compute.EntryPoint <- arena.Text spec.Entry
 
         let descriptorPtr = arena.One descriptor
 
@@ -578,67 +610,63 @@ type GpuDevice
             validated
                 "compute pipeline"
                 (creationFailed $"compute pipeline '{spec.Label}'")
-                api.ComputePipelineRelease
-                (fun () -> api.DeviceCreateComputePipeline(device, descriptorPtr))
+                Wgpu.computePipelineRelease
+                (fun () -> Wgpu.deviceCreateComputePipeline (device, descriptorPtr))
 
-        new GpuComputePipeline(api, handle, spec.Label, tracker)
+        new GpuComputePipeline(handle, spec, tracker)
 
     /// Submits one finished command buffer and releases it.
-    member internal _.SubmitCommands(commands: nativeptr<CommandBuffer>) =
-        let mutable commands = commands
+    member internal _.SubmitCommands(commands: nativeptr<Wgpu.CommandBuffer>) =
+        let mutable list = NativePtr.toNativeInt commands
 
         try
-            api.QueueSubmit(queue, 1un, &&commands)
+            Wgpu.queueSubmit (queue, 1un, &&list)
         finally
-            api.CommandBufferRelease commands
+            Wgpu.commandBufferRelease commands
 
     /// Maps `staging` (MapRead) and copies `destination.Length` bytes from `offset`. Blocks on the
     /// device until the map completes; for tests, tooling and batch compute, never the frame path.
     member internal this.MapAndRead(label: string, staging: GpuBuffer, offset: uint64, destination: Span<byte>) =
         let size = (uint64 destination.Length + 3UL) &&& ~~~3UL
-        let mutable status = BufferMapAsyncStatus.Unknown
-        let mutable mapped = false
+        let mutable status = ValueNone
 
-        let callback =
-            BufferMapCallback(fun result _ ->
-                status <- result
-                mapped <- true)
+        let onMapped =
+            Wgpu.BufferMapCallback(fun result _ _ _ -> status <- ValueSome result)
 
-        use callbackPtr = PfnBufferMapCallback.From(callback)
+        let mutable mapping = Wgpu.BufferMapCallbackInfo()
+        mapping.Mode <- Wgpu.CallbackMode.AllowSpontaneous
+        mapping.Callback <- Native.callback onMapped
 
-        api.BufferMapAsync(
-            staging.Handle,
-            MapMode.Read,
-            unativeint offset,
-            unativeint size,
-            callbackPtr,
-            NativePtr.toVoidPtr (NativePtr.nullPtr<byte>)
-        )
+        Wgpu.bufferMapAsync (staging.Handle, Wgpu.MapMode.Read, unativeint offset, unativeint size, mapping)
+        |> ignore
 
         let deadline = Environment.TickCount64 + 10_000L
 
-        while not mapped && Environment.TickCount64 < deadline do
+        while status.IsNone && Environment.TickCount64 < deadline do
             this.Poll true
 
-            if not mapped then
+            if status.IsNone then
                 Thread.Yield() |> ignore
 
-        if not mapped then
+        if status.IsNone then
             Gpu.fail (ReadbackFailed(label, "timed out waiting for the buffer map"))
 
-        if status <> BufferMapAsyncStatus.Success then
-            Gpu.fail (ReadbackFailed(label, string status))
+        GC.KeepAlive onMapped
+
+        if status <> ValueSome Wgpu.MapAsyncStatus.Success then
+            Gpu.fail (ReadbackFailed(label, string status.Value))
 
         try
             let pointer =
-                api.BufferGetConstMappedRange(staging.Handle, unativeint offset, unativeint size)
+                Wgpu.bufferGetConstMappedRange (staging.Handle, unativeint offset, unativeint size)
 
-            if NativePtr.toNativeInt (NativePtr.ofVoidPtr<byte> pointer) = 0n then
+            if pointer = 0n then
                 Gpu.fail (ReadbackFailed(label, "the mapped range is empty"))
 
-            ReadOnlySpan<byte>(pointer, destination.Length).CopyTo(destination)
+            ReadOnlySpan<byte>(NativePtr.toVoidPtr (NativePtr.ofNativeInt<byte> pointer), destination.Length)
+                .CopyTo(destination)
         finally
-            api.BufferUnmap staging.Handle
+            Wgpu.bufferUnmap staging.Handle
 
     /// Copies `destination.Length` bytes of `source` from `offsetBytes` into CPU memory.
     member this.ReadBuffer(source: GpuBuffer, offsetBytes: uint64, destination: Span<byte>) =
@@ -651,207 +679,166 @@ type GpuDevice
         this.MapAndRead(source.Label, staging, 0UL, destination)
 
     member internal this.CopyForReadback(source: GpuBuffer, offsetBytes: uint64, staging: GpuBuffer, size: uint64) =
-        let mutable encoderDescriptor = CommandEncoderDescriptor()
-        let encoder = api.DeviceCreateCommandEncoder(device, &encoderDescriptor)
+        this.SubmitOnce(fun encoder ->
+            Wgpu.commandEncoderCopyBufferToBuffer (encoder, source.Handle, offsetBytes, staging.Handle, 0UL, size))
+
+    /// Records and submits work of Fenix's own that is not part of any frame.
+    member internal this.SubmitOnce(record: nativeptr<Wgpu.CommandEncoder> -> unit) =
+        let encoder =
+            Wgpu.deviceCreateCommandEncoder (device, NativePtr.nullPtr<Wgpu.CommandEncoderDescriptor>)
 
         if Native.isNull encoder then
-            Gpu.fail (CreationFailed("a readback command encoder", ""))
+            Gpu.fail (CreationFailed("a command encoder", ""))
 
         try
-            api.CommandEncoderCopyBufferToBuffer(encoder, source.Handle, offsetBytes, staging.Handle, 0UL, size)
+            record encoder
 
-            let commands =
-                api.CommandEncoderFinish(encoder, NativePtr.nullPtr<CommandBufferDescriptor>)
-
-            this.SubmitCommands commands
+            Wgpu.commandEncoderFinish (encoder, NativePtr.nullPtr<Wgpu.CommandBufferDescriptor>)
+            |> this.SubmitCommands
         finally
-            api.CommandEncoderRelease encoder
+            Wgpu.commandEncoderRelease encoder
 
-    /// Copies mip 0, layer 0 of `texture` into tightly packed CPU rows. For tests, screenshots and
+    /// Copies one mip level of one layer into tightly packed CPU rows. For tests, screenshots and
     /// tooling, never for the interactive frame path.
-    member this.ReadTexture(texture: GpuTexture) : byte[] =
-        let bytesPerRow = texture.Width * TextureFormats.bytesPerPixel texture.Format
+    member this.ReadTexture(texture: GpuTexture, level: int, layer: int) : byte[] =
+        texture.ThrowIfDisposed()
+        let format = texture.Format
+        let side = TextureFormats.blockSize format
+        let columns = TextureFormats.blocks format (max 1 (texture.Width >>> level))
+        let rows = TextureFormats.blocks format (max 1 (texture.Height >>> level))
+        let bytesPerRow = columns * TextureFormats.bytesPerBlock format
         let alignedBytesPerRow = ((bytesPerRow + 255) / 256) * 256
-        let size = uint64 alignedBytesPerRow * uint64 texture.Height
+        let size = uint64 alignedBytesPerRow * uint64 rows
 
         use staging =
-            this.CreateBuffer($"{texture.Spec.Label} readback", BufferUsage.MapRead ||| BufferUsage.CopyDst, size)
+            this.CreateBuffer($"{texture.Label} readback", BufferUsage.MapRead ||| BufferUsage.CopyDst, size)
 
-        let mutable encoderDescriptor = CommandEncoderDescriptor()
-        let encoder = api.DeviceCreateCommandEncoder(device, &encoderDescriptor)
-
-        if Native.isNull encoder then
-            Gpu.fail (CreationFailed("a readback command encoder", ""))
-
-        try
-            let mutable source = ImageCopyTexture()
+        this.SubmitOnce(fun encoder ->
+            let mutable source = Wgpu.TexelCopyTextureInfo()
             source.Texture <- texture.Handle
-            source.MipLevel <- 0u
-            source.Origin <- Origin3D(0u, 0u, 0u)
-            source.Aspect <- TextureAspect.All
-            let mutable layout = TextureDataLayout()
-            layout.Offset <- 0UL
-            layout.BytesPerRow <- uint32 alignedBytesPerRow
-            layout.RowsPerImage <- uint32 texture.Height
-            let mutable destination = ImageCopyBuffer()
+            source.MipLevel <- uint32 level
+            source.Origin.Z <- uint32 layer
+
+            source.Aspect <-
+                if TextureFormats.isDepth format then
+                    TextureAspect.DepthOnly
+                else
+                    TextureAspect.All
+
+            let mutable destination = Wgpu.TexelCopyBufferInfo()
             destination.Buffer <- staging.Handle
-            destination.Layout <- layout
-            let mutable extent = Extent3D(uint32 texture.Width, uint32 texture.Height, 1u)
-            api.CommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &extent)
-
-            let commands =
-                api.CommandEncoderFinish(encoder, NativePtr.nullPtr<CommandBufferDescriptor>)
-
-            this.SubmitCommands commands
-        finally
-            api.CommandEncoderRelease encoder
+            destination.Layout.BytesPerRow <- uint32 alignedBytesPerRow
+            destination.Layout.RowsPerImage <- uint32 rows
+            let mutable extent = Wgpu.Extent3D()
+            extent.Width <- uint32 (columns * side)
+            extent.Height <- uint32 (rows * side)
+            extent.DepthOrArrayLayers <- 1u
+            Wgpu.commandEncoderCopyTextureToBuffer (encoder, &&source, &&destination, &&extent))
 
         let padded = Array.zeroCreate<byte> (int size)
-        this.MapAndRead(texture.Spec.Label, staging, 0UL, Span<byte>(padded))
+        this.MapAndRead(texture.Label, staging, 0UL, Span<byte>(padded))
 
         if alignedBytesPerRow = bytesPerRow then
             padded
         else
-            let packed = Array.zeroCreate<byte> (bytesPerRow * texture.Height)
+            let packed = Array.zeroCreate<byte> (bytesPerRow * rows)
 
-            for row in 0 .. texture.Height - 1 do
+            for row in 0 .. rows - 1 do
                 Buffer.BlockCopy(padded, row * alignedBytesPerRow, packed, row * bytesPerRow, bytesPerRow)
 
             packed
 
-    static member private NativeLibraryPath() =
-        let fileName =
-            if OperatingSystem.IsWindows() then "wgpu_native.dll"
-            elif OperatingSystem.IsMacOS() then "libwgpu_native.dylib"
-            else "libwgpu_native.so"
+    member this.ReadTexture(texture: GpuTexture) = this.ReadTexture(texture, 0, 0)
 
-        let candidates =
-            [| Path.Combine(
-                   AppContext.BaseDirectory,
-                   "runtimes",
-                   RuntimeInformation.RuntimeIdentifier,
-                   "native",
-                   fileName
-               )
-               Path.Combine(AppContext.BaseDirectory, fileName)
-               Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-x64", "native", fileName)
-               // A single-file application unpacks its native libraries in a folder of the host's choosing, which only the
-               // host can name.
-               match AppContext.GetData "NATIVE_DLL_SEARCH_DIRECTORIES" with
-               | :? string as folders ->
-                   for folder in folders.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) do
-                       Path.Combine(folder, fileName)
-               | _ -> () |]
+    static member private CreateNativeSurface(instance: nativeptr<Wgpu.Instance>, source: SurfaceSource) =
+        use arena = new NativeArena()
 
-        match Array.tryFind File.Exists candidates with
-        | Some path -> path
-        | None when OperatingSystem.IsAndroid() -> fileName
-        | None ->
-            let searched = String.Join("\n", candidates)
-
-            Gpu.fail (
-                RuntimeMissing
-                    $"looked in:\n{searched}\nBuild the application with Silk.NET.WebGPU.Native.Wgpu referenced."
-            )
-
-    static member private CreateNativeSurface(api: WebGPU, instance: nativeptr<Instance>, source: SurfaceSource) =
-        let mutable descriptor = SurfaceDescriptor()
-        let mutable chainAddress = 0n
-
-        let chain (value: obj) (size: int) =
-            chainAddress <- Marshal.AllocHGlobal size
-            Marshal.StructureToPtr(value, chainAddress, false)
-            NativePtr.ofNativeInt<ChainedStruct> chainAddress
-
-        let voidPointer (address: nativeint) =
-            NativePtr.toVoidPtr (NativePtr.ofNativeInt<byte> address)
-
-        try
+        let chain =
             match source with
             | Wayland(display, surface) ->
-                let mutable value = SurfaceDescriptorFromWaylandSurface()
-                value.Chain.SType <- SType.SurfaceDescriptorFromWaylandSurface
-                value.Display <- voidPointer display
-                value.Surface <- voidPointer surface
-                descriptor.NextInChain <- chain value sizeof<SurfaceDescriptorFromWaylandSurface>
+                let mutable value = Wgpu.SurfaceSourceWaylandSurface()
+                value.Chain.SType <- Wgpu.SType.SurfaceSourceWaylandSurface
+                value.Display <- display
+                value.Surface <- surface
+                Native.asChain (arena.One value)
             | Xlib(display, window) ->
-                let mutable value = SurfaceDescriptorFromXlibWindow()
-                value.Chain.SType <- SType.SurfaceDescriptorFromXlibWindow
-                value.Display <- voidPointer display
+                let mutable value = Wgpu.SurfaceSourceXlibWindow()
+                value.Chain.SType <- Wgpu.SType.SurfaceSourceXlibWindow
+                value.Display <- display
                 value.Window <- window
-                descriptor.NextInChain <- chain value sizeof<SurfaceDescriptorFromXlibWindow>
+                Native.asChain (arena.One value)
             | Win32(hwnd, hinstance) ->
-                let mutable value = SurfaceDescriptorFromWindowsHWND()
-                value.Chain.SType <- SType.SurfaceDescriptorFromWindowsHwnd
-                value.Hwnd <- voidPointer hwnd
-                value.Hinstance <- voidPointer hinstance
-                descriptor.NextInChain <- chain value sizeof<SurfaceDescriptorFromWindowsHWND>
+                let mutable value = Wgpu.SurfaceSourceWindowsHWND()
+                value.Chain.SType <- Wgpu.SType.SurfaceSourceWindowsHWND
+                value.Hwnd <- hwnd
+                value.Hinstance <- hinstance
+                Native.asChain (arena.One value)
             | Metal layer ->
-                let mutable value = SurfaceDescriptorFromMetalLayer()
-                value.Chain.SType <- SType.SurfaceDescriptorFromMetalLayer
-                value.Layer <- voidPointer layer
-                descriptor.NextInChain <- chain value sizeof<SurfaceDescriptorFromMetalLayer>
+                let mutable value = Wgpu.SurfaceSourceMetalLayer()
+                value.Chain.SType <- Wgpu.SType.SurfaceSourceMetalLayer
+                value.Layer <- layer
+                Native.asChain (arena.One value)
             | AndroidNativeWindow window ->
-                let mutable value = SurfaceDescriptorFromAndroidNativeWindow()
-                value.Chain.SType <- SType.SurfaceDescriptorFromAndroidNativeWindow
-                value.Window <- voidPointer window
-                descriptor.NextInChain <- chain value sizeof<SurfaceDescriptorFromAndroidNativeWindow>
+                let mutable value = Wgpu.SurfaceSourceAndroidNativeWindow()
+                value.Chain.SType <- Wgpu.SType.SurfaceSourceAndroidNativeWindow
+                value.Window <- window
+                Native.asChain (arena.One value)
 
-            let surface = api.InstanceCreateSurface(instance, &descriptor)
+        let mutable descriptor = Wgpu.SurfaceDescriptor()
+        descriptor.NextInChain <- chain
+        let surface = Wgpu.instanceCreateSurface (instance, &&descriptor)
 
-            if Native.isNull surface then
-                Gpu.fail (CreationFailed("the window surface", ""))
+        if Native.isNull surface then
+            Gpu.fail (CreationFailed("the window surface", ""))
 
-            surface
+        surface
+
+    static member private ReadCapabilities(adapter: nativeptr<Wgpu.Adapter>, limits: Wgpu.Limits) =
+        let mutable info = Wgpu.AdapterInfo()
+        Wgpu.adapterGetInfo (adapter, &&info) |> ignore
+        let mutable supported = Wgpu.SupportedFeatures()
+        Wgpu.adapterGetFeatures (adapter, &&supported)
+
+        try
+            let features =
+                [ for index in 0 .. int supported.FeatureCount - 1 do
+                      let feature = NativePtr.get supported.Features index
+
+                      if Enum.IsDefined feature then
+                          string feature
+                      else
+                          string (enum<Wgpu.NativeFeature> (int feature)) ]
+
+            { Backend = string info.BackendType
+              AdapterName = Native.text info.Device
+              DriverDescription = Native.text info.Description
+              AdapterType = string info.AdapterType
+              VendorId = info.VendorID
+              DeviceId = info.DeviceID
+              Features = features
+              Timestamps = List.contains (string Wgpu.FeatureName.TimestampQuery) features
+              BlockCompression = List.contains (string Wgpu.FeatureName.TextureCompressionBC) features
+              Limits =
+                { MaxTextureDimension1D = int limits.MaxTextureDimension1D
+                  MaxTextureDimension2D = int limits.MaxTextureDimension2D
+                  MaxTextureDimension3D = int limits.MaxTextureDimension3D
+                  MaxTextureArrayLayers = int limits.MaxTextureArrayLayers
+                  MaxBindGroups = int limits.MaxBindGroups
+                  MaxVertexBuffers = int limits.MaxVertexBuffers
+                  MaxVertexAttributes = int limits.MaxVertexAttributes
+                  MaxBufferSize = limits.MaxBufferSize
+                  MaxUniformBufferBindingSize = limits.MaxUniformBufferBindingSize
+                  MaxStorageBufferBindingSize = limits.MaxStorageBufferBindingSize
+                  MaxSampledTexturesPerShaderStage = int limits.MaxSampledTexturesPerShaderStage
+                  MaxSamplersPerShaderStage = int limits.MaxSamplersPerShaderStage
+                  MaxComputeWorkgroupSizeX = int limits.MaxComputeWorkgroupSizeX
+                  MaxComputeWorkgroupSizeY = int limits.MaxComputeWorkgroupSizeY
+                  MaxComputeWorkgroupSizeZ = int limits.MaxComputeWorkgroupSizeZ
+                  MaxComputeInvocationsPerWorkgroup = int limits.MaxComputeInvocationsPerWorkgroup
+                  MaxComputeWorkgroupsPerDimension = int limits.MaxComputeWorkgroupsPerDimension } }
         finally
-            if chainAddress <> 0n then
-                Marshal.FreeHGlobal chainAddress
-
-    static member private ReadCapabilities (api: WebGPU) (adapter: nativeptr<Adapter>) =
-        let mutable properties = AdapterProperties()
-        api.AdapterGetProperties(adapter, &properties)
-        let mutable supportedLimits = SupportedLimits()
-        api.AdapterGetLimits(adapter, &supportedLimits) |> ignore
-        let limits = supportedLimits.Limits
-
-        let features =
-            [ for value in Enum.GetValues(typeof<FeatureName>) do
-                  let feature = unbox<FeatureName> value
-
-                  if
-                      feature <> FeatureName.Undefined
-                      && feature <> FeatureName.Force32
-                      && api.AdapterHasFeature(adapter, feature)
-                  then
-                      yield string feature ]
-
-        { Backend = string properties.BackendType
-          AdapterName = Native.stringFromUtf8 properties.Name
-          DriverDescription = Native.stringFromUtf8 properties.DriverDescription
-          AdapterType = string properties.AdapterType
-          VendorId = properties.VendorID
-          DeviceId = properties.DeviceID
-          Features = features
-          Timestamps = List.contains "TimestampQuery" features
-          BlockCompression = api.AdapterHasFeature(adapter, FeatureName.TextureCompressionBC)
-          Limits =
-            { MaxTextureDimension1D = int limits.MaxTextureDimension1D
-              MaxTextureDimension2D = int limits.MaxTextureDimension2D
-              MaxTextureDimension3D = int limits.MaxTextureDimension3D
-              MaxTextureArrayLayers = int limits.MaxTextureArrayLayers
-              MaxBindGroups = int limits.MaxBindGroups
-              MaxVertexBuffers = int limits.MaxVertexBuffers
-              MaxVertexAttributes = int limits.MaxVertexAttributes
-              MaxBufferSize = limits.MaxBufferSize
-              MaxUniformBufferBindingSize = limits.MaxUniformBufferBindingSize
-              MaxStorageBufferBindingSize = limits.MaxStorageBufferBindingSize
-              MaxSampledTexturesPerShaderStage = int limits.MaxSampledTexturesPerShaderStage
-              MaxSamplersPerShaderStage = int limits.MaxSamplersPerShaderStage
-              MaxComputeWorkgroupSizeX = int limits.MaxComputeWorkgroupSizeX
-              MaxComputeWorkgroupSizeY = int limits.MaxComputeWorkgroupSizeY
-              MaxComputeWorkgroupSizeZ = int limits.MaxComputeWorkgroupSizeZ
-              MaxComputeInvocationsPerWorkgroup = int limits.MaxComputeInvocationsPerWorkgroup
-              MaxComputeWorkgroupsPerDimension = int limits.MaxComputeWorkgroupsPerDimension } }
+            Wgpu.supportedFeaturesFreeMembers supported
+            Wgpu.adapterInfoFreeMembers info
 
     static member private BackendFromEnvironment() =
         match Environment.GetEnvironmentVariable("FENIX_GPU_ADAPTER") with
@@ -859,183 +846,142 @@ type GpuDevice
         | "" -> None
         | value ->
             match value.Trim().ToLowerInvariant() with
-            | "vulkan" -> Some BackendType.Vulkan
+            | "vulkan" -> Some Wgpu.BackendType.Vulkan
             | "d3d12"
-            | "dx12" -> Some BackendType.D3D12
-            | "metal" -> Some BackendType.Metal
+            | "dx12" -> Some Wgpu.BackendType.D3D12
+            | "metal" -> Some Wgpu.BackendType.Metal
             | "opengl"
-            | "gl" -> Some BackendType.OpenGL
-            | "webgpu" -> Some BackendType.WebGpu
-            | "null" -> Some BackendType.Null
+            | "gl" -> Some Wgpu.BackendType.OpenGL
+            | "webgpu" -> Some Wgpu.BackendType.WebGPU
+            | "null" -> Some Wgpu.BackendType.Null
             | other ->
                 Gpu.fail (
                     AdapterUnavailable
                         $"FENIX_GPU_ADAPTER='{other}' is not a backend name. Use vulkan, d3d12, metal, opengl, webgpu or null."
                 )
 
-    static member private CreateWithSurfaceSource(surfaceSource: SurfaceSource option) =
-        let libraryPath = GpuDevice.NativeLibraryPath()
-        Logger.info LogArea.Render (obj ()) $"Loading WebGPU native runtime: {libraryPath}"
-        let nativeContext = new DefaultNativeContext(libraryPath)
-        let api = new WebGPU(nativeContext)
-        let mutable instanceDescriptor = InstanceDescriptor()
-        let instance = api.CreateInstance(&instanceDescriptor)
+    static member private RequestAdapter(instance, surface: nativeptr<Wgpu.Surface>) : nativeptr<Wgpu.Adapter> =
+        let backend =
+            GpuDevice.BackendFromEnvironment()
+            |> Option.defaultValue Wgpu.BackendType.Undefined
 
-        if Native.isNull instance then
-            Gpu.fail (CreationFailed("the WebGPU instance", ""))
-
-        let surfaceHandle =
-            surfaceSource
-            |> Option.map (fun source -> GpuDevice.CreateNativeSurface(api, instance, source))
-
-        let releaseSurface () =
-            surfaceHandle |> Option.iter api.SurfaceRelease
-
-        let backend = GpuDevice.BackendFromEnvironment()
         let allowFallback = Environment.GetEnvironmentVariable("FENIX_GPU_FALLBACK") = "1"
+        let mutable adapter = NativePtr.nullPtr<Wgpu.Adapter>
+        let mutable reason = ""
 
-        let makeOptions preference forceFallback =
-            let mutable options = RequestAdapterOptions()
-            options.CompatibleSurface <- defaultArg surfaceHandle (NativePtr.nullPtr<Surface>)
-            options.PowerPreference <- preference
-            options.BackendType <- defaultArg backend BackendType.Undefined
-            options.ForceFallbackAdapter <- Silk.NET.Core.Bool32(forceFallback: bool)
-            options
+        let onAdapter =
+            Wgpu.RequestAdapterCallback(fun status value message _ _ ->
+                if status = Wgpu.RequestAdapterStatus.Success then
+                    adapter <- value
+                else
+                    reason <- Native.text message)
 
         let attempts =
-            [ makeOptions PowerPreference.HighPerformance false
-              makeOptions PowerPreference.LowPower false ]
-            @ (if allowFallback then
-                   [ makeOptions PowerPreference.LowPower true ]
-               else
-                   [])
+            [ struct (Wgpu.PowerPreference.HighPerformance, false)
+              struct (Wgpu.PowerPreference.LowPower, false)
+              if allowFallback then
+                  struct (Wgpu.PowerPreference.LowPower, true) ]
 
-        let mutable adapterPointer = NativePtr.nullPtr<Adapter>
-        let mutable adapterError = ""
+        for struct (preference, fallback) in attempts do
+            if Native.isNull adapter then
+                let mutable options = Wgpu.RequestAdapterOptions()
+                options.CompatibleSurface <- surface
+                options.PowerPreference <- preference
+                options.BackendType <- backend
+                options.ForceFallbackAdapter <- Native.bool fallback
+                let mutable request = Wgpu.RequestAdapterCallbackInfo()
+                request.Mode <- Wgpu.CallbackMode.AllowSpontaneous
+                request.Callback <- Native.callback onAdapter
+                Wgpu.instanceRequestAdapter (instance, &&options, request) |> ignore
 
-        for options in attempts do
-            if Native.isNull adapterPointer then
-                adapterError <- ""
-                let mutable currentOptions = options
+        GC.KeepAlive onAdapter
 
-                let adapterCallback =
-                    RequestAdapterCallback(fun status value message _ ->
-                        if status = RequestAdapterStatus.Success then
-                            adapterPointer <- value
-                        else
-                            adapterError <- Native.stringFromUtf8 message)
-
-                use adapterCallbackPtr = PfnRequestAdapterCallback.From(adapterCallback)
-                api.InstanceRequestAdapter(instance, &currentOptions, adapterCallbackPtr, Native.nullVoid)
-
-        if Native.isNull adapterPointer then
-            releaseSurface ()
-
+        if Native.isNull adapter then
             let hint =
                 if allowFallback then
                     ""
                 else
                     " Set FENIX_GPU_FALLBACK=1 to allow a fallback adapter."
 
-            Gpu.fail (AdapterUnavailable $"{adapterError}{hint}")
+            Gpu.fail (AdapterUnavailable $"{reason}{hint}")
 
-        let mutable devicePointer = NativePtr.nullPtr<Device>
-        let mutable deviceError = ""
-        let health = ref (false, "")
+        adapter
 
-        let deviceCallback =
-            RequestDeviceCallback(fun status value message _ ->
-                if status = RequestDeviceStatus.Success then
-                    devicePointer <- value
+    static member private RequestDevice(adapter, callbacks: DeviceCallbacks, limits: Wgpu.Limits) =
+        let mutable device = NativePtr.nullPtr<Wgpu.Device>
+        let mutable reason = ""
+
+        let onDevice =
+            Wgpu.RequestDeviceCallback(fun status value message _ _ ->
+                if status = Wgpu.RequestDeviceStatus.Success then
+                    device <- value
                 else
-                    deviceError <- Native.stringFromUtf8 message)
+                    reason <- Native.text message)
 
-        let lostCallback =
-            DeviceLostCallback(fun _ message _ -> health.Value <- (true, Native.stringFromUtf8 message))
-
-        use deviceCallbackPtr = PfnRequestDeviceCallback.From(deviceCallback)
-        let lostCallbackPtr = PfnDeviceLostCallback.From(lostCallback)
-        let mutable descriptor = DeviceDescriptor()
-        descriptor.DeviceLostCallback <- lostCallbackPtr
-
-        // Request the adapter's own limits: compute-heavy consumers need its storage and workgroup
-        // limits, not the conservative WebGPU defaults.
-        let mutable supported = SupportedLimits()
-        api.AdapterGetLimits(adapterPointer, &supported) |> ignore
-        let mutable required = RequiredLimits()
-        required.Limits <- supported.Limits
-        descriptor.RequiredLimits <- &&required
+        use arena = new NativeArena()
 
         let features =
-            [| FeatureName.TimestampQuery; FeatureName.TextureCompressionBC |]
-            |> Array.filter (fun feature -> api.AdapterHasFeature(adapterPointer, feature))
+            [| Wgpu.FeatureName.TimestampQuery; Wgpu.FeatureName.TextureCompressionBC |]
+            |> Array.filter (fun feature -> Wgpu.adapterHasFeature (adapter, feature) <> 0u)
 
-        use requiredFeatures = fixed features
+        let mutable descriptor = Wgpu.DeviceDescriptor()
+        // The adapter's own limits: compute needs its storage and workgroup limits, not the conservative defaults.
+        descriptor.RequiredLimits <- arena.One limits
         descriptor.RequiredFeatureCount <- unativeint features.Length
-        descriptor.RequiredFeatures <- requiredFeatures
+        descriptor.RequiredFeatures <- arena.Array features
+        descriptor.DeviceLostCallbackInfo.Mode <- Wgpu.CallbackMode.AllowSpontaneous
+        descriptor.DeviceLostCallbackInfo.Callback <- callbacks.OnLost
+        descriptor.UncapturedErrorCallbackInfo.Callback <- callbacks.OnError
+        let mutable request = Wgpu.RequestDeviceCallbackInfo()
+        request.Mode <- Wgpu.CallbackMode.AllowSpontaneous
+        request.Callback <- Native.callback onDevice
+        Wgpu.adapterRequestDevice (adapter, &&descriptor, request) |> ignore
+        GC.KeepAlive onDevice
 
-        api.AdapterRequestDevice(adapterPointer, &descriptor, deviceCallbackPtr, Native.nullVoid)
+        if Native.isNull device then
+            Gpu.fail (DeviceRequestFailed reason)
 
-        if Native.isNull devicePointer then
-            releaseSurface ()
-            Gpu.fail (DeviceRequestFailed deviceError)
+        device
 
-        let queue = api.DeviceGetQueue(devicePointer)
+    static member private CreateWithSurfaceSource(surfaceSource: SurfaceSource option) =
+        match NativeLibraryLocation.find () with
+        | Error searched ->
+            Gpu.fail (RuntimeMissing $"looked in:\n{searched}\nBuild the application with Fenix.Gpu referenced.")
+        | Ok path ->
+            Logger.info LogArea.Render (obj ()) $"WebGPU native runtime {Wgpu.Version}: {path}"
+            NativeLibraryLocation.register ()
 
-        if Native.isNull queue then
-            Gpu.fail (CreationFailed("the WebGPU queue", ""))
+        let instance = Wgpu.createInstance NativePtr.nullPtr<Wgpu.InstanceDescriptor>
 
-        let validationErrors = ConcurrentQueue<GpuValidationError>()
+        if Native.isNull instance then
+            Gpu.fail (CreationFailed("the WebGPU instance", ""))
 
-        let errorCallback =
-            PfnErrorCallback.From(
-                ErrorCallback(fun errorType message _ ->
-                    let text = Native.stringFromUtf8 message
+        let surface =
+            match surfaceSource with
+            | Some source -> GpuDevice.CreateNativeSurface(instance, source)
+            | None -> NativePtr.nullPtr<Wgpu.Surface>
 
-                    validationErrors.Enqueue
-                        { Kind = string errorType
-                          Message = text }
+        try
+            let adapter = GpuDevice.RequestAdapter(instance, surface)
+            let callbacks = DeviceCallbacks()
+            let mutable limits = Wgpu.Limits()
+            Wgpu.adapterGetLimits (adapter, &&limits) |> ignore
+            let device = GpuDevice.RequestDevice(adapter, callbacks, limits)
+            let capabilities = GpuDevice.ReadCapabilities(adapter, limits)
 
-                    Logger.error LogArea.Render (obj ()) $"WebGPU {errorType}: {text}")
-            )
+            Logger.info
+                LogArea.Render
+                (obj ())
+                $"WebGPU adapter: {capabilities.AdapterName} ({capabilities.Backend}, {capabilities.DriverDescription})"
 
-        api.DeviceSetUncapturedErrorCallback(devicePointer, errorCallback, Native.nullVoid)
-        let pollAddress = nativeContext.Library.LoadFunction("wgpuDevicePoll")
+            let queue = Wgpu.deviceGetQueue device
+            new GpuDevice(instance, adapter, device, queue, capabilities, callbacks, GpuResourceTracker()), surface
+        with _ ->
+            if not (Native.isNull surface) then
+                Wgpu.surfaceRelease surface
 
-        if pollAddress = 0n then
-            Gpu.fail (RuntimeMissing "the runtime does not export wgpuDevicePoll")
-
-        let devicePoll = Marshal.GetDelegateForFunctionPointer<WgpuDevicePoll>(pollAddress)
-
-        let poll wait =
-            devicePoll.Invoke(NativePtr.toNativeInt devicePointer, (if wait then 1uy else 0uy), 0n)
-            |> ignore
-
-        let capabilities = GpuDevice.ReadCapabilities api adapterPointer
-
-        let gpu =
-            new GpuDevice(
-                api,
-                nativeContext,
-                instance,
-                adapterPointer,
-                devicePointer,
-                queue,
-                poll,
-                capabilities,
-                validationErrors,
-                errorCallback,
-                lostCallbackPtr,
-                health,
-                GpuResourceTracker()
-            )
-
-        Logger.info
-            LogArea.Render
-            (obj ())
-            $"WebGPU adapter: {capabilities.AdapterName} ({capabilities.Backend}, {capabilities.DriverDescription})"
-
-        gpu, surfaceHandle
+            Wgpu.instanceRelease instance
+            reraise ()
 
     /// Creates a device without a window surface. Tests, offscreen tools and batch compute use this.
     static member Create() : GpuDevice =
@@ -1044,16 +990,19 @@ type GpuDevice
     /// Creates a device and its first surface in one step.
     static member CreateWithSurface(source: SurfaceSource) : GpuDevice * GpuSurface =
         let gpu, surface = GpuDevice.CreateWithSurfaceSource(Some source)
-        gpu, new GpuSurface(gpu.Api, gpu.Adapter, gpu.Handle, surface.Value, gpu.Tracker)
+        gpu, gpu.Adopt surface
+
+    member private _.Adopt(surface: nativeptr<Wgpu.Surface>) =
+        new GpuSurface(adapter, device, surface, tracker)
 
     interface IDisposable with
         member _.Dispose() =
             if not disposed then
                 disposed <- true
-                api.DeviceRelease device
-                api.AdapterRelease adapter
-                api.InstanceRelease instance
-                scopeCallback.Dispose()
-                deviceLostCallback.Dispose()
-                errorCallback.Dispose()
-                nativeContext.Dispose()
+                Wgpu.queueRelease queue
+                Wgpu.deviceRelease device
+                Wgpu.adapterRelease adapter
+                Wgpu.instanceRelease instance
+                (labels :> IDisposable).Dispose()
+                GC.KeepAlive callbacks
+                GC.KeepAlive onScope

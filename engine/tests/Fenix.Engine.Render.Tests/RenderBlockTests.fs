@@ -6,7 +6,6 @@ open Expecto
 open Fenix.Engine.Core
 open Fenix.Engine.Render.WebGPU
 open Fenix.Gpu
-open Silk.NET.WebGPU
 
 let private gpuRequested () =
     Environment.GetEnvironmentVariable("FENIX_GPU_REQUIRED") = "1"
@@ -160,7 +159,13 @@ let tests =
 
               let struct (_, near) = fitted 10f 0f
               let struct (_, nudged) = fitted 10.02f 0.37f
-              Expect.floatClose Accuracy.medium (float (scale near)) (float (scale nudged)) "a small zoom keeps the texels"
+
+              Expect.floatClose
+                  Accuracy.medium
+                  (float (scale near))
+                  (float (scale nudged))
+                  "a small zoom keeps the texels"
+
               let moved = (project nudged Vector3.Zero - project near Vector3.Zero) * 512f
               Expect.isLessThan (abs (moved.X - MathF.Round moved.X)) 0.01f "a pan moves whole texels"
               Expect.isLessThan (abs (moved.Y - MathF.Round moved.Y)) 0.01f "on both axes"
@@ -172,12 +177,12 @@ let tests =
           test "the HDR output tone maps, grades and encodes sRGB" {
               withGpu (fun gpu ->
                   use source = hdrSource gpu 0.18f 0.18f 0.18f
-                  use target = output gpu TextureFormat.Rgba8Unorm
+                  use target = output gpu TextureFormat.RGBA8Unorm
 
                   use pass =
                       new HdrOutputPass(
                           gpu,
-                          TextureFormat.Rgba8Unorm,
+                          TextureFormat.RGBA8Unorm,
                           { HdrOutputSettings.Default with
                               ToneMapping = ToneMapping.Clamp
                               Bloom = BloomSettings.Off }
@@ -237,7 +242,7 @@ let tests =
                               "bloom output"
                               32
                               32
-                              TextureFormat.Rgba8Unorm
+                              TextureFormat.RGBA8Unorm
                               (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
                       )
 
@@ -246,7 +251,7 @@ let tests =
                           Bloom = bloom }
 
                   use pass =
-                      new HdrOutputPass(gpu, TextureFormat.Rgba8Unorm, settings BloomSettings.Off)
+                      new HdrOutputPass(gpu, TextureFormat.RGBA8Unorm, settings BloomSettings.Off)
 
                   pass.Bind source
 
@@ -291,14 +296,14 @@ let tests =
                               "large output"
                               8
                               4
-                              TextureFormat.Rgba8Unorm
+                              TextureFormat.RGBA8Unorm
                               (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
                       )
 
                   use pass =
                       new HdrOutputPass(
                           gpu,
-                          TextureFormat.Rgba8Unorm,
+                          TextureFormat.RGBA8Unorm,
                           { HdrOutputSettings.Default with
                               ToneMapping = ToneMapping.Clamp
                               Bloom = BloomSettings.Off }
@@ -378,7 +383,10 @@ let tests =
                       use encoder = GpuEncoder.Create(gpu, "ao depth")
 
                       let pass =
-                          encoder.BeginDepthPass(DepthAttachment.clear depth.View ReversedDepth.clear StoreOp.Store)
+                          encoder.BeginDepthPass(
+                              "test depth",
+                              DepthAttachment.clear depth.View ReversedDepth.clear StoreOp.Store
+                          )
 
                       pass.SetPipeline pipeline
                       pass.SetBindGroup(0, wallGroup)
@@ -394,14 +402,14 @@ let tests =
                               "ao output"
                               size
                               size
-                              TextureFormat.Rgba8Unorm
+                              TextureFormat.RGBA8Unorm
                               (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
                       )
 
                   use pass =
                       new HdrOutputPass(
                           gpu,
-                          TextureFormat.Rgba8Unorm,
+                          TextureFormat.RGBA8Unorm,
                           { HdrOutputSettings.Default with
                               ToneMapping = ToneMapping.Clamp
                               Bloom = BloomSettings.Off
@@ -697,7 +705,7 @@ let tests =
                       )
 
                   use encoder = GpuEncoder.Create(gpu, "skin test")
-                  let pass = encoder.BeginComputePass()
+                  let pass = encoder.BeginComputePass "test"
                   pass.SetPipeline pipeline
                   pass.SetBindGroup(0, group)
                   pass.DispatchCovering(inputs.Length, 64)

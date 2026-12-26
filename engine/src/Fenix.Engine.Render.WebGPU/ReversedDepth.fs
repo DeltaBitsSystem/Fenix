@@ -2,13 +2,12 @@ namespace Fenix.Engine.Render.WebGPU
 
 open Fenix.Engine.Core
 open Fenix.Gpu
-open Silk.NET.WebGPU
 
 /// GPU side of reversed depth (see `Projection.reverseDepth`): a float buffer cleared to 0 where
 /// nearer fragments have greater depth.
 [<RequireQualifiedAccess>]
 module ReversedDepth =
-    let format = TextureFormat.Depth32float
+    let format = TextureFormat.Depth32Float
     let clear = 0f
     let nearer = CompareFunction.Greater
     let nearerOrEqual = CompareFunction.GreaterEqual
@@ -29,7 +28,7 @@ module ReversedDepth =
 /// reversed float depth buffer.
 [<RequireQualifiedAccess>]
 module SceneTargets =
-    let hdrFormat = TextureFormat.Rgba16float
+    let hdrFormat = TextureFormat.RGBA16Float
 
     let spec label width height samples : TargetSpec =
         { Label = label

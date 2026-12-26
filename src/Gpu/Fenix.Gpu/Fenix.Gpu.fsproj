@@ -4,24 +4,25 @@
     <Description>Fenix.Gpu: one WebGPU device, typed resources, render and compute pipelines, command encoding and readback.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Fenix.Render.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="WebGpu.fs" />
     <Compile Include="Native.fs" />
     <Compile Include="GpuTypes.fs" />
     <Compile Include="GpuResources.fs" />
     <Compile Include="GpuBindings.fs" />
     <Compile Include="GpuPipelines.fs" />
+    <Compile Include="GpuCommands.fs" />
     <Compile Include="Gpu.fs" />
     <Compile Include="ShaderLibrary.fs" />
-    <Compile Include="GpuCommands.fs" />
+    <Compile Include="GpuEncoder.fs" />
     <Compile Include="GpuCompute.fs" />
     <Compile Include="GpuTiming.fs" />
     <Compile Include="RenderTargets.fs" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Silk.NET.Core" />
-    <PackageReference Include="Silk.NET.WebGPU" />
-    <PackageReference Include="Silk.NET.WebGPU.Native.Wgpu" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\..\Fenix.Core\Fenix.Core.fsproj" />
   </ItemGroup>
+  <Import Project="NativeRuntime.targets" />
 </Project>

@@ -593,7 +593,9 @@ module App =
     let private runWindow (app: App<'model, 'msg>) =
         use host = new SdlApplicationHost()
         let window = (host :> IApplicationHost).CreateWindow(app.Title, app.Size)
-        app.Icon |> Option.iter (fun icon -> window.SetIcon(icon.Width, icon.Height, icon.Pixels))
+
+        app.Icon
+        |> Option.iter (fun icon -> window.SetIcon(icon.Width, icon.Height, icon.Pixels))
 
         use presenter =
             new WebGpuSdlPresenter(window, app.Scene3D |> Option.map (fun scene -> scene.Create))

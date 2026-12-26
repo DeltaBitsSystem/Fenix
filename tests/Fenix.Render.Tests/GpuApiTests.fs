@@ -4,7 +4,6 @@ open System
 open Expecto
 open Fenix.Gpu
 open Fenix.Render
-open Silk.NET.WebGPU
 
 let private tryGpu () =
     try
@@ -83,7 +82,7 @@ let tests =
 
                   use group = gpu.CreateBindGroup("compute values", layout, [| values.Binding 0u |])
                   use encoder = GpuEncoder.Create(gpu, "compute test")
-                  let pass = encoder.BeginComputePass()
+                  let pass = encoder.BeginComputePass "double"
                   pass.SetPipeline pipeline
                   pass.SetBindGroup(0, group)
                   pass.DispatchCovering(count, 64)
@@ -138,7 +137,7 @@ let tests =
                             Width = 32
                             Height = 16
                             Samples = 4
-                            ColorFormat = TextureFormat.Rgba8Unorm
+                            ColorFormat = TextureFormat.RGBA8Unorm
                             DepthFormat = None }
                       )
 
@@ -147,7 +146,7 @@ let tests =
                   use cache = new PipelineCache<RenderPipelineSpec, GpuRenderPipeline>()
 
                   let spec =
-                      RenderPipelineSpec.create "solid" layout shader "vs" "fs" TextureFormat.Rgba8Unorm
+                      RenderPipelineSpec.create "solid" layout shader "vs" "fs" TextureFormat.RGBA8Unorm
                       |> RenderPipelineSpec.withSamples 4
 
                   let pipeline = cache.GetOrAdd(spec, gpu.CreateRenderPipeline)
@@ -157,7 +156,11 @@ let tests =
                   use encoder = GpuEncoder.Create(gpu, "spec test")
 
                   let pass =
-                      encoder.BeginRenderPass(targets.ColorAttachment(ClearColor(1.0, 0.0, 0.0, 1.0)), ValueNone)
+                      encoder.BeginRenderPass(
+                          "solid",
+                          targets.ColorAttachment(ClearColor(1.0, 0.0, 0.0, 1.0)),
+                          ValueNone
+                      )
 
                   pass.SetPipeline pipeline
                   pass.Draw 3
@@ -185,7 +188,7 @@ let tests =
                               "upload"
                               4
                               2
-                              TextureFormat.Rgba8Unorm
+                              TextureFormat.RGBA8Unorm
                               (TextureUsage.CopyDst ||| TextureUsage.CopySrc ||| TextureUsage.TextureBinding)
                       )
 
@@ -209,7 +212,7 @@ let tests =
                               "compressed"
                               8
                               8
-                              TextureFormat.BC1RgbaUnorm
+                              TextureFormat.BC1RGBAUnorm
                               (TextureUsage.CopyDst ||| TextureUsage.TextureBinding)
                           |> TextureSpec.withMips 4
                       )
@@ -258,7 +261,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                       gpu.CreateBindGroup("sample", layout, [| BindGroups.texture 0u texture; values.Binding 1u |])
 
                   use encoder = GpuEncoder.Create(gpu, "sample")
-                  let pass = encoder.BeginComputePass()
+                  let pass = encoder.BeginComputePass "double"
                   pass.SetPipeline pipeline
                   pass.SetBindGroup(0, group)
                   pass.Dispatch(4, 1, 1)
@@ -308,19 +311,19 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                           timer.BeginFrame()
                           use encoder = GpuEncoder.Create(gpu, "timed frame")
 
-                          let explicitPass = encoder.BeginComputePass(timer.Pass "double")
+                          let explicitPass = encoder.BeginComputePass("double", timer.Pass "double")
                           explicitPass.SetPipeline pipeline
                           explicitPass.SetBindGroup(0, group)
                           explicitPass.DispatchCovering(count, 64)
                           explicitPass.End()
                           encoder.TimeAs(timer, "double")
-                          let scopedPass = encoder.BeginComputePass()
+                          let scopedPass = encoder.BeginComputePass "double"
                           scopedPass.SetPipeline pipeline
                           scopedPass.SetBindGroup(0, group)
                           scopedPass.DispatchCovering(count, 64)
                           scopedPass.End()
                           encoder.StopTiming()
-                          let untimed = encoder.BeginComputePass()
+                          let untimed = encoder.BeginComputePass "double"
                           untimed.End()
                           timer.Resolve encoder
                           encoder.Submit()

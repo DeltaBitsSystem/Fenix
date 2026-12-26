@@ -8,8 +8,6 @@ open Fenix.Core
 open Fenix.Gpu
 open Fenix.Render
 open Fenix.Render.WebGPU
-open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
 
 type private Target =
     { Width: int
@@ -37,7 +35,7 @@ let private renderFrameOver
     width
     height
     scale
-    (scene: nativeptr<TextureView>)
+    (scene: GpuTextureView voption)
     (paint: ICanvas -> unit)
     : Target =
     use target =
@@ -46,7 +44,7 @@ let private renderFrameOver
                 "test target"
                 width
                 height
-                TextureFormat.Rgba8Unorm
+                TextureFormat.RGBA8Unorm
                 (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
         )
 
@@ -67,7 +65,7 @@ let private renderFrameOver
         (encoder :> System.IDisposable).Dispose()
 
 let private renderFrame gpu renderer width height paint =
-    renderFrameOver gpu renderer width height 1f NativePtr.nullPtr<TextureView> paint
+    renderFrameOver gpu renderer width height 1f ValueNone paint
 
 /// One-pixel black and white squares: any resampling turns them grey.
 let private onePixelSquares (gpu: GpuDevice) width height =
@@ -77,7 +75,7 @@ let private onePixelSquares (gpu: GpuDevice) width height =
                 "one pixel squares"
                 width
                 height
-                TextureFormat.Rgba8Unorm
+                TextureFormat.RGBA8Unorm
                 (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
         )
 
@@ -171,7 +169,7 @@ let tests =
                   Expect.isGreaterThan capabilities.Limits.MaxTextureDimension2D 0 "max texture size"
                   Expect.isFalse (String.IsNullOrWhiteSpace capabilities.Backend) "backend"
 
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   renderFrame gpu renderer 32 32 (fun canvas -> canvas.Clear(Color.rgb 10uy 20uy 30uy))
                   |> ignore
@@ -193,8 +191,8 @@ let tests =
               | Some gpu ->
                   use gpu = gpu
                   let baseline = gpu.ResourceCount
-                  let rendererA = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
-                  let rendererB = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  let rendererA = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
+                  let rendererB = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   try
                       let first =
@@ -220,7 +218,7 @@ let tests =
               | Some gpu ->
                   use gpu = gpu
                   let baseline = gpu.ResourceCount
-                  let renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  let renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   try
                       for index in 0..9 do
@@ -241,12 +239,12 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
                   use scene = onePixelSquares gpu 32 24
                   renderer.Supersample <- 2f
 
                   let frame =
-                      renderFrameOver gpu renderer 32 24 1f scene.View (fun canvas ->
+                      renderFrameOver gpu renderer 32 24 1f (ValueSome scene.View) (fun canvas ->
                           canvas.Clear(Color.rgb 0uy 0uy 0uy))
 
                   for y in 0..23 do
@@ -258,7 +256,7 @@ let tests =
               tryGpu ()
               |> Option.iter (fun gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
                   renderer.Supersample <- 2f
                   use scene = onePixelSquares gpu 32 24
                   use nextScene = onePixelSquares gpu 32 24
@@ -276,7 +274,7 @@ let tests =
                           None
                       )
 
-                  renderFrameOver gpu renderer 32 24 1f scene.View paint |> ignore
+                  renderFrameOver gpu renderer 32 24 1f (ValueSome scene.View) paint |> ignore
                   Expect.isTrue renderer.CanCompose "a plain UI over a scene is retained"
 
                   use target =
@@ -285,7 +283,7 @@ let tests =
                               "composed"
                               32
                               24
-                              TextureFormat.Rgba8Unorm
+                              TextureFormat.RGBA8Unorm
                               (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
                       )
 
@@ -293,7 +291,7 @@ let tests =
                   renderer.Compose(encoder, target.View, nextScene.View)
                   encoder.Submit()
                   let composed = gpu.ReadTexture target
-                  let painted = renderFrameOver gpu renderer 32 24 1f nextScene.View paint
+                  let painted = renderFrameOver gpu renderer 32 24 1f (ValueSome nextScene.View) paint
                   Expect.sequenceEqual composed painted.Pixels "same picture"
                   gpu.ThrowIfValidationErrors()))
 
@@ -301,11 +299,11 @@ let tests =
               tryGpu ()
               |> Option.iter (fun gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
                   use scene = onePixelSquares gpu 32 24
 
                   let blurred =
-                      renderFrameOver gpu renderer 32 24 1f scene.View (fun canvas ->
+                      renderFrameOver gpu renderer 32 24 1f (ValueSome scene.View) (fun canvas ->
                           canvas.Clear Color.Black
 
                           canvas.PushLayer
@@ -344,7 +342,7 @@ let tests =
                   use gpu = gpu
 
                   for supersample, uiScale in [ 2f, 1f; 2f, 1.1f; 1f, 1.5f ] do
-                      use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                      use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                       let rect =
                           { X = 5.3f
@@ -359,7 +357,7 @@ let tests =
                       renderer.SetSceneViewportTexture("match", Some scene)
 
                       let frame =
-                          renderFrameOver gpu renderer 48 40 uiScale NativePtr.nullPtr<TextureView> (fun canvas ->
+                          renderFrameOver gpu renderer 48 40 uiScale ValueNone (fun canvas ->
                               canvas.Clear(Color.rgb 0uy 0uy 0uy)
                               (canvas :?> ISceneViewportCanvas).DrawSceneViewport("match", rect, 0f))
 
@@ -378,8 +376,8 @@ let tests =
 
                   for index in 0..9 do
                       let size = 16 + index * 8
-                      use rendererA = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
-                      use rendererB = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                      use rendererA = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
+                      use rendererB = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                       let first =
                           renderFrame gpu rendererA size size (fun canvas -> canvas.Clear(Color.rgb 255uy 0uy 0uy))
@@ -403,7 +401,7 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   let style =
                       { FontFamily = "Inter"
@@ -436,7 +434,7 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   for family in [ "Inter"; "JetBrains Mono" ] do
                       for size in
@@ -497,7 +495,7 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   let style =
                       { FontFamily = "Inter"
@@ -514,7 +512,7 @@ let tests =
                   Expect.isGreaterThan renderer.Stats.MissingGlyphs 0L "missing glyph statistic"
 
                   use skipRenderer =
-                      new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm, missingGlyphPolicy = Skip)
+                      new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm, missingGlyphPolicy = Skip)
 
                   renderFrame gpu skipRenderer 120 60 (fun canvas ->
                       canvas.Clear(Color.Black)
@@ -528,7 +526,7 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   let target =
                       renderFrame gpu renderer 64 64 (fun canvas ->
@@ -617,7 +615,7 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
                   let image = solidImage 255uy 0uy 0uy
 
                   let first =
@@ -657,7 +655,7 @@ let tests =
               | None -> ()
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   let image: ImageData =
                       { Width = 64
@@ -667,15 +665,14 @@ let tests =
                               if index % 4 = 3 || index / 4 % 8 = 0 then 255uy else 0uy) }
 
                   let target =
-                      renderFrameOver
-                          gpu
-                          renderer
-                          8
-                          8
-                          1f
-                          (Microsoft.FSharp.NativeInterop.NativePtr.nullPtr<TextureView>)
-                          (fun canvas ->
-                              canvas.DrawImage(ImageHandle image, { X = 0f; Y = 0f; Width = 8f; Height = 8f }))
+                      renderFrameOver gpu renderer 8 8 1f ValueNone (fun canvas ->
+                          canvas.DrawImage(
+                              ImageHandle image,
+                              { X = 0f
+                                Y = 0f
+                                Width = 8f
+                                Height = 8f }
+                          ))
 
                   let middle = int target.Pixels[(4 * 8 + 4) * 4]
                   // One column in eight is white. Reading a single level finds only the black between them.
@@ -698,7 +695,7 @@ let tests =
                   use gpu = gpu
 
                   use renderer =
-                      new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm, imageCacheBytes = 22_000L)
+                      new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm, imageCacheBytes = 22_000L)
 
                   for index in 1..20 do
                       renderFrame gpu renderer 32 32 (fun canvas ->
@@ -722,7 +719,7 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
                   let triangle = PathBuilder()
                   triangle.MoveTo(0f, 0f)
                   triangle.LineTo(64f, 0f)
@@ -762,7 +759,7 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   let target =
                       renderFrame gpu renderer 64 64 (fun canvas ->
@@ -817,7 +814,7 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   let additive =
                       renderFrame gpu renderer 32 32 (fun canvas ->
@@ -866,7 +863,7 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   let screen =
                       renderFrame gpu renderer 32 32 (fun canvas ->
@@ -894,7 +891,7 @@ let tests =
               | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
               | Some gpu ->
                   use gpu = gpu
-                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   let target =
                       renderFrame gpu renderer 64 64 (fun canvas ->

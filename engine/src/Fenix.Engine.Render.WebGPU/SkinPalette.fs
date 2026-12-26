@@ -4,7 +4,6 @@ open System
 open System.Numerics
 open Fenix.Engine.Core
 open Fenix.Gpu
-open Silk.NET.WebGPU
 
 /// GPU vertex layout of `Fenix.Engine.Core.SkinnedVertex`: locations 0 position, 1 normal, 2 uv,
 /// 3 joints (`vec4<u32>`), 4 weights.

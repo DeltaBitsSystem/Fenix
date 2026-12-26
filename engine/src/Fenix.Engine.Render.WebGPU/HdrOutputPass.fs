@@ -6,8 +6,6 @@ open System
 open System.Collections.Generic
 open System.Numerics
 open Fenix.Gpu
-open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
 
 [<RequireQualifiedAccess>]
 type ToneMapping =
@@ -731,8 +729,9 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             let step (target: GpuTexture) (pipeline: GpuRenderPipeline) (group: GpuBindGroup) (load: ColorLoad) =
                 let pass =
                     encoder.BeginRenderPass(
+                        "bloom",
                         { View = target.View
-                          ResolveTarget = NativePtr.nullPtr<TextureView>
+                          ResolveTarget = ValueNone
                           Load = load
                           Store = StoreOp.Store },
                         ValueNone
@@ -765,11 +764,11 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
         | _ -> invalidOp "Bind an HDR source before drawing the output."
 
     /// Bloom plus one output pass into `target`.
-    member this.Encode(encoder: GpuEncoder, target: nativeptr<TextureView>) =
+    member this.Encode(encoder: GpuEncoder, target: GpuTextureView) =
         this.EncodeBloom encoder
 
         let pass =
-            encoder.BeginRenderPass(ColorAttachment.clear target 0.0 0.0 0.0 1.0, ValueNone)
+            encoder.BeginRenderPass("hdr output", ColorAttachment.clear target 0.0 0.0 0.0 1.0, ValueNone)
 
         this.Draw pass
         pass.End()

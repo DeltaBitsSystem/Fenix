@@ -1,0 +1,112 @@
+AdapterInfo 96 NextInChain:0 Vendor:8 Architecture:24 Device:40 Description:56 BackendType:72 AdapterType:76 VendorID:80 DeviceID:84 SubgroupMinSize:88 SubgroupMaxSize:92
+BindGroupDescriptor 48 NextInChain:0 Label:8 Layout:24 EntryCount:32 Entries:40
+BindGroupEntry 56 NextInChain:0 Binding:8 Buffer:16 Offset:24 Size:32 Sampler:40 TextureView:48
+BindGroupEntryExtras 64 Chain:0 Buffers:16 BufferCount:24 Samplers:32 SamplerCount:40 TextureViews:48 TextureViewCount:56
+BindGroupLayoutDescriptor 40 NextInChain:0 Label:8 EntryCount:24 Entries:32
+BindGroupLayoutEntry 120 NextInChain:0 Binding:8 Visibility:16 BindingArraySize:24 Buffer:32 Sampler:56 Texture:72 StorageTexture:96
+BindGroupLayoutEntryExtras 24 Chain:0 Count:16
+BlendComponent 12 Operation:0 SrcFactor:4 DstFactor:8
+BlendState 24 Color:0 Alpha:12
+BufferBindingLayout 24 NextInChain:0 Type:8 HasDynamicOffset:12 MinBindingSize:16
+BufferDescriptor 48 NextInChain:0 Label:8 Usage:24 Size:32 MappedAtCreation:40
+BufferMapCallbackInfo 40 NextInChain:0 Mode:8 Callback:16 Userdata1:24 Userdata2:32
+ChainedStruct 16 Next:0 SType:8
+Color 32 R:0 G:8 B:16 A:24
+ColorTargetState 32 NextInChain:0 Format:8 Blend:16 WriteMask:24
+CommandBufferDescriptor 24 NextInChain:0 Label:8
+CommandEncoderDescriptor 24 NextInChain:0 Label:8
+CompatibilityModeLimits 32 Chain:0 MaxStorageBuffersInVertexStage:16 MaxStorageTexturesInVertexStage:20 MaxStorageBuffersInFragmentStage:24 MaxStorageTexturesInFragmentStage:28
+CompilationInfo 24 NextInChain:0 MessageCount:8 Messages:16
+CompilationInfoCallbackInfo 40 NextInChain:0 Mode:8 Callback:16 Userdata1:24 Userdata2:32
+CompilationMessage 64 NextInChain:0 Message:8 Type:24 LineNum:32 LinePos:40 Offset:48 Length:56
+ComputePassDescriptor 32 NextInChain:0 Label:8 TimestampWrites:24
+ComputePipelineDescriptor 80 NextInChain:0 Label:8 Layout:24 Compute:32
+ComputeState 48 NextInChain:0 Module:8 EntryPoint:16 ConstantCount:32 Constants:40
+ConstantEntry 32 NextInChain:0 Key:8 Value:24
+CreateComputePipelineAsyncCallbackInfo 40 NextInChain:0 Mode:8 Callback:16 Userdata1:24 Userdata2:32
+CreateRenderPipelineAsyncCallbackInfo 40 NextInChain:0 Mode:8 Callback:16 Userdata1:24 Userdata2:32
+DepthStencilState 72 NextInChain:0 Format:8 DepthWriteEnabled:12 DepthCompare:16 StencilFront:20 StencilBack:36 StencilReadMask:52 StencilWriteMask:56 DepthBias:60 DepthBiasSlopeScale:64 DepthBiasClamp:68
+DeviceDescriptor 144 NextInChain:0 Label:8 RequiredFeatureCount:24 RequiredFeatures:32 RequiredLimits:40 DefaultQueue:48 DeviceLostCallbackInfo:72 UncapturedErrorCallbackInfo:112
+DeviceExtras 32 Chain:0 TracePath:16
+DeviceLostCallbackInfo 40 NextInChain:0 Mode:8 Callback:16 Userdata1:24 Userdata2:32
+Extent3D 12 Width:0 Height:4 DepthOrArrayLayers:8
+ExternalTextureBindingEntry 24 Chain:0 ExternalTexture:16
+ExternalTextureBindingLayout 16 Chain:0
+FragmentState 64 NextInChain:0 Module:8 EntryPoint:16 ConstantCount:32 Constants:40 TargetCount:48 Targets:56
+Future 8 Id:0
+FutureWaitInfo 16 Future:0 Completed:8
+GlobalReport 576 Surfaces:0 Hub:32
+HubReport 544 Adapters:0 Devices:32 Queues:64 PipelineLayouts:96 ShaderModules:128 BindGroupLayouts:160 BindGroups:192 CommandBuffers:224 RenderBundles:256 RenderPipelines:288 ComputePipelines:320 PipelineCaches:352 QuerySets:384 Buffers:416 Textures:448 TextureViews:480 Samplers:512
+ImageSubresourceRange 20 Aspect:0 BaseMipLevel:4 MipLevelCount:8 BaseArrayLayer:12 ArrayLayerCount:16
+InstanceDescriptor 32 NextInChain:0 RequiredFeatureCount:8 RequiredFeatures:16 RequiredLimits:24
+InstanceEnumerateAdapterOptions 16 NextInChain:0 Backends:8
+InstanceLimits 16 NextInChain:0 TimedWaitAnyMaxCount:8
+Limits 152 NextInChain:0 MaxTextureDimension1D:8 MaxTextureDimension2D:12 MaxTextureDimension3D:16 MaxTextureArrayLayers:20 MaxBindGroups:24 MaxBindGroupsPlusVertexBuffers:28 MaxBindingsPerBindGroup:32 MaxDynamicUniformBuffersPerPipelineLayout:36 MaxDynamicStorageBuffersPerPipelineLayout:40 MaxSampledTexturesPerShaderStage:44 MaxSamplersPerShaderStage:48 MaxStorageBuffersPerShaderStage:52 MaxStorageTexturesPerShaderStage:56 MaxUniformBuffersPerShaderStage:60 MaxUniformBufferBindingSize:64 MaxStorageBufferBindingSize:72 MinUniformBufferOffsetAlignment:80 MinStorageBufferOffsetAlignment:84 MaxVertexBuffers:88 MaxBufferSize:96 MaxVertexAttributes:104 MaxVertexBufferArrayStride:108 MaxInterStageShaderVariables:112 MaxColorAttachments:116 MaxColorAttachmentBytesPerSample:120 MaxComputeWorkgroupStorageSize:124 MaxComputeInvocationsPerWorkgroup:128 MaxComputeWorkgroupSizeX:132 MaxComputeWorkgroupSizeY:136 MaxComputeWorkgroupSizeZ:140 MaxComputeWorkgroupsPerDimension:144 MaxImmediateSize:148
+MultisampleState 24 NextInChain:0 Count:8 Mask:12 AlphaToCoverageEnabled:16
+NativeLimits 32 Chain:0 MaxNonSamplerBindings:16 MaxBindingArrayElementsPerShaderStage:20 MaxBindingArraySamplerElementsPerShaderStage:24 MaxMultiviewViewCount:28
+Origin3D 12 X:0 Y:4 Z:8
+PassTimestampWrites 24 NextInChain:0 QuerySet:8 BeginningOfPassWriteIndex:16 EndOfPassWriteIndex:20
+PipelineLayoutDescriptor 48 NextInChain:0 Label:8 BindGroupLayoutCount:24 BindGroupLayouts:32 ImmediateSize:40
+PopErrorScopeCallbackInfo 40 NextInChain:0 Mode:8 Callback:16 Userdata1:24 Userdata2:32
+PrimitiveState 32 NextInChain:0 Topology:8 StripIndexFormat:12 FrontFace:16 CullMode:20 UnclippedDepth:24
+PrimitiveStateExtras 24 Chain:0 PolygonMode:16 Conservative:20
+QuerySetDescriptor 32 NextInChain:0 Label:8 Type:24 Count:28
+QuerySetDescriptorExtras 32 Chain:0 PipelineStatistics:16 PipelineStatisticCount:24
+QueueDescriptor 24 NextInChain:0 Label:8
+QueueWorkDoneCallbackInfo 40 NextInChain:0 Mode:8 Callback:16 Userdata1:24 Userdata2:32
+RegistryReport 32 NumAllocated:0 NumKeptFromUser:8 NumReleasedFromUser:16 ElementSize:24
+RenderBundleDescriptor 24 NextInChain:0 Label:8
+RenderBundleEncoderDescriptor 56 NextInChain:0 Label:8 ColorFormatCount:24 ColorFormats:32 DepthStencilFormat:40 SampleCount:44 DepthReadOnly:48 StencilReadOnly:52
+RenderPassColorAttachment 72 NextInChain:0 View:8 DepthSlice:16 ResolveTarget:24 LoadOp:32 StoreOp:36 ClearValue:40
+RenderPassDepthStencilAttachment 48 NextInChain:0 View:8 DepthLoadOp:16 DepthStoreOp:20 DepthClearValue:24 DepthReadOnly:28 StencilLoadOp:32 StencilStoreOp:36 StencilClearValue:40 StencilReadOnly:44
+RenderPassDescriptor 64 NextInChain:0 Label:8 ColorAttachmentCount:24 ColorAttachments:32 DepthStencilAttachment:40 OcclusionQuerySet:48 TimestampWrites:56
+RenderPassMaxDrawCount 24 Chain:0 MaxDrawCount:16
+RenderPipelineDescriptor 168 NextInChain:0 Label:8 Layout:24 Vertex:32 Primitive:96 DepthStencil:128 Multisample:136 Fragment:160
+RequestAdapterCallbackInfo 40 NextInChain:0 Mode:8 Callback:16 Userdata1:24 Userdata2:32
+RequestAdapterOptions 32 NextInChain:0 FeatureLevel:8 PowerPreference:12 ForceFallbackAdapter:16 BackendType:20 CompatibleSurface:24
+RequestAdapterWebXROptions 24 Chain:0 XrCompatible:16
+RequestDeviceCallbackInfo 40 NextInChain:0 Mode:8 Callback:16 Userdata1:24 Userdata2:32
+SamplerBindingLayout 16 NextInChain:0 Type:8
+SamplerDescriptor 64 NextInChain:0 Label:8 AddressModeU:24 AddressModeV:28 AddressModeW:32 MagFilter:36 MinFilter:40 MipmapFilter:44 LodMinClamp:48 LodMaxClamp:52 Compare:56 MaxAnisotropy:60
+SamplerDescriptorExtras 24 Chain:0 SamplerBorderColor:16
+ShaderDefine 32 Name:0 Value:16
+ShaderModuleDescriptor 24 NextInChain:0 Label:8
+ShaderModuleDescriptorSpirV 32 Label:0 SourceSize:16 Source:24
+ShaderSourceGLSL 56 Chain:0 Stage:16 Code:24 DefineCount:40 Defines:48
+ShaderSourceSPIRV 32 Chain:0 CodeSize:16 Code:24
+ShaderSourceWGSL 32 Chain:0 Code:16
+StencilFaceState 16 Compare:0 FailOp:4 DepthFailOp:8 PassOp:12
+StorageTextureBindingLayout 24 NextInChain:0 Access:8 Format:12 ViewDimension:16
+StringView 16 Data:0 Length:8
+SupportedFeatures 16 FeatureCount:0 Features:8
+SupportedInstanceFeatures 16 FeatureCount:0 Features:8
+SupportedWGSLLanguageFeatures 16 FeatureCount:0 Features:8
+SurfaceCapabilities 64 NextInChain:0 Usages:8 FormatCount:16 Formats:24 PresentModeCount:32 PresentModes:40 AlphaModeCount:48 AlphaModes:56
+SurfaceColorManagement 24 Chain:0 ColorSpace:16 ToneMappingMode:20
+SurfaceConfiguration 64 NextInChain:0 Device:8 Format:16 Usage:24 Width:32 Height:36 ViewFormatCount:40 ViewFormats:48 AlphaMode:56 PresentMode:60
+SurfaceConfigurationExtras 24 Chain:0 DesiredMaximumFrameLatency:16
+SurfaceDescriptor 24 NextInChain:0 Label:8
+SurfaceSourceAndroidNativeWindow 24 Chain:0 Window:16
+SurfaceSourceMetalLayer 24 Chain:0 Layer:16
+SurfaceSourceSwapChainPanel 24 Chain:0 PanelNative:16
+SurfaceSourceWaylandSurface 32 Chain:0 Display:16 Surface:24
+SurfaceSourceWindowsHWND 32 Chain:0 Hinstance:16 Hwnd:24
+SurfaceSourceXCBWindow 32 Chain:0 Connection:16 Window:24
+SurfaceSourceXlibWindow 32 Chain:0 Display:16 Window:24
+SurfaceTexture 24 NextInChain:0 Texture:8 Status:16
+TexelCopyBufferInfo 24 Layout:0 Buffer:16
+TexelCopyBufferLayout 16 Offset:0 BytesPerRow:8 RowsPerImage:12
+TexelCopyTextureInfo 32 Texture:0 MipLevel:8 Origin:12 Aspect:24
+TextureBindingLayout 24 NextInChain:0 SampleType:8 ViewDimension:12 Multisampled:16
+TextureBindingViewDimension 24 Chain:0 TextureBindingViewDimension:16
+TextureComponentSwizzle 16 R:0 G:4 B:8 A:12
+TextureComponentSwizzleDescriptor 32 Chain:0 Swizzle:16
+TextureDescriptor 80 NextInChain:0 Label:8 Usage:24 Dimension:32 Size:36 Format:48 MipLevelCount:52 SampleCount:56 ViewFormatCount:64 ViewFormats:72
+TextureViewDescriptor 64 NextInChain:0 Label:8 Format:24 Dimension:28 BaseMipLevel:32 MipLevelCount:36 BaseArrayLayer:40 ArrayLayerCount:44 Aspect:48 Usage:56
+UncapturedErrorCallbackInfo 32 NextInChain:0 Callback:8 Userdata1:16 Userdata2:24
+VertexAttribute 32 NextInChain:0 Format:8 Offset:16 ShaderLocation:24
+VertexBufferLayout 40 NextInChain:0 StepMode:8 ArrayStride:16 AttributeCount:24 Attributes:32
+VertexState 64 NextInChain:0 Module:8 EntryPoint:16 ConstantCount:32 Constants:40 BufferCount:48 Buffers:56
+WaylandDisplayHandle 8 Display:0
+XcbDisplayHandle 16 Connection:0 Screen:8
+XlibDisplayHandle 16 Display:0 Screen:8

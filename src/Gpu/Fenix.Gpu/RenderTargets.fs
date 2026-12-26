@@ -1,9 +1,6 @@
-#nowarn "9"
-
 namespace Fenix.Gpu
 
 open System
-open Silk.NET.WebGPU
 
 /// The attachments of one scene-sized render: color (multisampled when `Samples > 1`), its
 /// single-sample resolve, and an optional depth buffer.
@@ -120,7 +117,7 @@ type RenderTargets private (gpu: GpuDevice, initial: TargetSpec) =
         | Some target -> ColorAttachment.resolve this.Color.View target.View load
         | None ->
             { View = this.Color.View
-              ResolveTarget = Microsoft.FSharp.NativeInterop.NativePtr.nullPtr<TextureView>
+              ResolveTarget = ValueNone
               Load = load
               Store = StoreOp.Store }
 

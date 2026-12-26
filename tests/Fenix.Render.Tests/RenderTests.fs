@@ -11,8 +11,6 @@ open Fenix.Gpu
 open Fenix.Layout
 open Fenix.Render
 open Fenix.Render.WebGPU
-open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
 
 type private RenderTarget =
     { Width: int
@@ -38,7 +36,7 @@ let private createTarget (gpu: GpuDevice) width height =
             "render test target"
             width
             height
-            TextureFormat.Rgba8Unorm
+            TextureFormat.RGBA8Unorm
             (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
     )
 
@@ -61,7 +59,7 @@ let private renderWithFormat (gpu: GpuDevice) format scale width height (paint: 
         let renderer = new WebGpuUiRenderer(gpu, format)
 
         try
-            renderer.BeginFrame(scale, width, height, NativePtr.nullPtr<TextureView>)
+            renderer.BeginFrame(scale, width, height, ValueNone)
             let canvas = renderer :> ICanvas
             canvas.Clear(Color.rgba 0uy 0uy 0uy 5uy)
             paint canvas
@@ -79,7 +77,7 @@ let private renderWithFormat (gpu: GpuDevice) format scale width height (paint: 
         (encoder :> System.IDisposable).Dispose()
 
 let private renderAtScale gpu scale width height paint =
-    renderWithFormat gpu TextureFormat.Rgba8Unorm scale width height paint
+    renderWithFormat gpu TextureFormat.RGBA8Unorm scale width height paint
 
 let private render gpu width height paint = renderAtScale gpu 1f width height paint
 
@@ -158,8 +156,8 @@ let tests =
                               renderWithFormat gpu format 1f 240 60 (fun canvas ->
                                   canvas.DrawText("Fenix: let value = 123", { X = 12f; Y = 40f }, style))
 
-                          let coverage = draw TextureFormat.Rgba8Unorm
-                          let srgb = draw TextureFormat.Rgba8UnormSrgb
+                          let coverage = draw TextureFormat.RGBA8Unorm
+                          let srgb = draw TextureFormat.RGBA8UnormSrgb
                           let mutable edgePixels = 0
 
                           for offset in 0..4 .. coverage.Pixels.Length - 4 do
@@ -338,14 +336,14 @@ let tests =
                   use gpu = gpu
                   use first = createTarget gpu 16 16
                   use second = createTarget gpu 48 32
-                  let renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+                  let renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
 
                   try
                       let draw (target: GpuTexture) width height color =
                           let encoder = GpuEncoder.Create(gpu, "test frame")
 
                           try
-                              renderer.BeginFrame(1f, width, height, NativePtr.nullPtr<TextureView>)
+                              renderer.BeginFrame(1f, width, height, ValueNone)
                               let canvas = renderer :> ICanvas
                               canvas.Clear(color)
                               renderer.Finish(encoder, target.View)

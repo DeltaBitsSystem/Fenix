@@ -3,7 +3,6 @@ namespace Fenix.Engine.Render.WebGPU
 open System
 open System.Numerics
 open Fenix.Gpu
-open Silk.NET.WebGPU
 
 /// A second, wider and coarser map for static casters only, sampled where the main map ends. It
 /// keeps distant geometry shadowed without spreading the main map's texels over a larger area.
@@ -163,7 +162,7 @@ type DirectionalShadowPass
 
     let map =
         owner.Own(
-            gpu.CreateTexture(TextureSpec.create "shadow map" resolution resolution TextureFormat.Depth32float mapUsage)
+            gpu.CreateTexture(TextureSpec.create "shadow map" resolution resolution TextureFormat.Depth32Float mapUsage)
         )
 
     let cache =
@@ -175,7 +174,7 @@ type DirectionalShadowPass
                             "shadow static cache"
                             resolution
                             resolution
-                            TextureFormat.Depth32float
+                            TextureFormat.Depth32Float
                             (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
                     )
                 )
@@ -197,7 +196,7 @@ type DirectionalShadowPass
                         "shadow wide cascade"
                         size
                         size
-                        TextureFormat.Depth32float
+                        TextureFormat.Depth32Float
                         (TextureUsage.RenderAttachment
                          ||| TextureUsage.TextureBinding
                          ||| TextureUsage.CopySrc)
@@ -208,7 +207,10 @@ type DirectionalShadowPass
         settings.Moving
         |> Option.map (fun moving ->
             let size = max 16 moving.Resolution
-            owner.Own(gpu.CreateTexture(TextureSpec.create "shadow moving map" size size TextureFormat.Depth32float mapUsage)))
+
+            owner.Own(
+                gpu.CreateTexture(TextureSpec.create "shadow moving map" size size TextureFormat.Depth32Float mapUsage)
+            ))
 
     let receiverLayout =
         owner.Own(
@@ -250,7 +252,7 @@ type DirectionalShadowPass
                     pipelineLayout
                     shader
                     entry
-                    (DepthStencilSpec.depth TextureFormat.Depth32float true CompareFunction.Less
+                    (DepthStencilSpec.depth TextureFormat.Depth32Float true CompareFunction.Less
                      |> DepthStencilSpec.withBias settings.DepthBias settings.SlopeScale)
                 |> RenderPipelineSpec.withVertexBuffers vertexBuffers
             )
@@ -301,33 +303,43 @@ type DirectionalShadowPass
             staticReady <- true
 
             let pass =
-                encoder.BeginDepthPass(DepthAttachment.clear cached.View 1f StoreOp.Store)
+                encoder.BeginDepthPass("shadow static cache", DepthAttachment.clear cached.View 1f StoreOp.Store)
 
             pass.SetPipeline pipeline
             pass
         | ShadowCasters.Static, None, _, _ when movingMap.IsSome ->
             staticReady <- true
-            let pass = encoder.BeginDepthPass(DepthAttachment.clear map.View 1f StoreOp.Store)
+
+            let pass =
+                encoder.BeginDepthPass("shadow", DepthAttachment.clear map.View 1f StoreOp.Store)
+
             pass.SetPipeline pipeline
             pass
         | ShadowCasters.Static, None, _, _ -> invalidOp "Static shadow casters need CacheStatic = true."
         | ShadowCasters.Dynamic, _, _, _ when movingMap.IsSome ->
             let pass =
-                encoder.BeginDepthPass(DepthAttachment.clear movingMap.Value.View 1f StoreOp.Store)
+                encoder.BeginDepthPass("shadow moving", DepthAttachment.clear movingMap.Value.View 1f StoreOp.Store)
 
             pass.SetPipeline movingPipeline.Value
             pass
         | ShadowCasters.Dynamic, Some cached, _, _ when staticReady ->
             encoder.CopyTexture(cached, map)
-            let pass = encoder.BeginDepthPass(DepthAttachment.load map.View StoreOp.Store)
+
+            let pass =
+                encoder.BeginDepthPass("shadow", DepthAttachment.load map.View StoreOp.Store)
+
             pass.SetPipeline pipeline
             pass
         | ShadowCasters.Dynamic, _, _, _ ->
-            let pass = encoder.BeginDepthPass(DepthAttachment.clear map.View 1f StoreOp.Store)
+            let pass =
+                encoder.BeginDepthPass("shadow", DepthAttachment.clear map.View 1f StoreOp.Store)
+
             pass.SetPipeline pipeline
             pass
         | ShadowCasters.WideStatic, _, Some wide, Some widePass ->
-            let pass = encoder.BeginDepthPass(DepthAttachment.clear wide.View 1f StoreOp.Store)
+            let pass =
+                encoder.BeginDepthPass("shadow wide", DepthAttachment.clear wide.View 1f StoreOp.Store)
+
             pass.SetPipeline widePass
             pass
         | ShadowCasters.WideStatic, _, _, _ -> invalidOp "Wide shadow casters need a Wide cascade in the settings."

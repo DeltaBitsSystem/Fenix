@@ -4,10 +4,7 @@ namespace Fenix.Gpu
 
 open System
 open System.Collections.Generic
-open System.Diagnostics
-open System.Threading
 open Microsoft.FSharp.NativeInterop
-open Silk.NET.WebGPU
 
 type private TimerSlotState =
     | Idle
@@ -28,9 +25,7 @@ type private TimerSlot(readback: GpuBuffer, maxPasses: int) =
 /// one of several slots; a slot's results are read back asynchronously a few frames later, so `Latest` lags the
 /// frame being encoded. Use `BeginFrame` once per frame, `Pass` for each pass, then `Resolve` before submission.
 [<Sealed>]
-type GpuPassTimer
-    private (gpu: GpuDevice, querySet: nativeptr<QuerySet>, resolve: GpuBuffer, maxPasses: int, slotCount: int) =
-    let api = gpu.Api
+type GpuPassTimer private (gpu: GpuDevice, queries: GpuQuerySet, resolve: GpuBuffer, maxPasses: int, slotCount: int) =
     let slotBytes = ((uint64 (maxPasses * 2 * sizeof<uint64>) + 255UL) / 256UL) * 256UL
 
     let slots =
@@ -47,41 +42,38 @@ type GpuPassTimer
     let callbacks =
         slots
         |> Array.map (fun slot ->
-            let callback =
-                BufferMapCallback(fun status _ ->
-                    slot.State <-
-                        if status = BufferMapAsyncStatus.Success then
-                            Mapped
-                        else
-                            Failed)
-
-            callback, PfnBufferMapCallback.From callback)
+            Wgpu.BufferMapCallback(fun status _ _ _ ->
+                slot.State <-
+                    if status = Wgpu.MapAsyncStatus.Success then
+                        Mapped
+                    else
+                        Failed))
 
     let ticks: uint64 array = Array.zeroCreate (maxPasses * 2)
     let latest = Dictionary<string, float>()
     let mutable latestTotal: float option = None
     let mutable current = -1
-    let mutable nanosecondsPerTick = 1.0
+    let nanosecondsPerTick = float gpu.TimestampPeriod
     let mutable disposed = false
 
     let requestMap (slot: TimerSlot) (index: int) =
         slot.State <- Mapping
 
-        api.BufferMapAsync(
-            slot.Readback.Handle,
-            MapMode.Read,
-            0un,
-            unativeint slotBytes,
-            snd callbacks[index],
-            NativePtr.toVoidPtr (NativePtr.nullPtr<byte>)
-        )
+        let mutable mapping = Wgpu.BufferMapCallbackInfo()
+        mapping.Mode <- Wgpu.CallbackMode.AllowSpontaneous
+        mapping.Callback <- Native.callback callbacks[index]
+
+        Wgpu.bufferMapAsync (slot.Readback.Handle, Wgpu.MapMode.Read, 0un, unativeint slotBytes, mapping)
+        |> ignore
 
     let collect (slot: TimerSlot) =
         let pointer =
-            api.BufferGetConstMappedRange(slot.Readback.Handle, 0un, unativeint slotBytes)
+            Wgpu.bufferGetConstMappedRange (slot.Readback.Handle, 0un, unativeint slotBytes)
 
-        if NativePtr.toNativeInt (NativePtr.ofVoidPtr<byte> pointer) <> 0n then
-            ReadOnlySpan<uint64>(pointer, slot.Count * 2).CopyTo(Span<uint64>(ticks))
+        if pointer <> 0n then
+            ReadOnlySpan<uint64>(NativePtr.toVoidPtr (NativePtr.ofNativeInt<uint64> pointer), slot.Count * 2)
+                .CopyTo(Span<uint64>(ticks))
+
             latest.Clear()
             let mutable total = 0.0
 
@@ -101,48 +93,8 @@ type GpuPassTimer
 
             latestTotal <- if latest.Count > 0 then Some total else None
 
-        api.BufferUnmap slot.Readback.Handle
+        Wgpu.bufferUnmap slot.Readback.Handle
         slot.State <- Idle
-
-    /// Timestamp ticks are adapter-specific and this runtime exposes no period, so it is measured once against
-    /// the CPU clock across two submissions; the submission latency is the same on both sides and cancels.
-    let calibrate () =
-        let stamp () =
-            let started = Stopwatch.GetTimestamp()
-            use encoder = GpuEncoder.Create(gpu, "pass timer calibration")
-
-            let pass =
-                encoder.BeginComputePass(
-                    ValueSome
-                        { QuerySet = querySet
-                          Begin = 0u
-                          End = 1u }
-                )
-
-            pass.End()
-            api.CommandEncoderResolveQuerySet(encoder.Handle, querySet, 0u, 2u, resolve.Handle, 0UL)
-            encoder.Submit()
-            started
-
-        let read () =
-            let bytes = Array.zeroCreate<byte> 16
-            gpu.ReadBuffer(resolve, 0UL, Span bytes)
-            BitConverter.ToUInt64(bytes, 0)
-
-        // The first submission pays one-off driver setup, which would skew the first stamp late.
-        stamp () |> ignore
-        read () |> ignore
-        let cpuA = stamp ()
-        let tickA = read ()
-        Thread.Sleep 30
-        let cpuB = stamp ()
-        let tickB = read ()
-        let elapsedNs = Stopwatch.GetElapsedTime(cpuA, cpuB).TotalMilliseconds * 1.0e6
-
-        if tickB > tickA && elapsedNs > 0.0 then
-            nanosecondsPerTick <- elapsedNs / float (tickB - tickA)
-
-    do calibrate ()
 
     /// None when the adapter has no timestamp queries; callers then report CPU time only.
     static member TryCreate(gpu: GpuDevice, maxPasses: int) : GpuPassTimer option =
@@ -150,25 +102,17 @@ type GpuPassTimer
             None
         else
             let slotCount = 4
-            let api = gpu.Api
-            let mutable descriptor = QuerySetDescriptor()
-            descriptor.Type <- QueryType.Timestamp
-            descriptor.Count <- uint32 (maxPasses * 2 * slotCount)
-            let querySet = api.DeviceCreateQuerySet(gpu.Handle, &descriptor)
+            let queries = gpu.CreateTimestampQueries("pass timer", maxPasses * 2 * slotCount)
+            let slotBytes = ((uint64 (maxPasses * 2 * sizeof<uint64>) + 255UL) / 256UL) * 256UL
 
-            if Native.isNull querySet then
-                None
-            else
-                let slotBytes = ((uint64 (maxPasses * 2 * sizeof<uint64>) + 255UL) / 256UL) * 256UL
+            let resolve =
+                gpu.CreateBuffer(
+                    "pass timer resolve",
+                    BufferUsage.QueryResolve ||| BufferUsage.CopySrc,
+                    slotBytes * uint64 slotCount
+                )
 
-                let resolve =
-                    gpu.CreateBuffer(
-                        "pass timer resolve",
-                        BufferUsage.QueryResolve ||| BufferUsage.CopySrc,
-                        slotBytes * uint64 slotCount
-                    )
-
-                Some(new GpuPassTimer(gpu, querySet, resolve, maxPasses, slotCount))
+            Some(new GpuPassTimer(gpu, queries, resolve, maxPasses, slotCount))
 
     member _.NanosecondsPerTick = nanosecondsPerTick
 
@@ -212,7 +156,7 @@ type GpuPassTimer
                 slot.Count <- slot.Count + 1
 
                 ValueSome
-                    { QuerySet = querySet
+                    { Queries = queries
                       Begin = first
                       End = first + 1u }
 
@@ -225,16 +169,16 @@ type GpuPassTimer
                 let offset = uint64 current * slotBytes
                 let size = uint64 (slot.Count * 2 * sizeof<uint64>)
 
-                api.CommandEncoderResolveQuerySet(
-                    encoder.Handle,
-                    querySet,
-                    uint32 (current * maxPasses * 2),
-                    uint32 (slot.Count * 2),
-                    resolve.Handle,
-                    offset
+                encoder.ResolveQueries(
+                    queries,
+                    current * maxPasses * 2,
+                    slot.Count * 2,
+                    resolve,
+                    offset,
+                    slot.Readback,
+                    size
                 )
 
-                encoder.CopyBuffer(resolve, offset, slot.Readback, 0UL, size)
                 slot.State <- Resolved
 
     /// GPU milliseconds of the most recently read-back frame for `name`.
@@ -255,10 +199,10 @@ type GpuPassTimer
 
                 for slot in slots do
                     if slot.State = Mapped then
-                        api.BufferUnmap slot.Readback.Handle
+                        Wgpu.bufferUnmap slot.Readback.Handle
 
                     (slot.Readback :> IDisposable).Dispose()
 
                 (resolve :> IDisposable).Dispose()
-                api.QuerySetRelease querySet
-                callbacks |> Array.iter (fun (_, pointer) -> pointer.Dispose())
+                (queries :> IDisposable).Dispose()
+                GC.KeepAlive callbacks

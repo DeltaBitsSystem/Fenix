@@ -11,7 +11,7 @@ keep="${FENIX_FEED_KEEP:-5}"
 
 mkdir -p "$feed"
 echo "Packing Fenix $version into $feed"
-dotnet pack "$root/Fenix.Packages.slnf" -c Release -o "$feed" -p:Version="$version" -nologo -v:q
+dotnet pack "$root/Fenix.Packages.slnf" -c Release -o "$feed" -p:Version="$version" -p:FenixRuntimes=all -nologo -v:q
 
 ls "$feed"/*.nupkg | sed -E 's/.*\.([0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+)\.nupkg$/\1/' | sort -u | head -n -"$keep" |
     while read -r old; do rm -f "$feed"/*."$old".nupkg "$feed"/*."$old".snupkg; done

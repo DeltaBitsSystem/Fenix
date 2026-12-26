@@ -6,7 +6,6 @@ open Fenix.Core
 open Fenix.Gpu
 open Fenix.Render
 open Fenix.Render.WebGPU
-open Silk.NET.WebGPU
 open Fenix.Render.Tests.Golden
 open Fenix.Render.Testing
 
@@ -30,7 +29,7 @@ let private withFrame width height paint check =
     | None -> Expecto.Tests.skiptest "WebGPU is unavailable."
     | Some gpu ->
         use gpu = gpu
-        use renderer = new WebGpuUiRenderer(gpu, TextureFormat.Rgba8Unorm)
+        use renderer = new WebGpuUiRenderer(gpu, TextureFormat.RGBA8Unorm)
         let frame = Golden.render gpu renderer 1f width height paint
         Expect.isEmpty (gpu.TakeValidationErrors()) "no validation errors"
         check frame

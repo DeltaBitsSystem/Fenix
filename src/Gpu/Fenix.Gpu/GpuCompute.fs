@@ -2,7 +2,6 @@ namespace Fenix.Gpu
 
 open System
 open System.Runtime.InteropServices
-open Silk.NET.WebGPU
 
 /// A typed storage buffer for compute: `Length` elements of `'T`, bounds-checked writes and a
 /// synchronous readback that reuses one staging buffer. `'T` must match the WGSL element layout

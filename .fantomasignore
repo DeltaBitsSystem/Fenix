@@ -1,0 +1,2 @@
+# Written by scripts/generate-webgpu.fsx
+src/Gpu/Fenix.Gpu/WebGpu.fs
