@@ -161,6 +161,7 @@ let icons =
       "player-track-prev"
       "plug-connected-x"
       "plus"
+      "printer"
       "rectangle-vertical"
       "filled/rectangle-vertical"
       "refresh"

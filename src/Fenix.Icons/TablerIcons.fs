@@ -160,6 +160,7 @@ type IconKind =
     | PlayerTrackPrev
     | PlugConnectedX
     | Plus
+    | Printer
     | RectangleVertical
     | RectangleVerticalFilled
     | Refresh
@@ -966,6 +967,12 @@ module Icons =
                   "M13 14l-2 2"
                   "M16 16l4 4" ]
         | IconKind.Plus -> Icon.ofSvg "plus" [ "M12 5l0 14"; "M5 12l14 0" ]
+        | IconKind.Printer ->
+            Icon.ofSvg
+                "printer"
+                [ "M17 17h2a2 2 0 0 0 2 -2v-4a2 2 0 0 0 -2 -2h-14a2 2 0 0 0 -2 2v4a2 2 0 0 0 2 2h2"
+                  "M17 9v-4a2 2 0 0 0 -2 -2h-6a2 2 0 0 0 -2 2v4"
+                  "M7 15a2 2 0 0 1 2 -2h6a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2l0 -4" ]
         | IconKind.RectangleVertical ->
             Icon.ofSvg
                 "rectangle-vertical"
@@ -1358,6 +1365,7 @@ module Icons =
           IconKind.PlayerTrackPrev
           IconKind.PlugConnectedX
           IconKind.Plus
+          IconKind.Printer
           IconKind.RectangleVertical
           IconKind.RectangleVerticalFilled
           IconKind.Refresh

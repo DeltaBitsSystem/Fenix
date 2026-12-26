@@ -27,6 +27,7 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   files and folders that last between visits ([docs/web.md](docs/web.md)).
 - `Fenix.Render.Pdf` writes what a program draws as a PDF: a `PdfPage` has a size and
   a function over `ICanvas`. Text stays text, with only the glyphs it uses.
+- `IconKind.Printer`.
 - `Fenix.Fonts` holds the bundled fonts, which `Fenix.Render.WebGPU` had, and
   `TrueTypeFont`, which measures text and makes subsets without native code.
 
