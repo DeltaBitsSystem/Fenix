@@ -798,6 +798,11 @@ module KeyChord =
           Shift = modifiers.Shift
           Alt = modifiers.Alt }
 
+    /// The name of a union's case comes from reflection, too slow for a toolbar that asks for the keys
+    /// of all its commands in every view.
+    let private names =
+        System.Collections.Concurrent.ConcurrentDictionary<Fenix.Platform.Key, string>()
+
     /// The chord as a person reads it: "Ctrl+S", "Alt+1".
     let text (chord: KeyChord) =
         let name =
@@ -816,7 +821,7 @@ module KeyChord =
             | Fenix.Platform.LeftBracket -> "["
             | Fenix.Platform.RightBracket -> "]"
             | Fenix.Platform.Backquote -> "`"
-            | key -> (string key).Replace("Key", "").Replace("Digit", "")
+            | key -> names.GetOrAdd(key, fun key -> (string key).Replace("Key", "").Replace("Digit", ""))
 
         [ if chord.Ctrl then
               "Ctrl"

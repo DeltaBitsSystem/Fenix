@@ -15,7 +15,20 @@ let private withTooltip text = Element.Default |> tooltip text
 let tests =
     testList
         "Tooltip"
-        [ test "the nearest element with a tooltip provides the text" {
+        [ test "a chord reads as people write it" {
+              let shown =
+                  [ KeyChord.ctrl Fenix.Platform.KeyS
+                    KeyChord.alt Fenix.Platform.Digit1
+                    { KeyChord.ctrl Fenix.Platform.KeyS with
+                        Shift = true }
+                    KeyChord.plain Fenix.Platform.Escape
+                    KeyChord.ctrl Fenix.Platform.KeyS ]
+                  |> List.map KeyChord.text
+
+              Expect.equal shown [ "Ctrl+S"; "Alt+1"; "Ctrl+Shift+S"; "Esc"; "Ctrl+S" ] "also the second time"
+          }
+
+          test "the nearest element with a tooltip provides the text" {
               Expect.equal
                   (Tooltip.textOf [ Element.Default; withTooltip "Buscar"; withTooltip "Rail" ])
                   (Some "Buscar")
