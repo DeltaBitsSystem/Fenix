@@ -166,7 +166,11 @@ let tests =
                 }
 
                 test "encode rejects incomplete frames" {
-                    Expect.equal (ImageFile.size (Png.encode 3 1 (Array.zeroCreate 12))) (Some(struct (3, 1))) "Its size alone"
+                    Expect.equal
+                        (ImageFile.size (Png.encode 3 1 (Array.zeroCreate 12)))
+                        (Some(struct (3, 1)))
+                        "Its size alone"
+
                     Expect.throws (fun () -> Png.encode 2 2 [| 0uy |] |> ignore) "Short buffer"
                 } ]
           testList
