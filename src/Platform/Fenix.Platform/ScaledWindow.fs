@@ -70,7 +70,22 @@ module ScaledWindow =
             member _.Clipboard = window.Clipboard
             member _.FileDialogs = window.FileDialogs
             member _.Cursor = window.Cursor
-            member _.TextInput = window.TextInput
+
+            member _.TextInput =
+                { new ITextInputService with
+                    member _.Start hint = window.TextInput.Start hint
+                    member _.Update composition = window.TextInput.Update composition
+                    member _.Stop() = window.TextInput.Stop()
+
+                    member _.Place area =
+                        let scale = current ()
+
+                        window.TextInput.Place
+                            { X = area.X * scale
+                              Y = area.Y * scale
+                              Width = area.Width * scale
+                              Height = area.Height * scale } }
+
             member _.Dispatcher = window.Dispatcher
             member _.Scheduler = window.Scheduler
             member _.Show() = window.Show()

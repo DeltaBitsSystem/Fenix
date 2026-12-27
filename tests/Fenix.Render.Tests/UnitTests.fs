@@ -7,6 +7,13 @@ open Expecto
 open Fenix.Core
 open Fenix.Render
 
+/// 20 by 12 pixels, half red and half blue, marked as taken with the camera on its side.
+let private redAndBlue =
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAMABQDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABgAE/8QAGhABAAEFAAAAAAAAAAAAAAAAAAEDBTWBsf/EABUBAQEAAAAAAAAAAAAAAAAAAAcE/8QAGxEAAgIDAQAAAAAAAAAAAAAAAAIBNQZysgf/2gAMAwEAAhEDEQA/AD45dshV1yCMcu2Qq65CvBbB9J6UQPQa1N45YxpIrA+f/9k="
+
+let private redAndBlueProgressive =
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wgARCAAMABQDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABQAD/8QAFQEBAQAAAAAAAAAAAAAAAAAABgP/2gAMAwEAAhADEAAAATzUjaoMalY//8QAFxAAAwEAAAAAAAAAAAAAAAAAAAMzEP/aAAgBAQABBQIbTG0P/8QAGREAAQUAAAAAAAAAAAAAAAAAAQYQNHHB/9oACAEDAQE/AVBGF4W//8QAGREAAQUAAAAAAAAAAAAAAAAAAQUQNHHB/9oACAECAQE/AUKQa0N//8QAFhABAQEAAAAAAAAAAAAAAAAAARAA/9oACAEBAAY/As1n/8QAFBABAAAAAAAAAAAAAAAAAAAAIP/aAAgBAQABPyFSf//aAAwDAQACAAMAAAAQW+//xAAVEQEBAAAAAAAAAAAAAAAAAAAQof/aAAgBAwEBPxCWH//EABURAQEAAAAAAAAAAAAAAAAAABCh/9oACAECAQE/EKYf/8QAFxABAQEBAAAAAAAAAAAAAAAAsQEQAP/aAAgBAQABPxDgk0JM/9k="
+
 let private linePath x0 y0 x1 y1 =
     let builder = PathBuilder()
     builder.MoveTo(x0, y0)
@@ -303,6 +310,53 @@ let tests =
                     match Png.decode [| 1uy; 2uy; 3uy |] with
                     | Error _ -> ()
                     | Ok _ -> failtest "Invalid data must not decode") ]
+
+          testList
+              "Jpeg"
+              [ for name, data in [ "baseline", redAndBlue; "progressive", redAndBlueProgressive ] do
+                    yield
+                        testCase $"A {name} photo comes out upright, with its colours" (fun _ ->
+                            let bytes = Convert.FromBase64String data
+
+                            match ImageFile.decode bytes with
+                            | Error message -> failtest message
+                            | Ok image ->
+                                // It was taken lying down: red to the left is red above once it is turned.
+                                Expect.equal (image.Width, image.Height) (12, 20) "Turned"
+                                Expect.equal (Jpeg.size bytes) (Some(struct (12, 20))) "Its size without decoding"
+
+                                let near x y (r, g, b) =
+                                    let at = (y * image.Width + x) * 4
+                                    let pixel = [ for channel in 0..2 -> int image.Pixels[at + channel] ]
+
+                                    for found, wanted in List.zip pixel [ r; g; b ] do
+                                        Expect.isLessThan
+                                            (abs (found - wanted))
+                                            12
+                                            $"The colour at {x}, {y}: %A{pixel}"
+
+                                near 6 3 (255, 40, 40)
+                                near 6 17 (30, 60, 220))
+
+                yield
+                    testCase "Damaged data is an error, never an exception" (fun _ ->
+                        let random = Random 7
+
+                        for data in [ redAndBlue; redAndBlueProgressive ] do
+                            let bytes = Convert.FromBase64String data
+
+                            for _ in 1..2000 do
+                                let damaged = Array.copy bytes
+
+                                for _ in 1..3 do
+                                    damaged[random.Next damaged.Length] <- byte (random.Next 256)
+
+                                // A size that is not true would ask for a lot of memory.
+                                match Jpeg.size damaged with
+                                | Some struct (width, height) when width * height > 1_000_000 -> ()
+                                | _ ->
+                                    ImageFile.decode (Array.truncate (random.Next(2, damaged.Length)) damaged)
+                                    |> ignore) ]
 
           testList
               "ImageCache"

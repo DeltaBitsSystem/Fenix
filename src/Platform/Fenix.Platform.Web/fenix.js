@@ -73,7 +73,11 @@ function listen() {
     });
     let pending = null;
     addEventListener("paste", (e) => {
-        pasted = e.clipboardData?.getData("text/plain") ?? null;
+        // What is pasted is only there during the event, but for its files, which are read after it.
+        const kinds = {};
+        for (const kind of e.clipboardData?.types ?? []) if (kind !== "Files") kinds[kind] = e.clipboardData.getData(kind);
+        for (const file of e.clipboardData?.files ?? []) kinds[file.type] ??= file;
+        pasted = { kinds };
         e.preventDefault();
         pending?.();
         pending = null;
@@ -152,7 +156,7 @@ export function setFullscreen(on) {
 }
 
 export function readClipboard(id) {
-    if (pasted !== null) { send("answer", id, 1, pasted); pasted = null; return; }
+    if (pasted !== null) { send("answer", id, 1, pasted.kinds["text/plain"] ?? ""); pasted = null; return; }
     const read = navigator.clipboard?.readText?.() ?? Promise.reject(new Error("The browser does not let pages read the clipboard."));
     read.then((text) => send("answer", id, 1, text), (error) => send("answer", id, 0, String(error.message ?? error)));
 }
@@ -160,6 +164,67 @@ export function readClipboard(id) {
 export function writeClipboard(id, text) {
     const wrote = navigator.clipboard?.writeText?.(text) ?? Promise.reject(new Error("The browser does not let pages write the clipboard."));
     wrote.then(() => send("answer", id, 1, ""), (error) => send("answer", id, 0, String(error.message ?? error)));
+}
+
+const bytesOf = async (value) => typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(await value.arrayBuffer());
+const plain = (kind) => kind.split(";")[0];
+
+export async function readClipboardData(id, wanted) {
+    const kinds = wanted.split("\n");
+    const last = pasted;
+    pasted = null;
+    try {
+        if (last !== null) {
+            const kind = kinds.find((kind) => last.kinds[kind] !== undefined || last.kinds[plain(kind)] !== undefined);
+            if (kind) send("answer", id, 1, kind, keep(await bytesOf(last.kinds[kind] ?? last.kinds[plain(kind)])));
+            else send("answer", id, 1, "", 0);
+            return;
+        }
+        const items = await navigator.clipboard.read();
+        for (const kind of kinds) {
+            // Kinds of the application's own go with a name that says so.
+            for (const item of items) for (const name of [plain(kind), "web " + plain(kind)]) {
+                if (!item.types.includes(name)) continue;
+                send("answer", id, 1, kind, keep(await bytesOf(await item.getType(name))));
+                return;
+            }
+        }
+        send("answer", id, 1, "", 0);
+    } catch (error) { send("answer", id, 0, String(error.message ?? error)); }
+}
+
+let copying = {};
+export function holdClipboardData(kind, bytes) { copying[plain(kind)] = bytes.slice(); }
+
+export async function writeClipboardData(id) {
+    const held = copying;
+    copying = {};
+    const forms = (own) => {
+        const result = {};
+        for (const [kind, bytes] of Object.entries(held)) {
+            const isUsual = kind === "text/plain" || kind === "text/html" || kind === "image/png";
+            if (isUsual) result[kind] = new Blob([bytes], { type: kind });
+            else if (own) result["web " + kind] = new Blob([bytes], { type: "web " + kind });
+        }
+        return [new ClipboardItem(result)];
+    };
+    try {
+        try { await navigator.clipboard.write(forms(true)); }
+        // Not every browser takes kinds that are not its own.
+        catch { await navigator.clipboard.write(forms(false)); }
+        send("answer", id, 1, "");
+    } catch (error) {
+        const text = held["text/plain"];
+        try { await navigator.clipboard.writeText(text ? new TextDecoder().decode(text) : ""); send("answer", id, 1, ""); }
+        catch { send("answer", id, 0, String(error.message ?? error)); }
+    }
+}
+
+export function placeWriter(x, y, height) {
+    writer.style.left = `${x}px`;
+    writer.style.top = `${y}px`;
+    writer.style.bottom = "auto";
+    writer.style.height = `${height}px`;
 }
 
 // --- Files

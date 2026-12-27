@@ -266,6 +266,27 @@ module internal SdlNative =
     extern bool SDL_SetClipboardText(string text)
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_HasClipboardData(string kind)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern nativeint SDL_GetClipboardData(string kind, unativeint& size)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_SetClipboardData(
+        nativeint callback,
+        nativeint cleanup,
+        nativeint userdata,
+        nativeint[] kinds,
+        unativeint count
+    )
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_SetTextInputArea(nativeint window, SdlRect& area, int cursor)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern nativeint SDL_CreateSystemCursor(int id)
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
@@ -289,6 +310,12 @@ module internal SdlNative =
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern void SDL_StopTextInput(nativeint window)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern uint32 SDL_GetWindowProperties(nativeint window)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern nativeint SDL_GetPointerProperty(uint32 properties, string name, nativeint fallback)
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern void SDL_free(nativeint memory)

@@ -176,6 +176,35 @@ type WebWindow private (initialTitle: string) =
                     else
                         source.SetException(InvalidOperationException fields[1]))
 
+                ValueTask source.Task
+
+            member _.GetData(kinds, _) =
+                let source = TaskCompletionSource<ClipboardItem option>()
+
+                ask (fun id -> Page.ReadClipboardData(id, String.Join("\n", kinds))) (fun fields ->
+                    source.SetResult(
+                        if fields[0] = "1" && fields[1] <> "" then
+                            Some
+                                { Kind = fields[1]
+                                  Data = Page.Take(int fields[2]) }
+                        else
+                            None
+                    ))
+
+                ValueTask<ClipboardItem option> source.Task
+
+            member _.SetData(items, _) =
+                let source = TaskCompletionSource()
+
+                for item in items do
+                    Page.HoldClipboardData(item.Kind, item.Data)
+
+                ask Page.WriteClipboardData (fun fields ->
+                    if fields[0] = "1" then
+                        source.SetResult()
+                    else
+                        source.SetException(InvalidOperationException fields[1]))
+
                 ValueTask source.Task }
 
     let dialogs =
@@ -243,6 +272,10 @@ type WebWindow private (initialTitle: string) =
         { new ITextInputService with
             member _.Start _ = Page.Write true
             member _.Update _ = ()
+
+            member _.Place area =
+                Page.PlaceWriter(float area.X, float area.Y, float area.Height)
+
             member _.Stop() = Page.Write false }
 
     member private _.Open() =

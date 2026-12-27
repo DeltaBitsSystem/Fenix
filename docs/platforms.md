@@ -46,7 +46,7 @@ Status meanings:
 | Window and lifecycle | Yes | Untested | Untested | `IWindow`, close requests, frame scheduler |
 | Pointer and wheel input | Yes | Untested | Untested | Primary/secondary policy lives above the backend |
 | Keyboard and text input | Yes | Untested | Untested | IME composition path exists; composition behavior unverified outside Linux |
-| Clipboard | Yes | Untested | Untested | Text formats only |
+| Clipboard | Text, HTML, images | Untested | Untested | Text and HTML |
 | Cursor changes | Yes | Untested | Untested | `ICursorService` |
 | Native file dialogs | Untested | Untested | Untested | `IFileDialogs` over SDL3, `FileDialog` commands; on Linux SDL needs the desktop portal or `zenity`. Android copies the chosen file into the app and saves there (builds, not tried on a device) |
 | Files dropped on the window | Untested | Untested | Untested | `FileDropped`, `App.withDroppedFile` |

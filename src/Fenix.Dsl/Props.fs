@@ -609,6 +609,13 @@ module Props =
     let onCompositionEnded (v: unit -> unit) : Prop =
         fun e -> { e with OnCompositionEnded = Some v }
 
+    /// Where the caret of an element that draws itself is, in the window. It is asked after painting while the element
+    /// has the focus, so that input methods for Chinese or Japanese open their lists beside it.
+    let caretPlace (v: unit -> Rect option) : Prop =
+        fun e ->
+            { e with
+                Extra = e.Extra.Add(ElementKeys.CaretPlace, box v) }
+
     let theme (t: Theme) : Prop = fun e -> { e with Theme = Some t }
     let gradient (g: LinearGradient) : Prop = fun e -> { e with Gradient = Some g }
     let shadow (s: Shadow) : Prop = fun e -> { e with Shadow = Some s }

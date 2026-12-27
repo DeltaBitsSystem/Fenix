@@ -27,6 +27,55 @@ let tests =
               Expect.equal (clipboard.GetText(CancellationToken.None).Result) (Some "copied") "Written text is readable"
           }
 
+          test "the clipboard gives the first form it has of the ones wanted" {
+              use app = new HeadlessApplicationHost()
+              let clipboard = (createWindow app :> IWindow).Clipboard
+
+              let items =
+                  [ ClipboardItem.ofText ClipboardKind.Html "<b>ñandú</b>"
+                    ClipboardItem.ofText ClipboardKind.Text "ñandú" ]
+
+              clipboard.SetData(items, CancellationToken.None).AsTask().Wait()
+
+              let get kinds =
+                  clipboard.GetData(kinds, CancellationToken.None).Result
+
+              Expect.equal (get [ ClipboardKind.Png; ClipboardKind.Html; ClipboardKind.Text ]) (Some items[0]) "HTML"
+              Expect.equal (get [ ClipboardKind.Png ]) None "There is no image"
+              Expect.equal (clipboard.GetText(CancellationToken.None).Result) (Some "ñandú") "And plain text"
+          }
+
+          test "text of other programs is read in the encoding they say" {
+              let item data =
+                  { Kind = ClipboardKind.Html
+                    Data = data }
+
+              for encoding in [ Text.Encoding.Unicode; Text.Encoding.BigEndianUnicode; Text.Encoding.UTF8 ] do
+                  let data = Array.append (encoding.GetPreamble()) (encoding.GetBytes "ñandú")
+                  Expect.equal (ClipboardItem.text (item data)) "ñandú" encoding.WebName
+          }
+
+          test "HTML goes in and out of the envelope of Windows" {
+              let data = HtmlFormat.write "<b>ñandú</b>"
+              let text = Text.Encoding.UTF8.GetString data
+
+              let place (name: string) =
+                  int (text.Substring(text.IndexOf(name + ":") + name.Length + 1, 10))
+
+              Expect.equal
+                  (Text.Encoding.UTF8.GetString(data[place "StartFragment" .. place "EndFragment" - 1]))
+                  "<b>ñandú</b>"
+                  "Counted in bytes"
+
+              Expect.equal
+                  (Text.Encoding.UTF8.GetString(data[place "StartHTML" .. place "StartHTML" + 5]))
+                  "<html>"
+                  "The page"
+
+              Expect.equal (place "EndHTML") data.Length "To the end"
+              Expect.equal (HtmlFormat.read data) "<b>ñandú</b>" "And back"
+          }
+
           test "headless cursor service records every cursor" {
               use app = new HeadlessApplicationHost()
               let window = createWindow app

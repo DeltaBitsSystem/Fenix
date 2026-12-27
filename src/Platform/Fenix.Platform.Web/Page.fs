@@ -51,6 +51,10 @@ type internal Page private () =
     static let fullscreen = bind "setFullscreen" nothing [ JSMarshalerType.Boolean ]
     static let readClipboard = bind "readClipboard" nothing [ whole ]
     static let writeClipboard = bind "writeClipboard" nothing [ whole; text ]
+    static let readClipboardData = bind "readClipboardData" nothing [ whole; text ]
+    static let holdClipboardData = bind "holdClipboardData" nothing [ text; bytes ]
+    static let writeClipboardData = bind "writeClipboardData" nothing [ whole ]
+    static let placeWriter = bind "placeWriter" nothing [ number; number; number ]
     static let watch = bind "watch" nothing [ whole ]
     static let requestFrame = bind "requestFrame" nothing []
     static let post = bind "post" nothing []
@@ -168,6 +172,27 @@ type internal Page private () =
         run writeClipboard (fun a ->
             a[2].ToJS id
             a[3].ToJS value)
+
+    /// `kinds` has one to a line, the preferred first.
+    static member ReadClipboardData(id: int, kinds: string) =
+        run readClipboardData (fun a ->
+            a[2].ToJS id
+            a[3].ToJS kinds)
+
+    /// Adds one of the forms of what `WriteClipboardData` copies.
+    static member HoldClipboardData(kind: string, value: byte[]) =
+        run holdClipboardData (fun a ->
+            a[2].ToJS kind
+            a[3].ToJS value)
+
+    static member WriteClipboardData(id: int) =
+        run writeClipboardData (fun a -> a[2].ToJS id)
+
+    static member PlaceWriter(x: float, y: float, height: float) =
+        run placeWriter (fun a ->
+            a[2].ToJS x
+            a[3].ToJS y
+            a[4].ToJS height)
 
     static member Watch(milliseconds: int) =
         run watch (fun a -> a[2].ToJS milliseconds)

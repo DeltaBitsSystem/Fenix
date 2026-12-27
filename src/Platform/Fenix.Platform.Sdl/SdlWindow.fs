@@ -209,7 +209,7 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
             SdlNative.SDL_GetWindowID nativeWindow
 
     let dispatcher = SdlDispatcher(loop.Wake)
-    let clipboard = SdlClipboard() :> IClipboard
+    let clipboard = SdlClipboard(nativeWindow) :> IClipboard
     let fileDialogs = SdlFileDialogs(nativeWindow, dispatcher) :> IFileDialogs
     let cursorService = SdlCursorService()
     let textInputService = SdlTextInputService(nativeWindow) :> ITextInputService

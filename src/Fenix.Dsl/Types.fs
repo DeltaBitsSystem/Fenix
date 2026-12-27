@@ -660,6 +660,9 @@ module ElementKeys =
     let CursorAt = "element.cursorAt"
 
     [<Literal>]
+    let CaretPlace = "element.caretPlace"
+
+    [<Literal>]
     let FocusRequest = "element.focusRequest"
 
     [<Literal>]

@@ -282,11 +282,27 @@ module Render =
         let rawKeyRouting () =
             focusedElement () |> Option.exists (fun element -> element.KeyRouting = Raw)
 
+        let mutable caretPlace: Rect option = None
+
         let syncTextInput () =
             match focusedElement () with
             | Some element when element.OnTextChanged.IsSome || element.OnTextCommitted.IsSome ->
                 window.TextInput.Start(element.Text |> Option.defaultValue "")
             | _ -> window.TextInput.Stop()
+
+        /// Tells the input method where the caret was painted, when it moved.
+        let placeTextInput () =
+            match
+                focusedElement ()
+                |> Option.bind (fun element -> element.Extra.TryFind ElementKeys.CaretPlace)
+            with
+            | Some(:? (unit -> Rect option) as place) ->
+                let found = place ()
+
+                if found.IsSome && found <> caretPlace then
+                    caretPlace <- found
+                    window.TextInput.Place found.Value
+            | _ -> caretPlace <- None
 
         let applyFocus (next: Focus.State, actions: Focus.Action list) =
             let changed = next <> focusState
@@ -1353,6 +1369,7 @@ module Render =
                                     |> markFocus focusState.FocusedKey
 
                                 profiler.Measure("paint", "frame", (fun () -> Paint.paint mt canvas painted result))
+                                placeTextInput ()
 
                                 match activeDrag |> Option.bind (fun info -> info.Preview) with
                                 | Some preview ->

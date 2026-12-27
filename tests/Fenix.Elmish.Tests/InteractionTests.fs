@@ -740,4 +740,31 @@ let tests =
               Expect.equal committed [ "x" ] "Committed text reaches OnTextCommitted"
               Expect.equal clicked 0 "Raw routing does not activate OnClick or move focus"
               Expect.equal copied 0 "Raw routing does not use the global copy shortcut"
+          }
+          test "The input method hears where the focused element painted its caret" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              use presenter = new FakePresenter()
+
+              let area: Rect =
+                  { X = 40f
+                    Y = 30f
+                    Width = 1f
+                    Height = 18f }
+
+              let view () _ =
+                  vstack
+                      [ requestFocus "page" 1L ]
+                      [ text
+                            "page"
+                            [ key "page"
+                              onFocus ignore
+                              onTextCommitted ignore
+                              caretPlace (fun () -> Some area) ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> (), Cmd.none) (fun () () -> (), Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+              Expect.equal window.TextInputService.CaretPlace (Some area) "Its place"
           } ]

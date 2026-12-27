@@ -48,6 +48,44 @@ type AndroidClipboard(context: Context) =
 
             ValueTask()
 
+        // Images go through a content provider in Android, which belongs to the application.
+        member this.GetData(kinds, token) =
+            let html () =
+                manager ()
+                |> Option.bind (fun clipboard -> Option.ofObj clipboard.PrimaryClip)
+                |> Option.filter (fun clip -> clip.ItemCount > 0)
+                |> Option.bind (fun clip -> Option.ofObj (clip.GetItemAt 0))
+                |> Option.bind (fun item -> Option.ofObj item.HtmlText)
+
+            let found =
+                kinds
+                |> List.tryPick (fun kind ->
+                    match kind with
+                    | ClipboardKind.Html -> html () |> Option.map (ClipboardItem.ofText kind)
+                    | ClipboardKind.Text ->
+                        (this :> IClipboard).GetText(token).Result
+                        |> Option.map (ClipboardItem.ofText kind)
+                    | _ -> None)
+
+            ValueTask<ClipboardItem option>(found)
+
+        member _.SetData(items, _) =
+            let textOf kind =
+                items
+                |> List.tryFind (fun item -> item.Kind = kind)
+                |> Option.map ClipboardItem.text
+
+            let text = textOf ClipboardKind.Text |> Option.defaultValue ""
+
+            manager ()
+            |> Option.iter (fun clipboard ->
+                clipboard.PrimaryClip <-
+                    match textOf ClipboardKind.Html with
+                    | Some html -> ClipData.NewHtmlText("fenix", text, html)
+                    | None -> ClipData.NewPlainText("fenix", text))
+
+            ValueTask()
+
 type AndroidCursorService() =
     interface ICursorService with
         member _.SetCursor _ = ()
@@ -80,6 +118,8 @@ type AndroidTextInputService(view: View) =
                             | controller -> controller.Show(WindowInsets.Type.Ime()))
             )
             |> ignore
+
+        member _.Place _ = ()
 
         member _.Update composition =
             match view.Context.GetSystemService(Context.InputMethodService) with

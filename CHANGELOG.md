@@ -28,6 +28,13 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - `FontLibrary` in `Fenix.Fonts`: the families of Fenix, of the system and of a document, and which one has a
   character another lacks. `TrueTypeFont` reads outlines and collections.
 
+- `Jpeg` decodes baseline and progressive photos, turned the way the camera says, and `ImageFile.decode` reads a PNG or
+  a JPEG by how it starts.
+- `IClipboard.GetData`/`SetData`, and `Clipboard.copyData`/`readData`: one thing in several forms at once, HTML, text,
+  images or the application's own. Windows goes through its own formats, which SDL does not give. Implementations of
+  `IClipboard` need the two new members.
+- `caretPlace` tells input methods where an element that draws itself has its caret (`ITextInputService.Place`).
+
 ### Web and documents
 
 - `Fenix.Platform.Web` runs programs in a browser, over WebAssembly and the page's

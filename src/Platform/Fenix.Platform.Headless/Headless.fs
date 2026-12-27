@@ -51,13 +51,25 @@ type HeadlessScheduler() =
         member _.Stop() = stopped <- true
 
 type private Clipboard() =
-    let mutable value = None
+    let mutable items: ClipboardItem list = []
+
+    let find kinds =
+        kinds
+        |> List.tryPick (fun kind -> items |> List.tryFind (fun item -> item.Kind = kind))
 
     interface IClipboard with
-        member _.GetText _ = ValueTask<string option>(value)
+        member _.GetText _ =
+            ValueTask<string option>(find [ ClipboardKind.Text ] |> Option.map ClipboardItem.text)
 
         member _.SetText(text, _) =
-            value <- Some text
+            items <- [ ClipboardItem.ofText ClipboardKind.Text text ]
+            ValueTask()
+
+        member _.GetData(kinds, _) =
+            ValueTask<ClipboardItem option>(find kinds)
+
+        member _.SetData(value, _) =
+            items <- value
             ValueTask()
 
 type HeadlessCursorService() =
@@ -72,10 +84,12 @@ type HeadlessTextInputService() =
     let mutable started = false
     let mutable startHint: string option = None
     let mutable updates: TextComposition list = []
+    let mutable place: Rect option = None
 
     member _.IsStarted = started
     member _.StartHint = startHint
     member _.Updates = updates |> List.rev
+    member _.CaretPlace = place
 
     interface ITextInputService with
         member _.Start hint =
@@ -83,6 +97,7 @@ type HeadlessTextInputService() =
             startHint <- Some hint
 
         member _.Update composition = updates <- composition :: updates
+        member _.Place area = place <- Some area
 
         member _.Stop() = started <- false
 

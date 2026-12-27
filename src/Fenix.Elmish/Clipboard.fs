@@ -1,6 +1,7 @@
 namespace Fenix.Elmish
 
 open System.Threading
+open System.Threading.Tasks
 open Fenix.Core
 open Fenix.Platform
 
@@ -24,7 +25,7 @@ module Clipboard =
                   clipboard
                       .SetText(text, CancellationToken.None)
                       .AsTask()
-                      .ContinueWith(fun (completed: System.Threading.Tasks.Task) ->
+                      .ContinueWith(fun (completed: Task) ->
                           if completed.IsFaulted then
                               dispatch (onDone (Error(completed.Exception.GetBaseException().Message)))
                           else
@@ -40,12 +41,41 @@ module Clipboard =
                   clipboard
                       .SetText(text, CancellationToken.None)
                       .AsTask()
-                      .ContinueWith(fun (completed: System.Threading.Tasks.Task) ->
+                      .ContinueWith(fun (completed: Task) ->
                           if completed.IsFaulted then
                               Logger.warn
                                   LogArea.Platform
                                   (obj ())
                                   (sprintf "Clipboard write failed: %O" completed.Exception))
+                  |> ignore ]
+
+    let private started (work: IClipboard -> Task) (failed: string -> unit) =
+        match current with
+        | None -> failed "no clipboard attached"
+        | Some clipboard ->
+            (work clipboard)
+                .ContinueWith(fun (completed: Task) ->
+                    if completed.IsFaulted then
+                        failed (completed.Exception.GetBaseException().Message))
+            |> ignore
+
+    /// Copies one thing in several forms, the richest first: HTML and text, or an image. Failures are logged.
+    let copyData (items: ClipboardItem list) : Cmd<'msg> =
+        [ fun _ ->
+              started (fun clipboard -> clipboard.SetData(items, CancellationToken.None).AsTask()) (fun problem ->
+                  Logger.warn LogArea.Platform (obj ()) $"Clipboard write failed: {problem}") ]
+
+    /// Reads the first of some kinds that the clipboard has: `[ ClipboardKind.Html; ClipboardKind.Text ]`.
+    let readData (kinds: string list) (onItem: ClipboardItem option -> 'msg) : Cmd<'msg> =
+        [ fun dispatch ->
+              match current with
+              | None -> dispatch (onItem None)
+              | Some clipboard ->
+                  clipboard
+                      .GetData(kinds, CancellationToken.None)
+                      .AsTask()
+                      .ContinueWith(fun (completed: Task<ClipboardItem option>) ->
+                          dispatch (onItem (if completed.IsFaulted then None else completed.Result)))
                   |> ignore ]
 
     /// Reads the clipboard text (None when empty or not text).
@@ -57,6 +87,6 @@ module Clipboard =
                   clipboard
                       .GetText(CancellationToken.None)
                       .AsTask()
-                      .ContinueWith(fun (completed: System.Threading.Tasks.Task<string option>) ->
+                      .ContinueWith(fun (completed: Task<string option>) ->
                           dispatch (onText (if completed.IsFaulted then None else completed.Result)))
                   |> ignore ]

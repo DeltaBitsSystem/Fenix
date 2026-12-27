@@ -88,6 +88,9 @@ type ISceneInput =
 type ITextInputService =
     abstract member Start: string -> unit
     abstract member Update: TextComposition -> unit
+
+    /// Where the caret is in the window, so that what the input method shows opens beside it.
+    abstract member Place: Rect -> unit
     abstract member Stop: unit -> unit
 
 type Cursor =
