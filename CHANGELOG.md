@@ -36,6 +36,13 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   `IClipboard` need the two new members.
 - `caretPlace` tells input methods where an element that draws itself has its caret (`ITextInputService.Place`).
 
+### Long lists
+
+- `VirtualList.create count rowHeight props row` makes only the rows in sight, of any elements. A list that grows
+  with the user's data costs the same with ten rows and with a hundred thousand.
+- Fixed: a change of `Stateful` state did not make the view again until something else did. The runtime never
+  listened to `ControlStateStore.Changed`.
+
 ### Web and documents
 
 - `Fenix.Platform.Web` runs programs in a browser, over WebAssembly and the page's

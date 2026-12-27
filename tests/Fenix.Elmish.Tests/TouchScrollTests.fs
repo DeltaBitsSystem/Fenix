@@ -151,6 +151,78 @@ let tests =
               Expect.equal insetRect.Y 40f "SafeArea top inset shifts content Y"
           }
 
+          test "state a view keeps for itself makes the view again when it changes" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              use presenter = new FakePresenter()
+              let seen = ResizeArray<int>()
+
+              let view (_: int) (_: int -> unit) =
+                  Stateful.create 0 (fun count set ->
+                      seen.Add count
+                      button "Add" [ key "add"; width 200f; height 60f; onClick (fun () -> set (count + 1)) ])
+
+              let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
+
+              use _session =
+                  Render.attach window presenter Color.Black Theme.Default (fun _ -> None) program
+
+              (window :> IWindow).Scheduler.Run()
+
+              for _ in 1..2 do
+                  window.PublishInput(pointerEvent { X = 20f; Y = 20f } (Some Primary) (set [ Primary ]))
+                  window.PublishInput(pointerEvent { X = 20f; Y = 20f } (Some Primary) Set.empty)
+                  Expect.isTrue window.Scheduler.Pending "the change asks for a frame"
+                  (window :> IWindow).Scheduler.Run()
+
+              Expect.equal (Seq.last seen) 2 "the view was made with the new state"
+          }
+
+          test "a virtual list makes only the rows in sight, also after scrolling" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              use presenter = new FakePresenter()
+              let made = Collections.Generic.HashSet<int>()
+              let mutable clicked = -1
+
+              let view (_: int) (_: int -> unit) =
+                  VirtualList.create 100_000 20f [ key "list"; widthFill; heightFill ] (fun index ->
+                      made.Add index |> ignore
+
+                      button
+                          $"{index}"
+                          [ key $"row.{index}"
+                            widthFill
+                            heightFill
+                            onClick (fun () -> clicked <- index) ])
+
+              let program = Program.mkSimple (fun () -> 0) (fun _ model -> model) view
+
+              use _session =
+                  Render.attach window presenter Color.Black Theme.Default (fun _ -> None) program
+
+              let frames count =
+                  for _ in 1..count do
+                      (window :> IWindow).Scheduler.Run()
+
+              frames 3
+              Expect.isLessThan made.Count 100 "few rows of the many"
+              Expect.isTrue (made.Contains 0) "the first ones"
+              made.Clear()
+
+              // The window is 600 high, so 30 rows are in sight.
+              for _ in 1..40 do
+                  window.PublishInput(wheelEvent { X = 100f; Y = 100f } 0f -100f)
+                  frames 2
+
+              Expect.isTrue (Seq.forall made.Contains [ 200..229 ]) "the ones where it was scrolled to"
+              Expect.isLessThan made.Count 300 "and none far from the way"
+
+              window.PublishInput(pointerEvent { X = 100f; Y = 30f } (Some Primary) (set [ Primary ]))
+              window.PublishInput(pointerEvent { X = 100f; Y = 30f } (Some Primary) Set.empty)
+              Expect.equal clicked 201 "a click is on the row under it"
+          }
+
           test "touch tap fires OnClick on release without setting sticky hover" {
               use app = new HeadlessApplicationHost()
               let window = createWindow app

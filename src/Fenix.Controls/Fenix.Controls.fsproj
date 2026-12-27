@@ -15,6 +15,7 @@
     <Compile Include="TextArea.fs" />
     <Compile Include="PropertyInputs.fs" />
     <Compile Include="ScrollContainer.fs" />
+    <Compile Include="VirtualList.fs" />
     <Compile Include="DiffViewer.fs" />
     <Compile Include="Checkbox.fs" />
     <Compile Include="Icon.fs" />

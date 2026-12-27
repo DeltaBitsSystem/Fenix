@@ -184,6 +184,19 @@ module Render =
 
         dispatchRef.Value <- dispatch
 
+        // State the view keeps for itself is not in the model, so its changes ask for a new view here.
+        controlState.Changed <-
+            fun () ->
+                let rebuild () =
+                    modelVersion <- modelVersion + 1L
+                    viewDirty <- true
+                    window.RequestFrame()
+
+                if window.Dispatcher.CheckAccess() then
+                    rebuild ()
+                else
+                    window.Dispatcher.Post rebuild
+
         let rec findElementByKey (element: Element) (key: string) : Element option =
             if element.Key = Some key then
                 Some element

@@ -150,6 +150,9 @@ starts the subtree's view state fresh, keeping it restarts nothing.
 - `TextArea.create text placeholder props onChanged`: multi-line field with
   wrapping, Enter for a newline, vertical scrolling and caret movement
   between lines.
+- `VirtualList.create count rowHeight props (fun index -> element)`: a scrolling
+  list that makes only the rows in sight. Use it when a list grows with the
+  user's data; `ScrollContainer` lays out all its children in every view.
 - `NumberInput.create value min max step props onChanged` (and `createInt`):
   step buttons, ArrowUp/ArrowDown and the wheel step; invalid or out-of-range
   typing is flagged and never emitted.

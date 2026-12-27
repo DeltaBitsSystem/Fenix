@@ -237,7 +237,7 @@ engine/                                 GPU-free engine core (sim, animation, cu
 
 ## Controls & Samples
 
-**Controls (`Fenix.Controls`):** `TextInput`, `ScrollContainer`, `Button` (variants, toggle, icon-only), `Toggle`, `Checkbox`, `RadioButton`, `Slider`, `ComboBox`, `TabControl`, `DocumentTabs`, `ListView`, `TreeView`, `DataGrid`, `Card`, `Panel`, `Stat`, `Badge`, `Banner`, `EmptyState`, `Menu`, `ToolBar`, `Splitter`, `Dialog`, `LevelMeter`, `CodeEditor`, `DiffViewer`, `OutputPanel`, and `SearchPanel`.
+**Controls (`Fenix.Controls`):** `TextInput`, `ScrollContainer`, `Button` (variants, toggle, icon-only), `Toggle`, `Checkbox`, `RadioButton`, `Slider`, `ComboBox`, `TabControl`, `DocumentTabs`, `ListView`, `VirtualList`, `TreeView`, `DataGrid`, `Card`, `Panel`, `Stat`, `Badge`, `Banner`, `EmptyState`, `Menu`, `ToolBar`, `Splitter`, `Dialog`, `LevelMeter`, `CodeEditor`, `DiffViewer`, `OutputPanel`, and `SearchPanel`.
 
 | Sample | Platform | Highlights |
 |---|---|---|
