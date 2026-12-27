@@ -29,7 +29,8 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   character another lacks. `TrueTypeFont` reads outlines and collections.
 
 - `Jpeg` decodes baseline and progressive photos, turned the way the camera says, and `ImageFile.decode` reads a PNG or
-  a JPEG by how it starts.
+  a JPEG by how it starts; `ImageFile.size` says how big it is without reading its pixels.
+- 24 icons for writing: lists, indents, superscript, page break, quote and others.
 - `IClipboard.GetData`/`SetData`, and `Clipboard.copyData`/`readData`: one thing in several forms at once, HTML, text,
   images or the application's own. Windows goes through its own formats, which SDL does not give. Implementations of
   `IClipboard` need the two new members.

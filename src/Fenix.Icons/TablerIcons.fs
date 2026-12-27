@@ -20,6 +20,7 @@ type IconKind =
     | AlertCircleFilled
     | AlertTriangle
     | AlignCenter
+    | AlignJustified
     | AlignLeft
     | AlignRight
     | Ambulance
@@ -43,6 +44,7 @@ type IconKind =
     | BatteryVerticalCharging
     | Bell
     | Binoculars
+    | Blockquote
     | Bold
     | Bolt
     | Bookmark
@@ -53,6 +55,8 @@ type IconKind =
     | BorderOuter
     | BorderRight
     | BorderTop
+    | BoxAlignBottom
+    | BoxAlignTop
     | Brain
     | Briefcase
     | BuildingBank
@@ -79,6 +83,7 @@ type IconKind =
     | CircleCheck
     | CircleCheckFilled
     | CircleX
+    | ClearFormatting
     | Clipboard
     | ClipboardText
     | Clock
@@ -87,6 +92,7 @@ type IconKind =
     | ColumnInsertLeft
     | ColumnInsertRight
     | ColumnRemove
+    | Columns2
     | Command
     | Copy
     | CurrencyDollar
@@ -123,6 +129,8 @@ type IconKind =
     | Home
     | Hourglass
     | Inbox
+    | IndentDecrease
+    | IndentIncrease
     | InfoCircle
     | Italic
     | Key
@@ -132,24 +140,34 @@ type IconKind =
     | LayoutAlignMiddle
     | LayoutAlignTop
     | LayoutGrid
+    | LayoutSidebar
+    | LetterCase
+    | LineHeight
     | Link
     | LinkOff
     | List
+    | ListCheck
+    | ListDetails
+    | ListNumbers
     | Lock
     | LockOpen
     | Mail
     | MathFunction
     | Menu2
     | Message
+    | MessagePlus
     | Minus
     | MoodSad
     | MoodSmile
     | Moon
+    | Notes
+    | PageBreak
     | Paint
     | Palette
     | Pencil
     | Percentage
     | Photo
+    | Pilcrow
     | Pin
     | PlayerPause
     | PlayerPlay
@@ -186,12 +204,18 @@ type IconKind =
     | Star
     | StarFilled
     | Strikethrough
+    | Subscript
     | Sum
     | Sun
+    | Superscript
     | Table
     | TableOff
     | Tag
     | Target
+    | TextDecrease
+    | TextIncrease
+    | TextSize
+    | TextSpellcheck
     | TextWrap
     | Tie
     | Tool
@@ -238,6 +262,7 @@ module Icons =
                   "M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"
                   "M12 16h.01" ]
         | IconKind.AlignCenter -> Icon.ofSvg "align-center" [ "M4 6l16 0"; "M8 12l8 0"; "M6 18l12 0" ]
+        | IconKind.AlignJustified -> Icon.ofSvg "align-justified" [ "M4 6l16 0"; "M4 12l16 0"; "M4 18l10 0" ]
         | IconKind.AlignLeft -> Icon.ofSvg "align-left" [ "M4 6l16 0"; "M4 12l10 0"; "M4 18l14 0" ]
         | IconKind.AlignRight -> Icon.ofSvg "align-right" [ "M4 6l16 0"; "M10 12l10 0"; "M6 18l14 0" ]
         | IconKind.Ambulance ->
@@ -330,6 +355,15 @@ module Icons =
                   "M7.654 9.17l.729 -1.261c.16 -.249 1.056 -.203 1.117 .091l.177 1.38"
                   "M4.239 14.813l2.84 -5.133c.189 -.31 .592 -.68 1.421 -.68c.828 0 1.5 .448 1.5 1v6"
                   "M10 12h4v2h-4l0 -2" ]
+        | IconKind.Blockquote ->
+            Icon.ofSvg
+                "blockquote"
+                [ "M6 15h15"
+                  "M21 19h-15"
+                  "M15 11h6"
+                  "M21 7h-6"
+                  "M9 9h1a1 1 0 1 1 -1 1v-2.5a2 2 0 0 1 2 -2"
+                  "M3 9h1a1 1 0 1 1 -1 1v-2.5a2 2 0 0 1 2 -2" ]
         | IconKind.Bold -> Icon.ofSvg "bold" [ "M7 5h6a3.5 3.5 0 0 1 0 7h-6l0 -7"; "M13 12h1a3.5 3.5 0 0 1 0 7h-7v-7" ]
         | IconKind.Bolt -> Icon.ofSvg "bolt" [ "M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11" ]
         | IconKind.Bookmark -> Icon.ofSvg "bookmark" [ "M18 7v14l-6 -4l-6 4v-14a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4" ]
@@ -452,6 +486,26 @@ module Icons =
                   "M12 20l0 .01"
                   "M16 20l0 .01"
                   "M20 20l0 .01" ]
+        | IconKind.BoxAlignBottom ->
+            Icon.ofSvg
+                "box-align-bottom"
+                [ "M4 14h16v5a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1v-5"
+                  "M4 9v.01"
+                  "M4 4v.01"
+                  "M9 4v.01"
+                  "M15 4v.01"
+                  "M20 4v.01"
+                  "M20 9v.01" ]
+        | IconKind.BoxAlignTop ->
+            Icon.ofSvg
+                "box-align-top"
+                [ "M4 10.005h16v-5a1 1 0 0 0 -1 -1h-14a1 1 0 0 0 -1 1v5"
+                  "M4 15.005v-.01"
+                  "M4 20.005v-.01"
+                  "M9 20.005v-.01"
+                  "M15 20.005v-.01"
+                  "M20 20.005v-.01"
+                  "M20 15.005v-.01" ]
         | IconKind.Brain ->
             Icon.ofSvg
                 "brain"
@@ -567,6 +621,8 @@ module Icons =
                 "circle-check-filled"
                 [ "M17 3.34a10 10 0 1 1 -14.995 8.984l-.005 -.324l.005 -.324a10 10 0 0 1 14.995 -8.336zm-1.293 5.953a1 1 0 0 0 -1.32 -.083l-.094 .083l-3.293 3.292l-1.293 -1.292l-.094 -.083a1 1 0 0 0 -1.403 1.403l.083 .094l2 2l.094 .083a1 1 0 0 0 1.226 0l.094 -.083l4 -4l.083 -.094a1 1 0 0 0 -.083 -1.32z" ]
         | IconKind.CircleX -> Icon.ofSvg "circle-x" [ "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"; "M10 10l4 4m0 -4l-4 4" ]
+        | IconKind.ClearFormatting ->
+            Icon.ofSvg "clear-formatting" [ "M17 15l4 4m0 -4l-4 4"; "M7 6v-1h11v1"; "M7 19l4 0"; "M13 5l-4 14" ]
         | IconKind.Clipboard ->
             Icon.ofSvg
                 "clipboard"
@@ -605,6 +661,11 @@ module Icons =
                 [ "M6 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-14a1 1 0 0 1 1 -1"
                   "M16 10l4 4"
                   "M16 14l4 -4" ]
+        | IconKind.Columns2 ->
+            Icon.ofSvg
+                "columns-2"
+                [ "M3 4a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v16a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-16"
+                  "M12 3v18" ]
         | IconKind.Command ->
             Icon.ofSvg "command" [ "M7 9a2 2 0 1 1 2 -2v10a2 2 0 1 1 -2 -2h10a2 2 0 1 1 -2 2v-10a2 2 0 1 1 2 2h-10" ]
         | IconKind.Copy ->
@@ -786,6 +847,10 @@ module Icons =
                 "inbox"
                 [ "M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
                   "M4 13h3l3 3h4l3 -3h3" ]
+        | IconKind.IndentDecrease ->
+            Icon.ofSvg "indent-decrease" [ "M20 6l-7 0"; "M20 12l-9 0"; "M20 18l-7 0"; "M8 8l-4 4l4 4" ]
+        | IconKind.IndentIncrease ->
+            Icon.ofSvg "indent-increase" [ "M20 6l-11 0"; "M20 12l-7 0"; "M20 18l-11 0"; "M4 8l4 4l-4 4" ]
         | IconKind.InfoCircle ->
             Icon.ofSvg "info-circle" [ "M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"; "M12 9h.01"; "M11 12h1v4h1" ]
         | IconKind.Italic -> Icon.ofSvg "italic" [ "M11 5l6 0"; "M7 19l6 0"; "M14 5l-4 14" ]
@@ -837,6 +902,27 @@ module Icons =
                   "M14 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4"
                   "M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4"
                   "M14 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" ]
+        | IconKind.LayoutSidebar ->
+            Icon.ofSvg
+                "layout-sidebar"
+                [ "M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
+                  "M9 4l0 16" ]
+        | IconKind.LetterCase ->
+            Icon.ofSvg
+                "letter-case"
+                [ "M14 15.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0"
+                  "M3 19v-10.5a3.5 3.5 0 0 1 7 0v10.5"
+                  "M3 13h7"
+                  "M21 12v7" ]
+        | IconKind.LineHeight ->
+            Icon.ofSvg
+                "line-height"
+                [ "M3 8l3 -3l3 3"
+                  "M3 16l3 3l3 -3"
+                  "M6 5l0 14"
+                  "M13 6l7 0"
+                  "M13 12l7 0"
+                  "M13 18l7 0" ]
         | IconKind.Link ->
             Icon.ofSvg
                 "link"
@@ -859,6 +945,32 @@ module Icons =
                   "M5 6l0 .01"
                   "M5 12l0 .01"
                   "M5 18l0 .01" ]
+        | IconKind.ListCheck ->
+            Icon.ofSvg
+                "list-check"
+                [ "M3.5 5.5l1.5 1.5l2.5 -2.5"
+                  "M3.5 11.5l1.5 1.5l2.5 -2.5"
+                  "M3.5 17.5l1.5 1.5l2.5 -2.5"
+                  "M11 6l9 0"
+                  "M11 12l9 0"
+                  "M11 18l9 0" ]
+        | IconKind.ListDetails ->
+            Icon.ofSvg
+                "list-details"
+                [ "M13 5h8"
+                  "M13 9h5"
+                  "M13 15h8"
+                  "M13 19h5"
+                  "M3 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4"
+                  "M3 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" ]
+        | IconKind.ListNumbers ->
+            Icon.ofSvg
+                "list-numbers"
+                [ "M11 6h9"
+                  "M11 12h9"
+                  "M12 18h8"
+                  "M4 16a2 2 0 1 1 4 0c0 .591 -.5 1 -1 1.5l-3 2.5h4"
+                  "M6 10v-6l-2 2" ]
         | IconKind.Lock ->
             Icon.ofSvg
                 "lock"
@@ -890,6 +1002,14 @@ module Icons =
                 [ "M8 9h8"
                   "M8 13h6"
                   "M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3h-5l-5 3v-3h-2a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3h12" ]
+        | IconKind.MessagePlus ->
+            Icon.ofSvg
+                "message-plus"
+                [ "M8 9h8"
+                  "M8 13h6"
+                  "M12.01 18.594l-4.01 2.406v-3h-2a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v5.5"
+                  "M16 19h6"
+                  "M19 16v6" ]
         | IconKind.Minus -> Icon.ofSvg "minus" [ "M5 12l14 0" ]
         | IconKind.MoodSad ->
             Icon.ofSvg
@@ -907,6 +1027,20 @@ module Icons =
                   "M9.5 15a3.5 3.5 0 0 0 5 0" ]
         | IconKind.Moon ->
             Icon.ofSvg "moon" [ "M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008" ]
+        | IconKind.Notes ->
+            Icon.ofSvg
+                "notes"
+                [ "M5 5a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -14"
+                  "M9 7l6 0"
+                  "M9 11l6 0"
+                  "M9 15l4 0" ]
+        | IconKind.PageBreak ->
+            Icon.ofSvg
+                "page-break"
+                [ "M14 3v4a1 1 0 0 0 1 1h4"
+                  "M19 18v1a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-1"
+                  "M3 14h3m4.5 0h3m4.5 0h3"
+                  "M5 10v-5a2 2 0 0 1 2 -2h7l5 5v2" ]
         | IconKind.Paint ->
             Icon.ofSvg
                 "paint"
@@ -935,6 +1069,7 @@ module Icons =
                   "M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12"
                   "M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5"
                   "M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3" ]
+        | IconKind.Pilcrow -> Icon.ofSvg "pilcrow" [ "M13 4v16"; "M17 4v16"; "M19 4h-9.5a4.5 4.5 0 0 0 0 9h3.5" ]
         | IconKind.Pin ->
             Icon.ofSvg
                 "pin"
@@ -1107,12 +1242,16 @@ module Icons =
                 "strikethrough"
                 [ "M5 12l14 0"
                   "M16 6.5a4 2 0 0 0 -4 -1.5h-1a3.5 3.5 0 0 0 0 7h2a3.5 3.5 0 0 1 0 7h-1.5a4 2 0 0 1 -4 -1.5" ]
+        | IconKind.Subscript ->
+            Icon.ofSvg "subscript" [ "M5 7l8 10m-8 0l8 -10"; "M21 20h-4l3.5 -4a1.73 1.73 0 0 0 -3.5 -2" ]
         | IconKind.Sum -> Icon.ofSvg "sum" [ "M18 16v2a1 1 0 0 1 -1 1h-11l6 -7l-6 -7h11a1 1 0 0 1 1 1v2" ]
         | IconKind.Sun ->
             Icon.ofSvg
                 "sun"
                 [ "M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"
                   "M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7" ]
+        | IconKind.Superscript ->
+            Icon.ofSvg "superscript" [ "M5 7l8 10m-8 0l8 -10"; "M21 11h-4l3.5 -4a1.73 1.73 0 0 0 -3.5 -2" ]
         | IconKind.Table ->
             Icon.ofSvg
                 "table"
@@ -1137,6 +1276,21 @@ module Icons =
                 [ "M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"
                   "M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0"
                   "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" ]
+        | IconKind.TextDecrease ->
+            Icon.ofSvg "text-decrease" [ "M4 19v-10.5a3.5 3.5 0 1 1 7 0v10.5"; "M4 13h7"; "M21 12h-6" ]
+        | IconKind.TextIncrease ->
+            Icon.ofSvg "text-increase" [ "M4 19v-10.5a3.5 3.5 0 1 1 7 0v10.5"; "M4 13h7"; "M18 9v6"; "M21 12h-6" ]
+        | IconKind.TextSize ->
+            Icon.ofSvg
+                "text-size"
+                [ "M3 7v-2h13v2"
+                  "M10 5v14"
+                  "M12 19h-4"
+                  "M15 13v-1h6v1"
+                  "M18 12v7"
+                  "M17 19h2" ]
+        | IconKind.TextSpellcheck ->
+            Icon.ofSvg "text-spellcheck" [ "M5 15v-7.5a3.5 3.5 0 0 1 7 0v7.5"; "M5 10h7"; "M10 18l3 3l7 -7" ]
         | IconKind.TextWrap ->
             Icon.ofSvg "text-wrap" [ "M4 6l16 0"; "M4 18l5 0"; "M4 12h13a3 3 0 0 1 0 6h-4l2 -2m0 4l-2 -2" ]
         | IconKind.Tie ->
@@ -1225,6 +1379,7 @@ module Icons =
           IconKind.AlertCircleFilled
           IconKind.AlertTriangle
           IconKind.AlignCenter
+          IconKind.AlignJustified
           IconKind.AlignLeft
           IconKind.AlignRight
           IconKind.Ambulance
@@ -1248,6 +1403,7 @@ module Icons =
           IconKind.BatteryVerticalCharging
           IconKind.Bell
           IconKind.Binoculars
+          IconKind.Blockquote
           IconKind.Bold
           IconKind.Bolt
           IconKind.Bookmark
@@ -1258,6 +1414,8 @@ module Icons =
           IconKind.BorderOuter
           IconKind.BorderRight
           IconKind.BorderTop
+          IconKind.BoxAlignBottom
+          IconKind.BoxAlignTop
           IconKind.Brain
           IconKind.Briefcase
           IconKind.BuildingBank
@@ -1284,6 +1442,7 @@ module Icons =
           IconKind.CircleCheck
           IconKind.CircleCheckFilled
           IconKind.CircleX
+          IconKind.ClearFormatting
           IconKind.Clipboard
           IconKind.ClipboardText
           IconKind.Clock
@@ -1292,6 +1451,7 @@ module Icons =
           IconKind.ColumnInsertLeft
           IconKind.ColumnInsertRight
           IconKind.ColumnRemove
+          IconKind.Columns2
           IconKind.Command
           IconKind.Copy
           IconKind.CurrencyDollar
@@ -1328,6 +1488,8 @@ module Icons =
           IconKind.Home
           IconKind.Hourglass
           IconKind.Inbox
+          IconKind.IndentDecrease
+          IconKind.IndentIncrease
           IconKind.InfoCircle
           IconKind.Italic
           IconKind.Key
@@ -1337,24 +1499,34 @@ module Icons =
           IconKind.LayoutAlignMiddle
           IconKind.LayoutAlignTop
           IconKind.LayoutGrid
+          IconKind.LayoutSidebar
+          IconKind.LetterCase
+          IconKind.LineHeight
           IconKind.Link
           IconKind.LinkOff
           IconKind.List
+          IconKind.ListCheck
+          IconKind.ListDetails
+          IconKind.ListNumbers
           IconKind.Lock
           IconKind.LockOpen
           IconKind.Mail
           IconKind.MathFunction
           IconKind.Menu2
           IconKind.Message
+          IconKind.MessagePlus
           IconKind.Minus
           IconKind.MoodSad
           IconKind.MoodSmile
           IconKind.Moon
+          IconKind.Notes
+          IconKind.PageBreak
           IconKind.Paint
           IconKind.Palette
           IconKind.Pencil
           IconKind.Percentage
           IconKind.Photo
+          IconKind.Pilcrow
           IconKind.Pin
           IconKind.PlayerPause
           IconKind.PlayerPlay
@@ -1391,12 +1563,18 @@ module Icons =
           IconKind.Star
           IconKind.StarFilled
           IconKind.Strikethrough
+          IconKind.Subscript
           IconKind.Sum
           IconKind.Sun
+          IconKind.Superscript
           IconKind.Table
           IconKind.TableOff
           IconKind.Tag
           IconKind.Target
+          IconKind.TextDecrease
+          IconKind.TextIncrease
+          IconKind.TextSize
+          IconKind.TextSpellcheck
           IconKind.TextWrap
           IconKind.Tie
           IconKind.Tool

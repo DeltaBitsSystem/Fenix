@@ -1,6 +1,7 @@
 namespace Fenix.Render
 
 open System
+open System.Buffers.Binary
 open System.IO
 open Fenix.Core
 
@@ -839,3 +840,19 @@ module ImageFile =
             Jpeg.decode bytes
         else
             Png.decode bytes
+
+    /// The width and height of a PNG or a JPEG as it is seen, without reading its pixels.
+    let size (bytes: byte[]) : struct (int * int) option =
+        if isNull bytes || bytes.Length < 24 then
+            None
+        elif bytes[0] = 0xFFuy && bytes[1] = 0xD8uy then
+            Jpeg.size bytes
+        elif bytes.AsSpan(0, 8).SequenceEqual(ReadOnlySpan [| 137uy; 80uy; 78uy; 71uy; 13uy; 10uy; 26uy; 10uy |]) then
+            let read at =
+                BinaryPrimitives.ReadInt32BigEndian(ReadOnlySpan(bytes, at, 4))
+
+            match read 16, read 20 with
+            | width, height when width > 0 && height > 0 -> Some(struct (width, height))
+            | _ -> None
+        else
+            None

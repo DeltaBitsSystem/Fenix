@@ -166,6 +166,7 @@ let tests =
                 }
 
                 test "encode rejects incomplete frames" {
+                    Expect.equal (ImageFile.size (Png.encode 3 1 (Array.zeroCreate 12))) (Some(struct (3, 1))) "Its size alone"
                     Expect.throws (fun () -> Png.encode 2 2 [| 0uy |] |> ignore) "Short buffer"
                 } ]
           testList
@@ -323,7 +324,7 @@ let tests =
                             | Ok image ->
                                 // It was taken lying down: red to the left is red above once it is turned.
                                 Expect.equal (image.Width, image.Height) (12, 20) "Turned"
-                                Expect.equal (Jpeg.size bytes) (Some(struct (12, 20))) "Its size without decoding"
+                                Expect.equal (ImageFile.size bytes) (Some(struct (12, 20))) "Its size without decoding"
 
                                 let near x y (r, g, b) =
                                     let at = (y * image.Width + x) * 4
