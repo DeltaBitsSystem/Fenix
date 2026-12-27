@@ -20,6 +20,14 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   (ADR-0026). Entries below that mention them describe removed code.
 - Removed `StudioIcon` with its bitmaps (use `Fenix.Icons`) and `Theme.Terminal`.
 
+### Text of documents
+
+- `GlyphRun` and `CanvasGlyphs.draw`: letters already in their places, drawn the same by the GPU
+  renderer, the browser and PDF, at any zoom (ADR-0033). `ICanvas.DrawText` stays for interfaces.
+- `Shaper` in `Fenix.Fonts`: kerning, ligatures, marks and the optional features of OpenType fonts, in F#.
+- `FontLibrary` in `Fenix.Fonts`: the families of Fenix, of the system and of a document, and which one has a
+  character another lacks. `TrueTypeFont` reads outlines and collections.
+
 ### Web and documents
 
 - `Fenix.Platform.Web` runs programs in a browser, over WebAssembly and the page's

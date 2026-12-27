@@ -56,6 +56,19 @@ let private solid size r g b : ImageData =
 
 let private pt x y : Point = { X = x; Y = y }
 
+/// Text placed as documents do, from the measures of the font.
+let private glyphRun family size (text: string) : GlyphRun =
+    let face = Fenix.Fonts.FontLibrary.find family false false
+    let glyphs = Fenix.Fonts.Shaper.shape face.Font.Value Fenix.Fonts.Shaper.usual text
+    let unit = size / float32 face.Font.Value.UnitsPerEm
+    let pens = glyphs |> Array.scan (fun pen glyph -> pen + glyph.Advance) 0
+
+    { Face = face.Key
+      Size = size
+      Glyphs = glyphs |> Array.map _.Glyph
+      Places = glyphs |> Array.mapi (fun index _ -> pt (float32 pens[index] * unit) 0f)
+      Texts = glyphs |> Array.map (fun _ -> "") }
+
 let private polygon fillRule (contours: (float32 * float32) list list) =
     let builder = PathBuilder(fillRule)
 
@@ -125,7 +138,42 @@ let private expectFilled mesh (x: float32) (y: float32) filled =
 let pathFillTests =
     testList
         "PathFill"
-        [ testCase "A pentagram centre is filled for NonZero and empty for EvenOdd" (fun _ ->
+        [ testCase "placed letters look the same under a zoom as at that size" (fun _ ->
+              let text = "Ágil AV To 0,5"
+
+              let zoomed (canvas: ICanvas) =
+                  canvas.Clear Color.White
+                  canvas.PushTransform(System.Numerics.Matrix3x2.CreateScale 2f)
+                  CanvasGlyphs.draw canvas (glyphRun "Inter" 14f text) (pt 5f 20f) Color.Black
+                  canvas.PopTransform()
+
+              let direct (canvas: ICanvas) =
+                  canvas.Clear Color.White
+                  CanvasGlyphs.draw canvas (glyphRun "Inter" 28f text) (pt 10f 40f) Color.Black
+
+              withFrame 260 60 zoomed (fun zoomed ->
+                  withFrame 260 60 direct (fun direct ->
+                      Expect.equal zoomed.Pixels direct.Pixels "The same picture."
+
+                      let ink =
+                          Seq.init (260 * 60) (fun at -> int zoomed.Pixels[4 * at])
+                          |> Seq.filter (fun red -> red < 100)
+
+                      Expect.isGreaterThan (Seq.length ink) 500 "And there are letters in it.")))
+
+          testCase "letters too big for the atlas are drawn as shapes" (fun _ ->
+              let paint (canvas: ICanvas) =
+                  canvas.Clear Color.White
+                  CanvasGlyphs.draw canvas (glyphRun "Inter" 300f "I") (pt 0f 250f) Color.Black
+
+              withFrame 120 300 paint (fun frame ->
+                  let dark =
+                      Seq.init 120 (fun x -> pixel frame x 150)
+                      |> Seq.filter (fun (red, _, _, _) -> red < 30)
+
+                  Expect.isGreaterThan (Seq.length dark) 20 "The stem of the letter."))
+
+          testCase "A pentagram centre is filled for NonZero and empty for EvenOdd" (fun _ ->
               let nonZero = PathTessellator.fill (polygon NonZero [ star ]) 0.25f
               let evenOdd = PathTessellator.fill (polygon EvenOdd [ star ]) 0.25f
               expectFilled nonZero 50f 50f true

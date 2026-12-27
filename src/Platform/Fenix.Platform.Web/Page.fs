@@ -42,6 +42,7 @@ type internal Page private () =
     static let take = bind "take" bytes [ whole ]
     static let measure = bind "measure" number [ whole; number; text ]
     static let loadFont = bind "loadFont" nothing [ whole; bytes ]
+    static let loadGlyph = bind "loadGlyph" nothing [ whole; text ]
     static let loadImage = bind "loadImage" nothing [ whole; whole; whole; bytes ]
     static let pick = bind "pick" nothing [ whole; text; JSMarshalerType.Boolean ]
     static let download = bind "download" nothing [ text; bytes ]
@@ -124,6 +125,11 @@ type internal Page private () =
         run loadFont (fun a ->
             a[2].ToJS index
             a[3].ToJS value)
+
+    static member LoadGlyph(id: int, path: string) =
+        run loadGlyph (fun a ->
+            a[2].ToJS id
+            a[3].ToJS path)
 
     static member LoadImage(id: int, width: int, height: int, pixels: byte[]) =
         run loadImage (fun a ->

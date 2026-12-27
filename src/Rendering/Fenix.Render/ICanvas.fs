@@ -36,6 +36,24 @@ type ICanvas =
     abstract member PopLayer: unit -> unit
     abstract member DrawImage: ImageHandle * destRect: Rect * options: ImageOptions -> unit
 
+/// Letters of one face that are already in their places, measured from the left end of the baseline with y down. Unlike
+/// `DrawText`, nothing is rounded to pixels or adjusted to them: what was laid out once looks the same at any zoom, in
+/// a browser and on paper. `Fenix.Fonts` makes them, with `Shaper` and the key of a `Typeface`.
+[<ReferenceEquality>]
+type GlyphRun =
+    {
+        Face: string
+        Size: float32
+        Glyphs: int[]
+        Places: Point[]
+        /// The characters each glyph stands for, empty for the ones that only complete another. Documents keep them, so
+        /// their text can be searched and copied.
+        Texts: string[]
+    }
+
+type IGlyphCanvas =
+    abstract member DrawGlyphs: GlyphRun * origin: Point * Color -> unit
+
 type IStyledPathCanvas =
     abstract member DrawPathStroked: Path * fill: FillStyle option * stroke: StrokeStyle * PathStrokeOptions -> unit
 
@@ -73,6 +91,13 @@ module CanvasPaths =
         match canvas with
         | :? IPathClipCanvas as clipped -> clipped.PushClipPath path
         | _ -> canvas.PushClip(path.Bounds)
+
+module CanvasGlyphs =
+    /// Draws letters in their places. Every canvas of Fenix can; one that cannot draws nothing.
+    let draw (canvas: ICanvas) (run: GlyphRun) (origin: Point) (color: Color) =
+        match canvas with
+        | :? IGlyphCanvas as canvas when run.Glyphs.Length > 0 -> canvas.DrawGlyphs(run, origin, color)
+        | _ -> ()
 
 module CanvasText =
     /// The baseline y for a line of `text` whose box starts at `top`.

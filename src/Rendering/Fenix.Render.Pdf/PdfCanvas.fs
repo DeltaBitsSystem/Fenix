@@ -11,7 +11,7 @@ open Fenix.Render
 /// What the pages of a document share: fonts, images and transparencies are written once.
 [<Sealed>]
 type internal PdfResources(file: PdfFile) =
-    let fonts = Dictionary<string, struct (string * int * Dictionary<int, int>)>()
+    let fonts = Dictionary<string, struct (string * int * Dictionary<int, string>)>()
     let images = Dictionary<ImageData, string * int>(HashIdentity.Reference)
     let states = Dictionary<string, string * int>()
     let shadings = ResizeArray<string * int>()
@@ -20,7 +20,7 @@ type internal PdfResources(file: PdfFile) =
         match fonts.TryGetValue resource with
         | true, struct (name, _, used) -> name, used
         | _ ->
-            let name, used = $"F{fonts.Count + 1}", Dictionary<int, int>()
+            let name, used = $"F{fonts.Count + 1}", Dictionary<int, string>()
             fonts[resource] <- struct (name, file.Reserve(), used)
             name, used
 
@@ -78,9 +78,18 @@ type internal PdfResources(file: PdfFile) =
     /// Writes the fonts, each with only the glyphs the document used.
     member _.WriteFonts() =
         for KeyValue(resource, struct (_, id, used)) in fonts do
-            let font = BundledFonts.load resource
+            let face = FontLibrary.load resource
+            let font = face.Font.Value
             let scale (units: int) = units * 1000 / font.UnitsPerEm
-            let name = "FENIXA+" + resource.Replace("Fenix.Fonts.", "").Replace(".ttf", "")
+
+            let name =
+                let letters = face.Family |> String.filter Char.IsAsciiLetterOrDigit
+
+                let bold, italic =
+                    (if face.Bold then "Bold" else ""), (if face.Italic then "Italic" else "")
+
+                $"FENIXA+{letters}-{bold}{italic}{id}"
+
             let bytes = font.Subset used.Keys
             let program = file.AddStream($"/Length1 {bytes.Length}", bytes)
             let left, bottom, right, top = font.Bounds
@@ -112,8 +121,9 @@ type internal PdfResources(file: PdfFile) =
             // From glyphs back to characters, so text can be searched and copied.
             let characters =
                 glyphs
+                |> List.filter (fun pair -> pair.Value <> "")
                 |> List.map (fun pair ->
-                    let code = Encoding.BigEndianUnicode.GetBytes((Rune pair.Value).ToString())
+                    let code = Encoding.BigEndianUnicode.GetBytes pair.Value
                     $"<{pair.Key:X4}> <{Convert.ToHexString code}>")
                 |> List.chunkBySize 100
                 |> List.map (fun lines -> $"{lines.Length} beginbfchar\n{String.Join('\n', lines)}\nendbfchar")
@@ -365,6 +375,49 @@ type internal PdfCanvas(resources: PdfResources, page: Rect) =
 
     member _.Content = content.ToString()
 
+    interface IGlyphCanvas with
+        member _.DrawGlyphs(run, origin, value) =
+            let font = (FontLibrary.load run.Face).Font.Value
+            let name, used = resources.Font run.Face
+            let perEm = float32 font.UnitsPerEm
+            transparency value.A
+            emit (color value + " rg")
+            emit $"BT /{name} {Pdf.number run.Size} Tf"
+            let line = StringBuilder()
+            let mutable pen, height = 0f, Single.NaN
+
+            let flush () =
+                if line.Length > 0 then
+                    emit $"[{line}] TJ"
+                    line.Clear() |> ignore
+
+            for index in 0 .. run.Glyphs.Length - 1 do
+                let glyph, place = run.Glyphs[index], run.Places[index]
+
+                match used.TryGetValue glyph with
+                | true, text when text <> "" -> ()
+                | _ -> used[glyph] <- run.Texts[index]
+
+                if place.Y <> height then
+                    flush ()
+                    // The page grows downwards, so letters are turned back up.
+                    emit $"1 0 0 -1 {Pdf.numbers [ origin.X + place.X; origin.Y + place.Y ]} Tm"
+                    pen <- place.X
+                    height <- place.Y
+
+                // Thousandths of the size, to the left.
+                let shift = (pen - place.X) * 1000f / run.Size
+
+                if abs shift > 0.05f then
+                    line.Append(Pdf.number shift) |> ignore
+                    pen <- place.X
+
+                line.Append('<').Append(glyph.ToString "X4").Append('>') |> ignore
+                pen <- pen + float32 (font.Advance glyph) * run.Size / perEm
+
+            flush ()
+            emit "ET"
+
     interface IStyledPathCanvas with
         member _.DrawPathStroked(path, fillStyle, strokeStyle, options) =
             drawPath path fillStyle (Some strokeStyle) options
@@ -403,7 +456,7 @@ type internal PdfCanvas(resources: PdfResources, page: Rect) =
 
                 for rune in text.EnumerateRunes() do
                     let glyph = font.Glyph rune.Value
-                    used.TryAdd(glyph, rune.Value) |> ignore
+                    used.TryAdd(glyph, rune.ToString()) |> ignore
                     codes.Append(glyph.ToString "X4") |> ignore
 
                 transparency style.Color.A

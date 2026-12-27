@@ -7,6 +7,7 @@ const context = canvas.getContext("2d", { alpha: false });
 const writer = document.createElement("textarea");
 const taken = new Map();
 const images = new Map();
+const glyphs = new Map();
 const fonts = [];
 const colors = new Map();
 let nextTaken = 1;
@@ -226,6 +227,8 @@ export function measure(font, size, text) {
     return context.measureText(text).width;
 }
 
+export const loadGlyph = (id, path) => { glyphs.set(id, new Path2D(path)); };
+
 export function loadImage(id, width, height, bytes) {
     const picture = document.createElement("canvas");
     picture.width = width;
@@ -373,6 +376,20 @@ export function draw(list, texts) {
                 i += 7;
                 break;
             case 23: c.globalAlpha *= n[i]; c.globalCompositeOperation = blends[n[i + 1]]; i += 2; break;
+            case 24: {
+                const at = c.getTransform();
+                const size = n[i + 1];
+                const count = n[i + 2];
+                c.fillStyle = color(n[i]);
+                i += 3;
+                for (let glyph = 0; glyph < count; glyph++, i += 3) {
+                    c.setTransform(at.a, at.b, at.c, at.d, at.e, at.f);
+                    c.transform(size, 0, 0, size, n[i + 1], n[i + 2]);
+                    c.fill(glyphs.get(n[i]));
+                }
+                c.setTransform(at);
+                break;
+            }
             default: throw new Error("Unknown drawing command.");
         }
     }

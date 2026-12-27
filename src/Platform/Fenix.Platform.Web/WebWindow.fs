@@ -322,6 +322,7 @@ type WebPresenter() =
     let canvas =
         WebCanvas(
             (fun index bytes -> Page.LoadFont(index, bytes)),
+            (fun id path -> Page.LoadGlyph(id, path)),
             (fun id image -> Page.LoadImage(id, image.Width, image.Height, image.Pixels)),
             (fun font size text -> float32 (Page.Measure(font, float size, text)))
         )

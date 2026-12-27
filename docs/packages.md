@@ -69,7 +69,7 @@ dotnet restore --force-evaluate
 | `Fenix.Desktop` | `App.run`, scenes, offscreen snapshots and visual checks ([devtools.md](devtools.md)); depends on Elmish, SDL3 platform and the WebGPU/SDL presenter |
 | `Fenix.Core`, `Fenix.Layout`, `Fenix.Dsl`, `Fenix.Controls`, `Fenix.Elmish` | Modular toolkit layers (adopt what you need) |
 | `Fenix.Render`, `Fenix.Render.WebGPU`, `Fenix.Gpu` | Renderer contract, WebGPU canvas, GPU context |
-| `Fenix.Fonts`, `Fenix.Render.Pdf` | Embedded fonts with a managed reader; PDF documents drawn through `ICanvas` |
+| `Fenix.Fonts`, `Fenix.Render.Pdf` | Embedded and installed fonts, their outlines and text shaping, all managed; PDF documents drawn through `ICanvas` |
 | `Fenix.Platform.Web` | A browser page as a window, and its canvas as a renderer ([web.md](web.md)) |
 | `Fenix.Platform`, `Fenix.Platform.Sdl`, `Fenix.Platform.Headless` | Platform contracts, SDL3 backend, test fakes |
 | `Fenix.Presentation`, `Fenix.Presentation.WebGPU.Sdl` | Presenter contract and the WebGPU-over-SDL bridge |

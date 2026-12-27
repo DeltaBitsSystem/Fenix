@@ -2,6 +2,7 @@ namespace Fenix.Platform.Web
 
 open System
 open System.Collections.Generic
+open System.Globalization
 open System.Numerics
 open Fenix.Core
 open Fenix.Fonts
@@ -14,8 +15,12 @@ open Fenix.Render
 /// are those of `draw`.
 [<Sealed>]
 type internal WebCanvas
-    (loadFont: int -> byte[] -> unit, loadImage: int -> ImageData -> unit, measure: int -> float32 -> string -> float32)
-    =
+    (
+        loadFont: int -> byte[] -> unit,
+        loadGlyph: int -> string -> unit,
+        loadImage: int -> ImageData -> unit,
+        measure: int -> float32 -> string -> float32
+    ) =
     let numbers = ResizeArray<float>()
     let texts = ResizeArray<string>()
     let textPlaces = Dictionary<string, int>(StringComparer.Ordinal)
@@ -24,6 +29,7 @@ type internal WebCanvas
     let images = Dictionary<ImageData, int>(HashIdentity.Reference)
     /// Widths the page measured, of texts with characters the bundled fonts do not have.
     let measured = Dictionary<struct (int * float32 * string), float32>()
+    let glyphs = Dictionary<struct (string * int), int>()
     let mutable depth = 0
 
     let add (value: float32) = numbers.Add(float value)
@@ -89,6 +95,35 @@ type internal WebCanvas
                 let found = measure index style.Size text
                 measured[key] <- found
                 found
+
+    /// The outline of a glyph as the path of an SVG, in font units with y down. The page keeps it.
+    let glyphId (font: TrueTypeFont) key glyph =
+        match glyphs.TryGetValue(struct (key, glyph)) with
+        | true, id -> id
+        | _ ->
+            let path = System.Text.StringBuilder()
+
+            let put (letter: char) (values: float32 list) =
+                path.Append letter |> ignore
+
+                for value in values do
+                    path.Append(value.ToString("0.##", CultureInfo.InvariantCulture)).Append ' '
+                    |> ignore
+
+            for step in font.Outline glyph do
+                match step with
+                | OutlineStep.Start(x, y) -> put 'M' [ x; -y ]
+                | OutlineStep.Line(x, y) -> put 'L' [ x; -y ]
+                | OutlineStep.Curve(controlX, controlY, x, y) -> put 'Q' [ controlX; -controlY; x; -y ]
+                | OutlineStep.Finish -> put 'Z' []
+
+            let id = if path.Length = 0 then 0 else glyphs.Count + 1
+
+            if id > 0 then
+                loadGlyph id (path.ToString())
+
+            glyphs[struct (key, glyph)] <- id
+            id
 
     let save () =
         depth <- depth + 1
@@ -256,6 +291,27 @@ type internal WebCanvas
 
     member _.Numbers = numbers.ToArray()
     member _.Texts = texts.ToArray()
+
+    interface IGlyphCanvas with
+        member _.DrawGlyphs(run, origin, value) =
+            let font = (FontLibrary.load run.Face).Font.Value
+
+            let drawn =
+                [| for index in 0 .. run.Glyphs.Length - 1 do
+                       match glyphId font run.Face run.Glyphs[index] with
+                       | 0 -> ()
+                       | id -> struct (id, run.Places[index]) |]
+
+            if drawn.Length > 0 then
+                code 24
+                color value
+                add (run.Size / float32 font.UnitsPerEm)
+                code drawn.Length
+
+                for struct (id, place) in drawn do
+                    code id
+                    add (origin.X + place.X)
+                    add (origin.Y + place.Y)
 
     interface IStyledPathCanvas with
         member _.DrawPathStroked(path, fillStyle, strokeStyle, options) =

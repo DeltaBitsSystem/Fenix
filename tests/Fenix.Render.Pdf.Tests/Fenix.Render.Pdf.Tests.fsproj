@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <Compile Include="FontTests.fs" />
+    <Compile Include="ShaperTests.fs" />
     <Compile Include="PdfTests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>

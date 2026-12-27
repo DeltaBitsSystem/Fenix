@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="OpenTypeTables.fs" />
     <Compile Include="TrueTypeFont.fs" />
+    <Compile Include="Shaper.fs" />
     <Compile Include="BundledFonts.fs" />
+    <Compile Include="FontLibrary.fs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\assets\fonts\BarlowCondensed-SemiBold.ttf" LogicalName="Fenix.Fonts.BarlowCondensed-SemiBold.ttf" />

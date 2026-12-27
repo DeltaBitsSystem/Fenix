@@ -6,6 +6,7 @@ open System.Diagnostics
 open System.Numerics
 open System.Runtime.InteropServices
 open Fenix.Core
+open Fenix.Fonts
 open Fenix.Gpu
 open Fenix.Render
 
@@ -1377,8 +1378,7 @@ type WebGpuUiRenderer
                 let value = allocateIn page (atlasPages.Count - 1)
                 value
 
-    let getGlyph (face: FontFace) (charCode: int) =
-        let key = struct (face.Id, charCode)
+    let findGlyph (key: struct (int * int)) (draw: unit -> GlyphBitmap) =
 
         match glyphs.TryGetValue key with
         | true, glyph ->
@@ -1391,9 +1391,9 @@ type WebGpuUiRenderer
             glyph
         | _ ->
             glyphMisses <- glyphMisses + 1L
-            let bitmap = face.LoadGlyph charCode
+            let bitmap = draw ()
 
-            if bitmap.Index = 0u || bitmap.Width <= 0 || bitmap.Height <= 0 then
+            if bitmap.Width <= 0 || bitmap.Height <= 0 then
                 let glyph =
                     { Page = -1
                       U0 = 0f
@@ -1463,6 +1463,35 @@ type WebGpuUiRenderer
                     |> fun glyph ->
                         glyphs[key] <- glyph
                         glyph
+
+    let getGlyph (face: FontFace) (charCode: int) =
+        findGlyph (struct (face.Id, charCode)) (fun () ->
+            let bitmap = face.LoadGlyph charCode
+            // The box of a missing character is drawn by the renderer when it is asked to.
+            if bitmap.Index = 0u then
+                { bitmap with Width = 0 }
+            else
+                bitmap)
+
+    /// Bigger letters are drawn as shapes: as pictures they would fill the atlas.
+    let largestGlyph = 200f
+
+    let glyphPath (font: TrueTypeFont) (size: float32) (origin: Vector2) glyph : Path =
+        let unit = size / float32 font.UnitsPerEm
+
+        let point x y : Point =
+            { X = origin.X + x * unit
+              Y = origin.Y - y * unit }
+
+        { FillRule = FillRule.NonZero
+          Commands =
+            [ for step in font.Outline glyph ->
+                  match step with
+                  | OutlineStep.Start(x, y) -> PathCommand.MoveTo(point x y)
+                  | OutlineStep.Line(x, y) -> PathCommand.LineTo(point x y)
+                  | OutlineStep.Curve(controlX, controlY, x, y) ->
+                      PathCommand.QuadraticTo(point controlX controlY, point x y)
+                  | OutlineStep.Finish -> PathCommand.Close ] }
 
     let layoutRun (face: FontFace) (text: string) =
         let key = struct (face.Id, text)
@@ -2409,6 +2438,82 @@ type WebGpuUiRenderer
 
     interface IPathClipCanvas with
         member this.PushClipPath(path) = this.PushClipPathWith(path)
+
+    interface IGlyphCanvas with
+        member this.DrawGlyphs(run, origin, color) =
+            let transform = state.Transform
+
+            let isUpright =
+                transform.M12 = 0f
+                && transform.M21 = 0f
+                && transform.M11 = transform.M22
+                && transform.M11 > 0f
+
+            let zoom =
+                sqrt (abs (transform.M11 * transform.M22 - transform.M12 * transform.M21))
+
+            let pixels = run.Size * zoom * scale
+
+            if pixels > largestGlyph then
+                let font = (FontLibrary.load run.Face).Font.Value
+
+                for index in 0 .. run.Glyphs.Length - 1 do
+                    let place = run.Places[index]
+
+                    let path =
+                        glyphPath font run.Size (Vector2(origin.X + place.X, origin.Y + place.Y)) run.Glyphs[index]
+
+                    if not path.IsEmpty then
+                        (this :> ICanvas).DrawPath(path, Some { Color = color }, None)
+            elif pixels >= 0.5f then
+                let source = fonts.GlyphSource run.Face
+                let size = int (MathF.Round(pixels * 64f))
+                let sizeId = fonts.GlyphSizeId(run.Face, size)
+                let color = colorToVector color
+                // How many pixels of the glyph's picture there are in a unit of what is drawn.
+                let density = zoom * scale
+
+                for index in 0 .. run.Glyphs.Length - 1 do
+                    let place = run.Places[index]
+                    let at = Vector2(origin.X + place.X, origin.Y + place.Y)
+
+                    // Upright letters go to whole pixels down, where lines are sharp, and to quarters across.
+                    let struct (shift, left, baseline) =
+                        if isUpright then
+                            let device = Vector2.Transform(at, transform) * scale
+                            let quarters = MathF.Floor(device.X * 4f + 0.5f)
+                            let whole = MathF.Floor(quarters / 4f)
+                            struct (int (quarters - whole * 4f), whole, MathF.Floor(device.Y + 0.5f))
+                        else
+                            struct (0, at.X * density, at.Y * density)
+
+                    let glyph =
+                        let id = run.Glyphs[index]
+                        findGlyph (struct (sizeId, id * 4 + shift)) (fun () -> source.Draw(id, size, shift * 16))
+
+                    if not glyph.Empty then
+                        let matrix, unit =
+                            if isUpright then
+                                Matrix3x2.Identity, scale
+                            else
+                                transform, density
+
+                        addInstance
+                            matrix
+                            { X = (left + float32 glyph.BearingX) / unit
+                              Y = (baseline - float32 glyph.BearingY) / unit
+                              Width = float32 glyph.Width / unit
+                              Height = float32 glyph.Height / unit }
+                            glyph.U0
+                            glyph.V0
+                            glyph.U1
+                            glyph.V1
+                            color
+                            2f
+                            0f
+                            0f
+                            0f
+                            atlasPages[glyph.Page].BindGroup
 
     interface IStyledPathCanvas with
         member this.DrawPathStroked(path, fill, stroke, options) =

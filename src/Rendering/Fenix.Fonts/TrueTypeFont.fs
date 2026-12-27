@@ -7,10 +7,18 @@ open System.Collections.Generic
 open System.IO
 open System.Text
 
+/// A step of the outline of a letter, in font units with y up. Curves are quadratic, as TrueType keeps them.
+[<Struct>]
+type OutlineStep =
+    | Start of startX: float32 * startY: float32
+    | Line of lineX: float32 * lineY: float32
+    | Curve of controlX: float32 * controlY: float32 * x: float32 * y: float32
+    | Finish
+
 /// The parts of a TrueType file that measuring and embedding text need, read without native code.
 /// Outlines stay as bytes: renderers that draw them have their own rasterizer.
 [<Sealed>]
-type TrueTypeFont(data: byte[]) =
+type TrueTypeFont(data: byte[], offset: int) =
     let u16 at =
         int (BinaryPrimitives.ReadUInt16BigEndian(ReadOnlySpan(data, at, 2)))
 
@@ -22,8 +30,8 @@ type TrueTypeFont(data: byte[]) =
 
     let tables =
         dict
-            [ for index in 0 .. u16 4 - 1 do
-                  let at = 12 + 16 * index
+            [ for index in 0 .. u16 (offset + 4) - 1 do
+                  let at = offset + 12 + 16 * index
                   Encoding.ASCII.GetString(data, at, 4), struct (u32 (at + 8), u32 (at + 12)) ]
 
     let start name =
@@ -131,6 +139,165 @@ type TrueTypeFont(data: byte[]) =
                 part :: (if flags &&& 0x20 <> 0 then read next else [])
 
             read (glyf + first + 10)
+
+    /// The points of a glyph by contour: x, y and whether the outline passes through them.
+    let rec contours depth glyph : struct (float32 * float32 * bool)[] list =
+        let first, last = place glyph, place (glyph + 1)
+
+        if depth > 8 || last - first < 10 then
+            []
+        else
+            let at = glyf + first
+            let count = i16 at
+
+            if count >= 0 then
+                let ends = [| for index in 0 .. count - 1 -> u16 (at + 10 + 2 * index) |]
+                let points = if count = 0 then 0 else ends[count - 1] + 1
+                let mutable read = at + 10 + 2 * count
+                read <- read + 2 + u16 read
+                let flags = Array.zeroCreate<int> points
+                let mutable index = 0
+
+                while index < points do
+                    let flag = int data[read]
+                    read <- read + 1
+                    flags[index] <- flag
+                    index <- index + 1
+
+                    if flag &&& 8 <> 0 then
+                        for _ in 1 .. int data[read] do
+                            if index < points then
+                                flags[index] <- flag
+                                index <- index + 1
+
+                        read <- read + 1
+
+                let coordinates short same =
+                    let mutable value = 0
+
+                    [| for flag in flags do
+                           if flag &&& short <> 0 then
+                               let step = int data[read]
+                               read <- read + 1
+                               value <- value + (if flag &&& same <> 0 then step else -step)
+                           elif flag &&& same = 0 then
+                               value <- value + i16 read
+                               read <- read + 2
+
+                           value |]
+
+                let xs = coordinates 2 16
+                let ys = coordinates 4 32
+
+                [ for contour in 0 .. count - 1 do
+                      let start = if contour = 0 then 0 else ends[contour - 1] + 1
+
+                      [| for point in start .. ends[contour] ->
+                             struct (float32 xs[point], float32 ys[point], flags[point] &&& 1 <> 0) |] ]
+            else
+                let f2dot14 at = float32 (i16 at) / 16384f
+
+                let rec read at =
+                    let flags, part = u16 at, u16 (at + 2)
+                    let isWide = flags &&& 1 <> 0
+
+                    let dx, dy =
+                        if flags &&& 2 = 0 then
+                            0f, 0f
+                        elif isWide then
+                            float32 (i16 (at + 4)), float32 (i16 (at + 6))
+                        else
+                            float32 (sbyte data[at + 4]), float32 (sbyte data[at + 5])
+
+                    let next = at + (if isWide then 8 else 6)
+
+                    let struct (a, b, c, d, next) =
+                        if flags &&& 8 <> 0 then
+                            struct (f2dot14 next, 0f, 0f, f2dot14 next, next + 2)
+                        elif flags &&& 0x40 <> 0 then
+                            struct (f2dot14 next, 0f, 0f, f2dot14 (next + 2), next + 4)
+                        elif flags &&& 0x80 <> 0 then
+                            struct (f2dot14 next, f2dot14 (next + 2), f2dot14 (next + 4), f2dot14 (next + 6), next + 8)
+                        else
+                            struct (1f, 0f, 0f, 1f, next)
+
+                    let moved =
+                        contours (depth + 1) part
+                        |> List.map (
+                            Array.map (fun struct (x, y, on) -> struct (a * x + c * y + dx, b * x + d * y + dy, on))
+                        )
+
+                    moved @ (if flags &&& 0x20 <> 0 then read next else [])
+
+                read (at + 10)
+
+    let middle struct (ax: float32, ay: float32, _: bool) struct (bx: float32, by: float32, _: bool) =
+        struct ((ax + bx) / 2f, (ay + by) / 2f, true)
+
+    let outline glyph =
+        [| for points in contours 0 glyph do
+               if points.Length > 1 then
+                   let isOn struct (_, _, on) = on
+                   // Contours can start between two points that are not on the outline.
+                   let first = points |> Array.tryFindIndex isOn |> Option.defaultValue 0
+                   let count = points.Length
+                   let at index = points[(first + index) % count]
+                   let start = if isOn (at 0) then at 0 else middle (at 0) (at (count - 1))
+                   let struct (startX, startY, _) = start
+                   Start(startX, startY)
+                   let mutable index = if isOn (at 0) then 1 else 0
+
+                   while index < count do
+                       let point = at index
+                       let struct (x, y, on) = point
+
+                       if on then
+                           Line(x, y)
+                       else
+                           let next = if index + 1 >= count then start else at (index + 1)
+                           let target = if isOn next then next else middle point next
+                           let struct (toX, toY, _) = target
+                           Curve(x, y, toX, toY)
+
+                           if isOn next then
+                               index <- index + 1
+
+                       index <- index + 1
+
+                   Finish |]
+
+    let outlines = ConcurrentDictionary<int, OutlineStep[]>()
+    let findOutline = Func<int, OutlineStep[]> outline
+
+    let shaping =
+        lazy
+            (let table name =
+                match tables.TryGetValue name with
+                | true, struct (place, length) when length > 0 -> Some place
+                | _ -> None
+
+             OpenTypeTables(data, table "GSUB", table "GPOS", table "kern"))
+
+    /// The font of a file with only one.
+    new(data: byte[]) = TrueTypeFont(data, 0)
+
+    /// Where the fonts of a file start: one, or several in a collection.
+    static member Offsets(data: byte[]) : int list =
+        if data.Length > 12 && Encoding.ASCII.GetString(data, 0, 4) = "ttcf" then
+            let count = BinaryPrimitives.ReadInt32BigEndian(ReadOnlySpan(data, 8, 4))
+            [ for index in 0 .. count - 1 -> BinaryPrimitives.ReadInt32BigEndian(ReadOnlySpan(data, 12 + 4 * index, 4)) ]
+        else
+            [ 0 ]
+
+    /// The outline of a glyph. It is shared: do not write to it.
+    member _.Outline(glyph: int) : OutlineStep[] =
+        if glyph < 0 || glyph >= glyphCount then
+            [||]
+        else
+            outlines.GetOrAdd(glyph, findOutline)
+
+    /// Substitutions and adjustments between glyphs that the font brings.
+    member _.Shaping: OpenTypeTables = shaping.Value
 
     member _.UnitsPerEm = u16 (head + 18)
     /// Font units, up from the baseline.

@@ -145,8 +145,23 @@ module internal FreeType =
     [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
     extern int FT_Get_Kerning(nativeint face, uint32 leftGlyph, uint32 rightGlyph, uint32 kernMode, Vector& vector)
 
+    [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
+    extern int FT_Set_Char_Size(nativeint face, CLong width, CLong height, uint32 dpiAcross, uint32 dpiDown)
+
+    [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
+    extern int FT_Load_Glyph(nativeint face, uint32 glyph, int32 loadFlags)
+
+    [<DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)>]
+    extern void FT_Set_Transform(nativeint face, nativeint matrix, Vector& delta)
+
     [<Literal>]
     let LoadDefault = 0
+
+    [<Literal>]
+    let LoadNoHinting = 2
+
+    [<Literal>]
+    let LoadNoBitmap = 8
 
     [<Literal>]
     let LoadRender = 4
@@ -416,6 +431,94 @@ type internal GlyphBitmap =
       Advance: float32
       Pixels: byte[] }
 
+module internal GlyphSlot =
+    /// Copies the glyph that a face has just drawn.
+    let read (face: nativeptr<FreeType.FaceRec>) charCode : GlyphBitmap =
+        let slotRecord = NativePtr.read face |> fun value -> value.Glyph
+
+        if NativePtr.toNativeInt slotRecord = 0n then
+            failwith "FreeType returned no glyph slot."
+
+        let slot = NativePtr.read slotRecord
+        let bitmap = slot.Bitmap
+        let width = int bitmap.Width
+        let height = int bitmap.Rows
+        let advance = float32 slot.Advance.X.Value / 64f
+
+        let pixels =
+            if width <= 0 || height <= 0 || NativePtr.toNativeInt bitmap.Buffer = 0n then
+                Array.empty<byte>
+            else
+                let result = Array.zeroCreate<byte> (width * height)
+                let pitch = int bitmap.Pitch
+
+                for row in 0 .. height - 1 do
+                    let sourceRow =
+                        if pitch < 0 then
+                            (height - 1 - row) * (-pitch)
+                        else
+                            row * pitch
+
+                    Marshal.Copy(NativePtr.toNativeInt bitmap.Buffer + nativeint sourceRow, result, row * width, width)
+
+                result
+
+        { Index = slot.GlyphIndex
+          CharCode = charCode
+          Width = width
+          Height = height
+          BearingX = int slot.BitmapLeft
+          BearingY = int slot.BitmapTop
+          Advance = advance
+          Pixels = pixels }
+
+/// One face of `FontLibrary` that draws glyphs at any size, unhinted and at fractions of a pixel.
+type internal GlyphSource(library: nativeint, source: Typeface) =
+    let handle = GCHandle.Alloc(source.Bytes.Value, GCHandleType.Pinned)
+
+    let face =
+        let mutable address = 0n
+
+        let code =
+            FreeType.FT_New_Memory_Face(
+                library,
+                handle.AddrOfPinnedObject(),
+                CLong(source.Bytes.Value.Length),
+                CLong(source.Index),
+                &address
+            )
+
+        if code <> 0 then
+            handle.Free()
+
+        FreeType.check code $"FT_New_Memory_Face({source.Key})"
+        address
+
+    let mutable size = 0
+
+    /// `size` and `shift`, the part of a pixel to the right, are in 64ths of a pixel.
+    member _.Draw(glyph: int, wanted: int, shift: int) : GlyphBitmap =
+        if size <> wanted then
+            FreeType.check (FreeType.FT_Set_Char_Size(face, CLong(0), CLong(wanted), 72u, 72u)) "FT_Set_Char_Size"
+            size <- wanted
+
+        let mutable delta: FreeType.Vector = { X = CLong(shift); Y = CLong(0) }
+        FreeType.FT_Set_Transform(face, 0n, &delta)
+
+        let code =
+            FreeType.FT_Load_Glyph(
+                face,
+                uint32 glyph,
+                FreeType.LoadRender ||| FreeType.LoadNoHinting ||| FreeType.LoadNoBitmap
+            )
+
+        FreeType.check code "FT_Load_Glyph"
+        GlyphSlot.read (NativePtr.ofNativeInt face) glyph
+
+    member _.Dispose() =
+        FreeType.FT_Done_Face face |> ignore
+        handle.Free()
+
 /// One FreeType face at one pixel size. All members are called from the render thread.
 type internal FontFace
     (id: int, library: nativeint, face: nativeptr<FreeType.FaceRec>, pixelSize: float32, memory: GCHandle option) =
@@ -465,51 +568,7 @@ type internal FontFace
                 ))
                 "FT_Load_Char"
 
-            let slotRecord = NativePtr.read face |> fun value -> value.Glyph
-
-            if NativePtr.toNativeInt slotRecord = 0n then
-                failwith "FreeType returned no glyph slot."
-
-            let slot = NativePtr.read slotRecord
-            let bitmap = slot.Bitmap
-            let width = int bitmap.Width
-            let height = int bitmap.Rows
-            let advance = float32 slot.Advance.X.Value / 64f
-
-            let pixels =
-                if width <= 0 || height <= 0 || NativePtr.toNativeInt bitmap.Buffer = 0n then
-                    Array.empty<byte>
-                else
-                    let result = Array.zeroCreate<byte> (width * height)
-                    let pitch = int bitmap.Pitch
-                    let rowBytes = width
-
-                    for row in 0 .. height - 1 do
-                        let sourceRow =
-                            if pitch < 0 then
-                                (height - 1 - row) * (-pitch)
-                            else
-                                row * pitch
-
-                        Marshal.Copy(
-                            NativePtr.toNativeInt bitmap.Buffer + nativeint sourceRow,
-                            result,
-                            row * rowBytes,
-                            rowBytes
-                        )
-
-                    result
-
-            let glyph =
-                { Index = slot.GlyphIndex
-                  CharCode = charCode
-                  Width = width
-                  Height = height
-                  BearingX = int slot.BitmapLeft
-                  BearingY = int slot.BitmapTop
-                  Advance = advance
-                  Pixels = pixels }
-
+            let glyph = GlyphSlot.read face charCode
             glyphs[charCode] <- glyph
             glyph
 
@@ -523,6 +582,8 @@ type internal FontManager() =
     let mutable library = FreeType.createLibrary ()
     let faces = Dictionary<struct (string * int), FontFace>()
     let sources = Dictionary<struct (string * bool * bool), FontSource>()
+    let glyphSources = Dictionary<string, GlyphSource>()
+    let glyphSizes = Dictionary<struct (string * int), int>()
     let mutable nextId = 1
 
     let resolveSource (family: string) (bold: bool) (italic: bool) =
@@ -539,6 +600,24 @@ type internal FontManager() =
         match source with
         | Bundled resource -> "bundled:" + resource
         | SystemFile path -> "file:" + path
+
+    member _.GlyphSource(key: string) : GlyphSource =
+        match glyphSources.TryGetValue key with
+        | true, source -> source
+        | _ ->
+            let source = GlyphSource(library, FontLibrary.load key)
+            glyphSources[key] <- source
+            source
+
+    /// A number for a face at a size, apart from those of `GetFace`.
+    member _.GlyphSizeId(key: string, size: int) : int =
+        match glyphSizes.TryGetValue(struct (key, size)) with
+        | true, id -> id
+        | _ ->
+            let id = nextId
+            nextId <- nextId + 1
+            glyphSizes[struct (key, size)] <- id
+            id
 
     member _.GetFace(style: TextStyle, scale: float32) : FontFace =
         let pixelSize =
@@ -602,6 +681,11 @@ type internal FontManager() =
                 face.Dispose()
 
             faces.Clear()
+
+            for source in glyphSources.Values do
+                source.Dispose()
+
+            glyphSources.Clear()
 
             if library <> 0n then
                 FreeType.FT_Done_FreeType library |> ignore

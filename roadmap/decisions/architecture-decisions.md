@@ -826,3 +826,25 @@
 - Consequences: levels are built when a mesh loads (a tenth of a second for the
   whole crowd of FootballEngine), not stored in assets. Occlusion finer than two
   pixels is lost.
+
+## ADR-0033 — Documents place their own letters
+
+- Status: accepted (2026-12-27).
+- Context: `DrawText` rounds the size of a font to whole pixels and takes hinted
+  widths, which is right for interfaces. A word processor on Fenix needs lines
+  that break in the same place at every zoom, in a browser and on paper, and
+  kerning and ligatures.
+- Decision:
+  1. `GlyphRun` carries glyph numbers and their places. Canvases implement
+     `IGlyphCanvas` and may not adjust them, beyond choosing which pixels to
+     light. `DrawText` does not change.
+  2. Shaping is managed code in `Fenix.Fonts` instead of HarfBuzz, so it runs in
+     a browser without native linking. It covers alphabets whose letters do not
+     change with their neighbours: Latin, Greek, Cyrillic, Armenian and Hebrew
+     without points. Contextual lookups, Arabic joining and Indic scripts are
+     missing.
+  3. Only TrueType outlines are used, which every renderer can draw and a PDF can
+     embed.
+- Consequences: over 84 fonts and ten texts the result was the same as
+  HarfBuzz's with `calt` and `mkmk` off, except for how two old fonts split the
+  space of a pair. The browser draws outlines itself, without its own hinting.

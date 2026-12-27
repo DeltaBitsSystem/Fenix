@@ -10,6 +10,7 @@ type CanvasOp =
     | OpRoundedRect of Rect * radius: float32 * FillStyle option * StrokeStyle option
     | OpLine of Point * Point * StrokeStyle
     | OpText of string * Point * TextStyle
+    | OpGlyphs of GlyphRun * Point * Color
     | OpImage of ImageHandle * Rect
     | OpPath of Path * FillStyle option * StrokeStyle option
     | OpPathStroked of Path * FillStyle option * StrokeStyle * PathStrokeOptions
@@ -110,6 +111,9 @@ type RecordingCanvas() =
         member _.PushLayer _ = ()
         member _.PopLayer() = ()
         member _.DrawImage(image, rect, _) = ops.Add(OpImage(image, rect))
+
+    interface IGlyphCanvas with
+        member _.DrawGlyphs(run, origin, color) = ops.Add(OpGlyphs(run, origin, color))
 
     interface IGradientPathCanvas with
         member _.DrawPathGradient(path, gradient, stroke) =

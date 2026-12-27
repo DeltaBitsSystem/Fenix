@@ -8,4 +8,8 @@ let main argv =
     | [| "--write"; path |] ->
         PdfTests.sample path
         0
-    | _ -> runTestsWithCLIArgs [] argv (testList "Fenix.Render.Pdf.Tests" [ FontTests.tests; PdfTests.tests ])
+    | _ ->
+        runTestsWithCLIArgs
+            []
+            argv
+            (testList "Fenix.Render.Pdf.Tests" [ FontTests.tests; ShaperTests.tests; PdfTests.tests ])

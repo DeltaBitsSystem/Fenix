@@ -25,7 +25,7 @@ let private create measure =
     let images = ResizeArray<int>()
 
     let canvas =
-        WebCanvas((fun index _ -> fonts.Add index), (fun id _ -> images.Add id), measure)
+        WebCanvas((fun index _ -> fonts.Add index), (fun _ _ -> ()), (fun id _ -> images.Add id), measure)
 
     canvas.Begin(2f, { Width = 100f; Height = 100f })
     canvas, (canvas :> ICanvas), fonts, images
@@ -66,6 +66,7 @@ let private walk (numbers: float[]) =
             let size =
                 match command with
                 | 18 -> 7 + int numbers[at + 7]
+                | 24 -> 3 + 3 * int numbers[at + 3]
                 | 20 -> 6 + 2 * int numbers[at + 6]
                 | _ -> sizes[command]
 
@@ -124,8 +125,19 @@ let tests =
                         Pixels = [| 0uy; 0uy; 0uy; 255uy |] }
 
               drawing.DrawImage(image, rect)
+
+              CanvasGlyphs.draw
+                  drawing
+                  { Face = (FontLibrary.find "Inter" false false).Key
+                    Size = 20f
+                    Glyphs = [| 40; 41 |]
+                    Places = [| { X = 0f; Y = 0f }; { X = 9.5f; Y = 0f } |]
+                    Texts = [| "a"; "b" |] }
+                  { X = 1f; Y = 1f }
+                  Color.Black
+
               let commands = walk canvas.Numbers
-              Expect.equal (Set.ofList commands).Count 22 "All of them appear."
+              Expect.equal (Set.ofList commands).Count 23 "All of them appear."
 
               Expect.equal
                   (commands |> List.filter ((=) 5) |> List.length)
