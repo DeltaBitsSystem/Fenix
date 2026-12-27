@@ -14,6 +14,11 @@ module ElementTree =
         { element with
             Children = element.Children |> List.map (injectTheme theme) }
 
+    /// An element ready to measure and paint outside of a running window. Deferred parts are built
+    /// first, as the window does, so that they get the theme too.
+    let prepare (theme: Theme) (element: Element) : Element =
+        element |> ControlState.resolve (ControlStateStore()) |> injectTheme theme
+
     let rec markFocus (focusedKey: string option) (element: Element) =
         let focused =
             match element.Key, focusedKey with

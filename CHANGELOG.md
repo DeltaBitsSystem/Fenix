@@ -42,6 +42,8 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   with the user's data costs the same with ten rows and with a hundred thousand.
 - Fixed: a change of `Stateful` state did not make the view again until something else did. The runtime never
   listened to `ControlStateStore.Changed`.
+- Fixed: scenes, snapshots and inspection painted parts built late, such as the body of an `Expander`, without the
+  theme. `ElementTree.prepare` does it in the order of the window.
 - `KeyChord.text` keeps the names of keys: a toolbar with twenty shortcuts spent 8 ms of each view in reflection.
 
 ### Web and documents

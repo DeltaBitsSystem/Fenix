@@ -229,10 +229,7 @@ module Inspection =
             let model, _ = program.Init()
             let activeTheme = theme model
 
-            let semanticElement =
-                view model ignore
-                |> ElementTree.injectTheme activeTheme
-                |> ControlState.resolve (ControlStateStore())
+            let semanticElement = view model ignore |> ElementTree.prepare activeTheme
 
             let metrics = window.Metrics
             let mutable measurement = "approximate"

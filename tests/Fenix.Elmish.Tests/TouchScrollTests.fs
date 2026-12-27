@@ -178,6 +178,31 @@ let tests =
               Expect.equal (Seq.last seen) 2 "the view was made with the new state"
           }
 
+          test "parts built late get the theme too, in pictures as in the window" {
+              let red = Color.hex "#ff0000"
+
+              let theme =
+                  { Theme.Default with
+                      Accent =
+                          { Theme.Default.Accent with
+                              Primary = red } }
+
+              let list =
+                  VirtualList.create 3 20f [] (fun _ ->
+                      vstack [ themed (fun theme -> [ background { Color = theme.Accent.Primary } ]) ] [])
+
+              let rec all (element: Element) =
+                  element :: List.collect all element.Children
+
+              let painted =
+                  ElementTree.prepare theme list
+                  |> all
+                  |> List.choose _.Background
+                  |> List.filter (fun brush -> brush.Color = red)
+
+              Expect.hasLength painted 3 "the three rows have the accent of the theme"
+          }
+
           test "a virtual list makes only the rows in sight, also after scrolling" {
               use app = new HeadlessApplicationHost()
               let window = createWindow app

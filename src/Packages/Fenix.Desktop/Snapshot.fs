@@ -31,10 +31,7 @@ type SnapshotDiff =
 /// result is the same pipeline the window uses (measure, layout, paint), at
 /// `scale` device pixels per logical pixel.
 module Snapshot =
-    let prepare (theme: Theme) (element: Element) =
-        element
-        |> ElementTree.injectTheme theme
-        |> ControlState.resolve (ControlStateStore())
+    let prepare (theme: Theme) (element: Element) = ElementTree.prepare theme element
 
     let render (size: Size) (scale: float32) (theme: Theme) (element: Element) : SnapshotImage =
         let element = prepare theme element
