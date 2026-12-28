@@ -106,8 +106,7 @@ module Simd =
                         let ra = Vector256.Create(reachCache[a] + margin)
 
                         let mask =
-                            pairChunkBits ax ay ra x0 y0 r0
-                            ||| (pairChunkBits ax ay ra x1 y1 r1 <<< 8)
+                            pairChunkBits ax ay ra x0 y0 r0 ||| (pairChunkBits ax ay ra x1 y1 r1 <<< 8)
 
                         let row = mask &&& allValid &&& ~~~((1UL <<< (a + 1)) - 1UL)
                         pairCandidates[a] <- row
@@ -135,7 +134,9 @@ module Simd =
                     let r1 = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(reachCache), 8un)
                     let x2 = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(startX), 16un)
                     let y2 = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(startY), 16un)
-                    let r2 = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(reachCache), 16un)
+
+                    let r2 =
+                        Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(reachCache), 16un)
 
                     for a = 0 to 7 do
                         let ax = Vector256.Create(startX[a])
@@ -193,9 +194,15 @@ module Simd =
                     let mutable b = ((a + 1) / 8) * 8
 
                     while b < count do
-                        let bx = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(startX), unativeint b)
-                        let by = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(startY), unativeint b)
-                        let rb = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(reachCache), unativeint b)
+                        let bx =
+                            Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(startX), unativeint b)
+
+                        let by =
+                            Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(startY), unativeint b)
+
+                        let rb =
+                            Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(reachCache), unativeint b)
+
                         mask <- mask ||| (pairChunkBits ax ay ra bx by rb <<< b)
                         b <- b + 8
 
@@ -252,7 +259,8 @@ module Simd =
         (reachCache: float32[])
         (pairCandidates: uint64[])
         : unit =
-        markPairMasks32Active count margin startX startY reachCache pairCandidates |> ignore
+        markPairMasks32Active count margin startX startY reachCache pairCandidates
+        |> ignore
 
     /// Minimum squared Euclidean distance from `(x, y)` to `(xs[0..count-1], ys[0..count-1])`,
     /// optionally excluding `excludeIndex` (pass -1 for none). `xs` and `ys` must be padded to a
@@ -507,7 +515,9 @@ module Simd =
                 let across = Vector256.Sqrt(acrossX * acrossX + acrossY * acrossY)
 
                 let alongPos = Vector256.GreaterThanOrEqual(along, vZero)
-                let alongPosVal = Vector256.Min(Vector256.Max(along / t, step) * c, along / vDtBound)
+
+                let alongPosVal =
+                    Vector256.Min(Vector256.Max(along / t, step) * c, along / vDtBound)
 
                 let alongNegVal =
                     Vector256.Max(-g, Vector256.Max(Vector256.Min(along / brakeTau, -brakeStep), along / vDtBound))
@@ -525,7 +535,9 @@ module Simd =
                 let acrossAcc = acrossWanted * share
                 let acrossGt = Vector256.GreaterThan(across, vEps)
                 let safeAcross = Vector256.ConditionalSelect(acrossGt, across, vOne)
-                let acrossFactor = Vector256.ConditionalSelect(acrossGt, acrossAcc / safeAcross, vZero)
+
+                let acrossFactor =
+                    Vector256.ConditionalSelect(acrossGt, acrossAcc / safeAcross, vZero)
 
                 let runAx = alongAcc * ux + acrossX * acrossFactor
                 let runAy = alongAcc * uy + acrossY * acrossFactor
@@ -844,8 +856,13 @@ module Simd =
         let maxF64 = Vector256.Create(Double.MaxValue)
         let lo = Avx.ConvertToVector256Double(v.GetLower())
         let hi = Avx.ConvertToVector256Double(v.GetUpper())
-        let loOut = Vector256.ConditionalSelect(Vector256.Equals(lo, maxF32AsF64), maxF64, Vector256.Sqrt(lo))
-        let hiOut = Vector256.ConditionalSelect(Vector256.Equals(hi, maxF32AsF64), maxF64, Vector256.Sqrt(hi))
+
+        let loOut =
+            Vector256.ConditionalSelect(Vector256.Equals(lo, maxF32AsF64), maxF64, Vector256.Sqrt(lo))
+
+        let hiOut =
+            Vector256.ConditionalSelect(Vector256.Equals(hi, maxF32AsF64), maxF64, Vector256.Sqrt(hi))
+
         let mutable outRef = &MemoryMarshal.GetArrayDataReference(outArr)
         loOut.StoreUnsafe(&outRef, offset)
         hiOut.StoreUnsafe(&outRef, offset + 4un)
@@ -947,9 +964,20 @@ module Simd =
         else
             for k = 0 to candCount - 1 do
                 let dTmSq = minDistSq32 tmCount tmX tmY excludedTmIdx candX[k] candY[k]
-                outTmDist[k] <- if dTmSq = Single.MaxValue then Double.MaxValue else sqrt (float dTmSq)
+
+                outTmDist[k] <-
+                    if dTmSq = Single.MaxValue then
+                        Double.MaxValue
+                    else
+                        sqrt (float dTmSq)
+
                 let dOppSq = minDistSq32 oppCount oppX oppY -1 candX[k] candY[k]
-                outOppDist[k] <- if dOppSq = Single.MaxValue then Double.MaxValue else sqrt (float dOppSq)
+
+                outOppDist[k] <-
+                    if dOppSq = Single.MaxValue then
+                        Double.MaxValue
+                    else
+                        sqrt (float dOppSq)
 
     let inline private clampVec64 (lo: Vector256<float>) (hi: Vector256<float>) (v: Vector256<float>) =
         Vector256.Min(hi, Vector256.Max(lo, v))
@@ -993,8 +1021,18 @@ module Simd =
             let twoVecs = candCount > 8
             let cx0 = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(candX32), 0un)
             let cy0 = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(candY32), 0un)
-            let cx1 = if twoVecs then Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(candX32), 8un) else Vector256<float32>.Zero
-            let cy1 = if twoVecs then Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(candY32), 8un) else Vector256<float32>.Zero
+
+            let cx1 =
+                if twoVecs then
+                    Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(candX32), 8un)
+                else
+                    Vector256<float32>.Zero
+
+            let cy1 =
+                if twoVecs then
+                    Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(candY32), 8un)
+                else
+                    Vector256<float32>.Zero
 
             let mutable minTm0 = Vector256.Create(Single.MaxValue)
             let mutable minTm1 = Vector256.Create(Single.MaxValue)
@@ -1044,22 +1082,45 @@ module Simd =
             let vProgW = Vector256.Create(progW)
             let vOpenW = Vector256.Create(openW)
 
-            let inline score4 (tmSq4: Vector128<float32>) (oppSq4: Vector128<float32>) (baseIdx: int) =
-                let tm64 = Avx.ConvertToVector256Double(tmSq4)
-                let dOur = Vector256.ConditionalSelect(Vector256.Equals(tm64, vMaxF32), vMaxF64, Vector256.Sqrt(tm64))
-                let opp64 = Avx.ConvertToVector256Double(oppSq4)
-                let dOpp = Vector256.ConditionalSelect(Vector256.Equals(opp64, vMaxF32), vMaxF64, Vector256.Sqrt(opp64))
-                let spread = clampVec64 vZero vOne ((dOur - vMinTm) * vInvSpread)
-                let avoid = if hasOpps then clampVec64 vZero vOne (dOpp * vInvAvoid) else vOne
-                let x64 = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(candX64), unativeint baseIdx)
-                let progress = clampVec64 vZero vOne (vHalf + x64 * vInvProg)
-                let openness = clampVec64 vNegOne vOne ((dOpp - dOur) * vInvOpen)
-                ((vTmW * spread + vOppW * avoid) + vProgW * progress) + vOpenW * openness
-
             let mutable bestIdx = 0
             let mutable bestScore = Double.NegativeInfinity
 
-            let inline reduce4 (scores: Vector256<float>) (baseIdx: int) =
+            // One loop instead of local inline functions: those are heap objects in an unoptimised build.
+            for chunk = 0 to (candCount - 1) / 4 do
+                let baseIdx = chunk * 4
+                let minTm = if chunk < 2 then minTm0 else minTm1
+                let minOpp = if chunk < 2 then minOpp0 else minOpp1
+                let upper = chunk &&& 1 = 1
+
+                let tm64 =
+                    Avx.ConvertToVector256Double(if upper then minTm.GetUpper() else minTm.GetLower())
+
+                let dOur =
+                    Vector256.ConditionalSelect(Vector256.Equals(tm64, vMaxF32), vMaxF64, Vector256.Sqrt(tm64))
+
+                let opp64 =
+                    Avx.ConvertToVector256Double(if upper then minOpp.GetUpper() else minOpp.GetLower())
+
+                let dOpp =
+                    Vector256.ConditionalSelect(Vector256.Equals(opp64, vMaxF32), vMaxF64, Vector256.Sqrt(opp64))
+
+                let spread = clampVec64 vZero vOne ((dOur - vMinTm) * vInvSpread)
+
+                let avoid =
+                    if hasOpps then
+                        clampVec64 vZero vOne (dOpp * vInvAvoid)
+                    else
+                        vOne
+
+                let x64 =
+                    Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(candX64), unativeint baseIdx)
+
+                let progress = clampVec64 vZero vOne (vHalf + x64 * vInvProg)
+                let openness = clampVec64 vNegOne vOne ((dOpp - dOur) * vInvOpen)
+
+                let scores =
+                    ((vTmW * spread + vOppW * avoid) + vProgW * progress) + vOpenW * openness
+
                 let limit = min 4 (candCount - baseIdx)
                 let s0 = scores.GetElement 0
 
@@ -1088,17 +1149,6 @@ module Simd =
                         bestScore <- s3
                         bestIdx <- baseIdx + 3
 
-            reduce4 (score4 (minTm0.GetLower()) (minOpp0.GetLower()) 0) 0
-
-            if candCount > 4 then
-                reduce4 (score4 (minTm0.GetUpper()) (minOpp0.GetUpper()) 4) 4
-
-            if candCount > 8 then
-                reduce4 (score4 (minTm1.GetLower()) (minOpp1.GetLower()) 8) 8
-
-            if candCount > 12 then
-                reduce4 (score4 (minTm1.GetUpper()) (minOpp1.GetUpper()) 12) 12
-
             bestIdx
         else
             let hasOpps = oppCount > 0
@@ -1107,11 +1157,28 @@ module Simd =
 
             for k = 0 to candCount - 1 do
                 let dOurSq = minDistSq32 tmCount tmX tmY excludedTmIdx candX32[k] candY32[k]
-                let dOur = if dOurSq = Single.MaxValue then Double.MaxValue else sqrt (float dOurSq)
+
+                let dOur =
+                    if dOurSq = Single.MaxValue then
+                        Double.MaxValue
+                    else
+                        sqrt (float dOurSq)
+
                 let spread = max 0.0 (min 1.0 ((dOur - minTmDist) * invSpreadDenom))
                 let dOppSq = minDistSq32 oppCount oppX oppY -1 candX32[k] candY32[k]
-                let dOpp = if dOppSq = Single.MaxValue then Double.MaxValue else sqrt (float dOppSq)
-                let avoid = if hasOpps then max 0.0 (min 1.0 (dOpp * invAvoidDenom)) else 1.0
+
+                let dOpp =
+                    if dOppSq = Single.MaxValue then
+                        Double.MaxValue
+                    else
+                        sqrt (float dOppSq)
+
+                let avoid =
+                    if hasOpps then
+                        max 0.0 (min 1.0 (dOpp * invAvoidDenom))
+                    else
+                        1.0
+
                 let progress = max 0.0 (min 1.0 (0.5 + candX64[k] * invProgressDenom))
                 let openness = max -1.0 (min 1.0 ((dOpp - dOur) * invOpenDenom))
                 let score = ((tmW * spread + oppW * avoid) + progW * progress) + openW * openness
@@ -1158,7 +1225,9 @@ module Simd =
                 if minVal = Single.MaxValue then
                     -1
                 else
-                    let eq = Vector256.ExtractMostSignificantBits(Vector256.Equals(d0, Vector256.Create(minVal)))
+                    let eq =
+                        Vector256.ExtractMostSignificantBits(Vector256.Equals(d0, Vector256.Create(minVal)))
+
                     BitOperations.TrailingZeroCount(eq)
             else
                 let lanes1 = Vector256.Create(8, 9, 10, 11, 12, 13, 14, 15)
@@ -1214,7 +1283,9 @@ module Simd =
                     m0
                 else
                     let d1 = Vector256.LoadUnsafe(&MemoryMarshal.GetArrayDataReference(distSq), 8un)
-                    m0 ||| (Vector256.ExtractMostSignificantBits(Vector256.LessThan(d1, vBound)) <<< 8)
+
+                    m0
+                    ||| (Vector256.ExtractMostSignificantBits(Vector256.LessThan(d1, vBound)) <<< 8)
 
             raw &&& ((1u <<< count) - 1u)
         else
@@ -1263,7 +1334,9 @@ module Simd =
                 let ox = Vector256.LoadUnsafe(&pxRef, off) - vAx
                 let oy = Vector256.LoadUnsafe(&pyRef, off) - vAy
                 let t = (ox * vDx + oy * vDy) / vLen2
-                let inRange = Vector256.BitwiseAnd(Vector256.GreaterThan(t, vTMin), Vector256.LessThan(t, vTMax))
+
+                let inRange =
+                    Vector256.BitwiseAnd(Vector256.GreaterThan(t, vTMin), Vector256.LessThan(t, vTMax))
 
                 if Vector256.ExtractMostSignificantBits(inRange) <> 0u then
                     let ex = ox - t * vDx
@@ -1298,6 +1371,34 @@ module Simd =
                 i <- i + 1
 
             found
+
+    // At module level because a local inline closure is a heap object in an unoptimised build.
+    let inline private hitChunk
+        (vTMin: Vector256<float>)
+        (vTMax: Vector256<float>)
+        (vRadSq: Vector256<float>)
+        (ox: Vector256<float>)
+        (oy: Vector256<float>)
+        (vDx: Vector256<float>)
+        (vDy: Vector256<float>)
+        (vLen2: Vector256<float>)
+        (validMask: uint32)
+        =
+        let t = (ox * vDx + oy * vDy) / vLen2
+
+        let inRange =
+            Vector256.BitwiseAnd(Vector256.GreaterThan(t, vTMin), Vector256.LessThan(t, vTMax))
+
+        if (Vector256.ExtractMostSignificantBits(inRange) &&& validMask) <> 0u then
+            let ex = ox - t * vDx
+            let ey = oy - t * vDy
+
+            let hit =
+                Vector256.BitwiseAnd(inRange, Vector256.LessThanOrEqual(ex * ex + ey * ey, vRadSq))
+
+            (Vector256.ExtractMostSignificantBits(hit) &&& validMask) <> 0u
+        else
+            false
 
     /// Batched 4-wide AVX2 double-precision corridor test from a single origin `(ax, ay)` to `segCount <= 32` endpoints
     /// `(bx[k], by[k])`. Preloads `(obsX - ax, obsY - ay)` into YMM registers once when `obsCount <= 12` and returns
@@ -1338,33 +1439,42 @@ module Simd =
             let m0 = if obsCount >= 4 then 0xFu else (1u <<< obsCount) - 1u
 
             let has1 = obsCount > 4
-            let ox1 = if has1 then Vector256.LoadUnsafe(&pxRef, 4un) - vAx else Vector256<float>.Zero
-            let oy1 = if has1 then Vector256.LoadUnsafe(&pyRef, 4un) - vAy else Vector256<float>.Zero
-            let m1 = if obsCount >= 8 then 0xFu elif has1 then (1u <<< (obsCount - 4)) - 1u else 0u
+
+            let ox1 =
+                if has1 then
+                    Vector256.LoadUnsafe(&pxRef, 4un) - vAx
+                else
+                    Vector256<float>.Zero
+
+            let oy1 =
+                if has1 then
+                    Vector256.LoadUnsafe(&pyRef, 4un) - vAy
+                else
+                    Vector256<float>.Zero
+
+            let m1 =
+                if obsCount >= 8 then 0xFu
+                elif has1 then (1u <<< (obsCount - 4)) - 1u
+                else 0u
 
             let has2 = obsCount > 8
-            let ox2 = if has2 then Vector256.LoadUnsafe(&pxRef, 8un) - vAx else Vector256<float>.Zero
-            let oy2 = if has2 then Vector256.LoadUnsafe(&pyRef, 8un) - vAy else Vector256<float>.Zero
-            let m2 = if obsCount >= 12 then 0xFu elif has2 then (1u <<< (obsCount - 8)) - 1u else 0u
 
-            let inline hitChunk
-                (ox: Vector256<float>)
-                (oy: Vector256<float>)
-                (vDx: Vector256<float>)
-                (vDy: Vector256<float>)
-                (vLen2: Vector256<float>)
-                (validMask: uint32)
-                =
-                let t = (ox * vDx + oy * vDy) / vLen2
-                let inRange = Vector256.BitwiseAnd(Vector256.GreaterThan(t, vTMin), Vector256.LessThan(t, vTMax))
-
-                if (Vector256.ExtractMostSignificantBits(inRange) &&& validMask) <> 0u then
-                    let ex = ox - t * vDx
-                    let ey = oy - t * vDy
-                    let hit = Vector256.BitwiseAnd(inRange, Vector256.LessThanOrEqual(ex * ex + ey * ey, vRadSq))
-                    (Vector256.ExtractMostSignificantBits(hit) &&& validMask) <> 0u
+            let ox2 =
+                if has2 then
+                    Vector256.LoadUnsafe(&pxRef, 8un) - vAx
                 else
-                    false
+                    Vector256<float>.Zero
+
+            let oy2 =
+                if has2 then
+                    Vector256.LoadUnsafe(&pyRef, 8un) - vAy
+                else
+                    Vector256<float>.Zero
+
+            let m2 =
+                if obsCount >= 12 then 0xFu
+                elif has2 then (1u <<< (obsCount - 8)) - 1u
+                else 0u
 
             let mutable mask = 0u
 
@@ -1379,9 +1489,9 @@ module Simd =
                     let vLen2 = Vector256.Create(len2)
 
                     let blocked =
-                        hitChunk ox0 oy0 vDx vDy vLen2 m0
-                        || (has1 && hitChunk ox1 oy1 vDx vDy vLen2 m1)
-                        || (has2 && hitChunk ox2 oy2 vDx vDy vLen2 m2)
+                        hitChunk vTMin vTMax vRadSq ox0 oy0 vDx vDy vLen2 m0
+                        || (has1 && hitChunk vTMin vTMax vRadSq ox1 oy1 vDx vDy vLen2 m1)
+                        || (has2 && hitChunk vTMin vTMax vRadSq ox2 oy2 vDx vDy vLen2 m2)
 
                     if blocked then
                         mask <- mask ||| (1u <<< k)
@@ -1395,7 +1505,10 @@ module Simd =
                 let dy = by[k] - ay
                 let len2 = dx * dx + dy * dy
 
-                if len2 >= minLen2 && anyPointNearSegment64 obsCount obsX obsY ax ay dx dy len2 tMin tMax radiusSq then
+                if
+                    len2 >= minLen2
+                    && anyPointNearSegment64 obsCount obsX obsY ax ay dx dy len2 tMin tMax radiusSq
+                then
                     mask <- mask ||| (1u <<< k)
 
             mask
@@ -1467,8 +1580,18 @@ module Simd =
         while i < count do
             let sx = ((0.0 + float s0X[i] * w0) + float s1X[i] * w1) + float s2X[i] * w2
             let sy = ((0.0 + float s0Y[i] * w0) + float s1Y[i] * w1) + float s2Y[i] * w2
-            let cx = (if sx < minX then minX elif sx > maxX then maxX else sx) + addX
-            let cy = if sy < minY then minY elif sy > maxY then maxY else sy
+
+            let cx =
+                (if sx < minX then minX
+                 elif sx > maxX then maxX
+                 else sx)
+                + addX
+
+            let cy =
+                if sy < minY then minY
+                elif sy > maxY then maxY
+                else sy
+
             let outIdx = i * 2
             outXY[outIdx] <- cx
             outXY[outIdx + 1] <- cy
@@ -1501,7 +1624,9 @@ module Simd =
                 let dx = vPx - Vector256.LoadUnsafe(&xRef, off)
                 let dy = vPy - Vector256.LoadUnsafe(&yRef, off)
                 let rSq = Vector256.LoadUnsafe(&rRef, off)
-                let bits = Vector256.ExtractMostSignificantBits(Vector256.LessThanOrEqual(dx * dx + dy * dy, rSq))
+
+                let bits =
+                    Vector256.ExtractMostSignificantBits(Vector256.LessThanOrEqual(dx * dx + dy * dy, rSq))
 
                 if bits <> 0u then
                     found <- n + BitOperations.TrailingZeroCount(bits)

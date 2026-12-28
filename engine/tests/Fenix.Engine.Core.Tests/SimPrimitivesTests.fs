@@ -173,7 +173,9 @@ let private simdTests =
                       reach[i] <- float32 (1.0 + rng.NextDouble() * 2.5)
 
                   let actual = Array.zeroCreate<uint64> count
-                  let struct (outer, active) = Simd.markPairMasks32Active count margin xs ys reach actual
+
+                  let struct (outer, active) =
+                      Simd.markPairMasks32Active count margin xs ys reach actual
 
                   let mutable expOuter = 0UL
                   let mutable expActive = 0UL
@@ -222,8 +224,17 @@ let private simdTests =
                   posX[i] <- rng.NextDouble() * 40.0 - 20.0
                   posY[i] <- rng.NextDouble() * 30.0 - 15.0
                   posZ[i] <- if i % 7 = 0 then 0.4 else 0.0
-                  velX[i] <- if i = 0 then 0.0 elif i = 1 then 1e-4 else rng.NextDouble() * 14.0 - 7.0
-                  velY[i] <- if i = 0 then 0.0 elif i = 1 then -1e-4 else rng.NextDouble() * 14.0 - 7.0
+
+                  velX[i] <-
+                      if i = 0 then 0.0
+                      elif i = 1 then 1e-4
+                      else rng.NextDouble() * 14.0 - 7.0
+
+                  velY[i] <-
+                      if i = 0 then 0.0
+                      elif i = 1 then -1e-4
+                      else rng.NextDouble() * 14.0 - 7.0
+
                   velZ[i] <- if i % 7 = 0 then 1.5 else 0.0
                   targetX[i] <- if i = 2 then velX[i] else rng.NextDouble() * 14.0 - 7.0
                   targetY[i] <- if i = 2 then velY[i] else rng.NextDouble() * 14.0 - 7.0
@@ -312,9 +323,22 @@ let private simdTests =
                           alongAcc * ux + acrossX * acrossFactor, alongAcc * uy + acrossY * acrossFactor, total * share
 
                   let eTravel = speed * dt + 0.5 * eLen * dt * dt
-                  Expect.equal (BitConverter.DoubleToInt64Bits accX[i]) (BitConverter.DoubleToInt64Bits eax) $"accX[{i}]"
-                  Expect.equal (BitConverter.DoubleToInt64Bits accY[i]) (BitConverter.DoubleToInt64Bits eay) $"accY[{i}]"
-                  Expect.equal (BitConverter.DoubleToInt64Bits travel[i]) (BitConverter.DoubleToInt64Bits eTravel) $"travel[{i}]"
+
+                  Expect.equal
+                      (BitConverter.DoubleToInt64Bits accX[i])
+                      (BitConverter.DoubleToInt64Bits eax)
+                      $"accX[{i}]"
+
+                  Expect.equal
+                      (BitConverter.DoubleToInt64Bits accY[i])
+                      (BitConverter.DoubleToInt64Bits eay)
+                      $"accY[{i}]"
+
+                  Expect.equal
+                      (BitConverter.DoubleToInt64Bits travel[i])
+                      (BitConverter.DoubleToInt64Bits eTravel)
+                      $"travel[{i}]"
+
                   Expect.equal rc32[i] (float32 (bodyReach[i] + eTravel)) $"rc32[{i}]"
 
                   let dxB, dyB, dzB = ballX - posX[i], ballY - posY[i], ballZ - posZ[i]
@@ -332,7 +356,23 @@ let private simdTests =
               let outTr = Array.zeroCreate<float> padded
               let outSp = Array.zeroCreate<float> padded
 
-              Simd.integrateKinematics2D64 count dt 52.5 34.0 posX posY velX velY accX accY outX outY outVx outVy outTr outSp
+              Simd.integrateKinematics2D64
+                  count
+                  dt
+                  52.5
+                  34.0
+                  posX
+                  posY
+                  velX
+                  velY
+                  accX
+                  accY
+                  outX
+                  outY
+                  outVx
+                  outVy
+                  outTr
+                  outSp
 
               for i = 0 to count - 1 do
                   let sx = max -52.5 (min 52.5 (posX[i] + velX[i] * dt + 0.5 * accX[i] * dt * dt))
@@ -342,10 +382,26 @@ let private simdTests =
                   let dxT, dyT = sx - posX[i], sy - posY[i]
                   Expect.equal (BitConverter.DoubleToInt64Bits outX[i]) (BitConverter.DoubleToInt64Bits sx) $"outX[{i}]"
                   Expect.equal (BitConverter.DoubleToInt64Bits outY[i]) (BitConverter.DoubleToInt64Bits sy) $"outY[{i}]"
-                  Expect.equal (BitConverter.DoubleToInt64Bits outVx[i]) (BitConverter.DoubleToInt64Bits svx) $"outVx[{i}]"
-                  Expect.equal (BitConverter.DoubleToInt64Bits outVy[i]) (BitConverter.DoubleToInt64Bits svy) $"outVy[{i}]"
-                  Expect.equal (BitConverter.DoubleToInt64Bits outTr[i]) (BitConverter.DoubleToInt64Bits (sqrt (dxT * dxT + dyT * dyT))) $"outTr[{i}]"
-                  Expect.equal (BitConverter.DoubleToInt64Bits outSp[i]) (BitConverter.DoubleToInt64Bits (sqrt (svx * svx + svy * svy))) $"outSp[{i}]"
+
+                  Expect.equal
+                      (BitConverter.DoubleToInt64Bits outVx[i])
+                      (BitConverter.DoubleToInt64Bits svx)
+                      $"outVx[{i}]"
+
+                  Expect.equal
+                      (BitConverter.DoubleToInt64Bits outVy[i])
+                      (BitConverter.DoubleToInt64Bits svy)
+                      $"outVy[{i}]"
+
+                  Expect.equal
+                      (BitConverter.DoubleToInt64Bits outTr[i])
+                      (BitConverter.DoubleToInt64Bits(sqrt (dxT * dxT + dyT * dyT)))
+                      $"outTr[{i}]"
+
+                  Expect.equal
+                      (BitConverter.DoubleToInt64Bits outSp[i])
+                      (BitConverter.DoubleToInt64Bits(sqrt (svx * svx + svy * svy)))
+                      $"outSp[{i}]"
           }
 
           test "minDistSqPairBatch32, distSqAndNearest32, maskLessThan32 and anyPointNearSegment64 match scalar" {
@@ -413,8 +469,12 @@ let private simdTests =
                       Expect.equal mask expMask $"maskLessThan32 ({tmCount})"
 
               let pCount = 11
-              let px = Array.init 16 (fun i -> if i < pCount then rng.NextDouble() * 40.0 - 20.0 else 1e9)
-              let py = Array.init 16 (fun i -> if i < pCount then rng.NextDouble() * 30.0 - 15.0 else 1e9)
+
+              let px =
+                  Array.init 16 (fun i -> if i < pCount then rng.NextDouble() * 40.0 - 20.0 else 1e9)
+
+              let py =
+                  Array.init 16 (fun i -> if i < pCount then rng.NextDouble() * 30.0 - 15.0 else 1e9)
 
               for _ = 1 to 100 do
                   let ax, ay = rng.NextDouble() * 30.0 - 15.0, rng.NextDouble() * 20.0 - 10.0
@@ -439,7 +499,8 @@ let private simdTests =
                       Expect.equal actual expected "anyPointNearSegment64 matches scalar"
           }
 
-          test "minDistPairBatch32To64, anyPointNearSegmentsFromOrigin64, blend3ClampedInterleaved2D64 and firstStepWithinReach64 match scalar" {
+          test
+              "minDistPairBatch32To64, anyPointNearSegmentsFromOrigin64, blend3ClampedInterleaved2D64 and firstStepWithinReach64 match scalar" {
               let rng = Random 1337
 
               for tmCount, oppCount, candCount in [ 0, 0, 5; 1, 5, 8; 7, 11, 10; 11, 11, 10; 16, 14, 16 ] do
@@ -469,29 +530,100 @@ let private simdTests =
                   let outOppDist = Array.zeroCreate<float> 16
                   let excl = if tmCount > 0 then tmCount / 2 else -1
 
-                  Simd.minDistSqPairBatch32 tmCount tmX tmY excl oppCount oppX oppY candCount candX candY outTmSq outOppSq
-                  Simd.minDistPairBatch32To64 tmCount tmX tmY excl oppCount oppX oppY candCount candX candY outTmDist outOppDist
+                  Simd.minDistSqPairBatch32
+                      tmCount
+                      tmX
+                      tmY
+                      excl
+                      oppCount
+                      oppX
+                      oppY
+                      candCount
+                      candX
+                      candY
+                      outTmSq
+                      outOppSq
+
+                  Simd.minDistPairBatch32To64
+                      tmCount
+                      tmX
+                      tmY
+                      excl
+                      oppCount
+                      oppX
+                      oppY
+                      candCount
+                      candX
+                      candY
+                      outTmDist
+                      outOppDist
 
                   for k = 0 to candCount - 1 do
                       let expTmSq = scalarMinDistSq tmX tmY tmCount excl candX[k] candY[k]
                       let expOppSq = scalarMinDistSq oppX oppY oppCount -1 candX[k] candY[k]
-                      let expTmD = if expTmSq = Single.MaxValue then Double.MaxValue else sqrt (float expTmSq)
-                      let expOppD = if expOppSq = Single.MaxValue then Double.MaxValue else sqrt (float expOppSq)
+
+                      let expTmD =
+                          if expTmSq = Single.MaxValue then
+                              Double.MaxValue
+                          else
+                              sqrt (float expTmSq)
+
+                      let expOppD =
+                          if expOppSq = Single.MaxValue then
+                              Double.MaxValue
+                          else
+                              sqrt (float expOppSq)
+
                       Expect.equal outTmSq[k] expTmSq $"transposed sq tm k={k}"
                       Expect.equal outOppSq[k] expOppSq $"transposed sq opp k={k}"
-                      Expect.equal (BitConverter.DoubleToInt64Bits outTmDist[k]) (BitConverter.DoubleToInt64Bits expTmD) $"dist64 tm k={k}"
-                      Expect.equal (BitConverter.DoubleToInt64Bits outOppDist[k]) (BitConverter.DoubleToInt64Bits expOppD) $"dist64 opp k={k}"
+
+                      Expect.equal
+                          (BitConverter.DoubleToInt64Bits outTmDist[k])
+                          (BitConverter.DoubleToInt64Bits expTmD)
+                          $"dist64 tm k={k}"
+
+                      Expect.equal
+                          (BitConverter.DoubleToInt64Bits outOppDist[k])
+                          (BitConverter.DoubleToInt64Bits expOppD)
+                          $"dist64 opp k={k}"
 
                   let candX64 = Array.init 16 (fun k -> float candX[k])
+
                   let actualBest =
-                      Simd.bestVoronoiCandidate32To64 tmCount tmX tmY excl oppCount oppX oppY candCount candX candY candX64 4.0 (1.0 / 8.0) (1.0 / 16.0) (1.0 / 105.0) (1.0 / 16.0) 0.35 0.40 0.15 0.10
+                      Simd.bestVoronoiCandidate32To64
+                          tmCount
+                          tmX
+                          tmY
+                          excl
+                          oppCount
+                          oppX
+                          oppY
+                          candCount
+                          candX
+                          candY
+                          candX64
+                          4.0
+                          (1.0 / 8.0)
+                          (1.0 / 16.0)
+                          (1.0 / 105.0)
+                          (1.0 / 16.0)
+                          0.35
+                          0.40
+                          0.15
+                          0.10
 
                   let mutable expBestIdx = 0
                   let mutable expBestScore = Double.NegativeInfinity
 
                   for k = 0 to candCount - 1 do
                       let spread = max 0.0 (min 1.0 ((outTmDist[k] - 4.0) * (1.0 / 8.0)))
-                      let avoid = if oppCount > 0 then max 0.0 (min 1.0 (outOppDist[k] * (1.0 / 16.0))) else 1.0
+
+                      let avoid =
+                          if oppCount > 0 then
+                              max 0.0 (min 1.0 (outOppDist[k] * (1.0 / 16.0)))
+                          else
+                              1.0
+
                       let progress = max 0.0 (min 1.0 (0.5 + candX64[k] * (1.0 / 105.0)))
                       let openness = max -1.0 (min 1.0 ((outOppDist[k] - outTmDist[k]) * (1.0 / 16.0)))
                       let score = ((0.35 * spread + 0.40 * avoid) + 0.15 * progress) + 0.10 * openness
@@ -503,19 +635,29 @@ let private simdTests =
                   Expect.equal actualBest expBestIdx $"bestVoronoiCandidate32To64 ({tmCount},{oppCount},{candCount})"
 
               for obsCount in [ 0; 1; 4; 7; 11; 12; 15 ] do
-                  let ox = Array.init 16 (fun i -> if i < obsCount then rng.NextDouble() * 40.0 - 20.0 else 1e9)
-                  let oy = Array.init 16 (fun i -> if i < obsCount then rng.NextDouble() * 30.0 - 15.0 else 1e9)
+                  let ox =
+                      Array.init 16 (fun i -> if i < obsCount then rng.NextDouble() * 40.0 - 20.0 else 1e9)
+
+                  let oy =
+                      Array.init 16 (fun i -> if i < obsCount then rng.NextDouble() * 30.0 - 15.0 else 1e9)
+
                   let ax, ay = rng.NextDouble() * 20.0 - 10.0, rng.NextDouble() * 15.0 - 7.5
                   let bx = Array.init 5 (fun _ -> rng.NextDouble() * 30.0 - 15.0)
                   let by = Array.init 5 (fun _ -> rng.NextDouble() * 20.0 - 10.0)
-                  let actualMask = Simd.anyPointNearSegmentsFromOrigin64 obsCount ox oy ax ay 5 bx by 4.0 0.12 0.90 2.56
+
+                  let actualMask =
+                      Simd.anyPointNearSegmentsFromOrigin64 obsCount ox oy ax ay 5 bx by 4.0 0.12 0.90 2.56
+
                   let mutable expMask = 0u
 
                   for k = 0 to 4 do
                       let dx, dy = bx[k] - ax, by[k] - ay
                       let len2 = dx * dx + dy * dy
 
-                      if len2 >= 4.0 && Simd.anyPointNearSegment64 obsCount ox oy ax ay dx dy len2 0.12 0.90 2.56 then
+                      if
+                          len2 >= 4.0
+                          && Simd.anyPointNearSegment64 obsCount ox oy ax ay dx dy len2 0.12 0.90 2.56
+                      then
                           expMask <- expMask ||| (1u <<< k)
 
                   Expect.equal actualMask expMask $"anyPointNearSegmentsFromOrigin64 obs={obsCount}"
@@ -529,15 +671,40 @@ let private simdTests =
                   let s2Y = Array.init slotCount (fun _ -> float32 (rng.NextDouble() * 70.0 - 35.0))
                   let w0, w1, w2 = 0.5, 0.3, 0.2
                   let outXY = Array.zeroCreate<float> (slotCount * 2)
-                  Simd.blend3ClampedInterleaved2D64 slotCount s0X s0Y w0 s1X s1Y w1 s2X s2Y w2 -52.5 52.5 3.5 -34.0 34.0 (Span outXY)
+
+                  Simd.blend3ClampedInterleaved2D64
+                      slotCount
+                      s0X
+                      s0Y
+                      w0
+                      s1X
+                      s1Y
+                      w1
+                      s2X
+                      s2Y
+                      w2
+                      -52.5
+                      52.5
+                      3.5
+                      -34.0
+                      34.0
+                      (Span outXY)
 
                   for k = 0 to slotCount - 1 do
                       let sx = ((0.0 + float s0X[k] * w0) + float s1X[k] * w1) + float s2X[k] * w2
                       let sy = ((0.0 + float s0Y[k] * w0) + float s1Y[k] * w1) + float s2Y[k] * w2
                       let ex = (max -52.5 (min 52.5 sx)) + 3.5
                       let ey = max -34.0 (min 34.0 sy)
-                      Expect.equal (BitConverter.DoubleToInt64Bits outXY[k * 2]) (BitConverter.DoubleToInt64Bits ex) $"blend X k={k}"
-                      Expect.equal (BitConverter.DoubleToInt64Bits outXY[k * 2 + 1]) (BitConverter.DoubleToInt64Bits ey) $"blend Y k={k}"
+
+                      Expect.equal
+                          (BitConverter.DoubleToInt64Bits outXY[k * 2])
+                          (BitConverter.DoubleToInt64Bits ex)
+                          $"blend X k={k}"
+
+                      Expect.equal
+                          (BitConverter.DoubleToInt64Bits outXY[k * 2 + 1])
+                          (BitConverter.DoubleToInt64Bits ey)
+                          $"blend Y k={k}"
 
               let steps = 51
               let xs = Array.init steps (fun n -> float n * 0.4)
@@ -591,13 +758,73 @@ let private simdTests =
                       Simd.markPairMasks32 22 0.1f xs ys reach masks
                       Simd.minDistSqPairBatch32 11 xs ys 2 11 xs ys 10 candX candY outSq1 outSq2
                       Simd.minDistPairBatch32To64 11 xs ys 2 11 xs ys 10 candX candY outD1 outD2
-                      sinkI <- sinkI + Simd.bestVoronoiCandidate32To64 11 xs ys 2 11 xs ys 10 candX candY obsX 4.0 0.125 0.0625 0.0095 0.0625 0.35 0.40 0.15 0.10
+
+                      sinkI <-
+                          sinkI
+                          + Simd.bestVoronoiCandidate32To64
+                              11
+                              xs
+                              ys
+                              2
+                              11
+                              xs
+                              ys
+                              10
+                              candX
+                              candY
+                              obsX
+                              4.0
+                              0.125
+                              0.0625
+                              0.0095
+                              0.0625
+                              0.35
+                              0.40
+                              0.15
+                              0.10
+
                       let near = Simd.distSqAndNearest32 11 xs ys -1 4f 1f outSq1
                       sinkI <- sinkI + near + int (Simd.maskLessThan32 11 outSq1 25f)
+
                       if Simd.anyPointNearSegment64 11 obsX obsY 0.0 0.0 10.0 2.0 104.0 0.12 0.90 2.56 then
                           sinkI <- sinkI + 1
-                      sinkI <- sinkI + int (Simd.anyPointNearSegmentsFromOrigin64 11 obsX obsY 0.0 0.0 5 segBx segBy 4.0 0.12 0.90 2.56)
-                      Simd.blend3ClampedInterleaved2D64 18 xs ys 0.5 xs ys 0.3 xs ys 0.2 -52.5 52.5 1.0 -34.0 34.0 (Span blendOut)
+
+                      sinkI <-
+                          sinkI
+                          + int (
+                              Simd.anyPointNearSegmentsFromOrigin64
+                                  11
+                                  obsX
+                                  obsY
+                                  0.0
+                                  0.0
+                                  5
+                                  segBx
+                                  segBy
+                                  4.0
+                                  0.12
+                                  0.90
+                                  2.56
+                          )
+
+                      Simd.blend3ClampedInterleaved2D64
+                          18
+                          xs
+                          ys
+                          0.5
+                          xs
+                          ys
+                          0.3
+                          xs
+                          ys
+                          0.2
+                          -52.5
+                          52.5
+                          1.0
+                          -34.0
+                          34.0
+                          (Span blendOut)
+
                       sinkI <- sinkI + Simd.firstStepWithinReach64 0 15 obsX obsY rSq 5.0 2.0)
 
               Expect.equal bytes 0L "no allocation"
