@@ -78,6 +78,11 @@ jobs:
             echo "==> Fenix.${project}.Tests"
             dotnet run --project "tests/Fenix.${project}.Tests" --no-build -c Debug
           done
+          # Outside the desktop solution filter, so they are built here.
+          for project in Platform.Web Render.Pdf; do
+            echo "==> Fenix.${project}.Tests"
+            dotnet run --project "tests/Fenix.${project}.Tests" -c Debug
+          done
           echo "==> Fenix.Engine.Core.Tests"
           dotnet run --project engine/tests/Fenix.Engine.Core.Tests --no-build -c Debug
 
