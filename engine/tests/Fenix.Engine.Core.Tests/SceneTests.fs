@@ -122,6 +122,77 @@ let tests =
                      column.M44 |]
 
               Expect.equal data expected "rows of the row-vector matrix are columns of the GPU matrix"
+          }
+
+          test "Halton jitter spans [-0.5, 0.5], repeats cleanly and shifts clip space without altering depth" {
+              let offsets = [ for i in 0L .. 15L -> TemporalJitter.offset 16 i ]
+
+              for j in offsets do
+                  Expect.isGreaterThanOrEqual j.X -0.5f "x >= -0.5"
+                  Expect.isLessThanOrEqual j.X 0.5f "x <= 0.5"
+                  Expect.isGreaterThanOrEqual j.Y -0.5f "y >= -0.5"
+                  Expect.isLessThanOrEqual j.Y 0.5f "y <= 0.5"
+
+              Expect.equal (offsets |> List.distinct |> List.length) 16 "every phase in the cycle is distinct"
+              Expect.equal (TemporalJitter.offset 16 16L) offsets[0] "cycle wraps cleanly"
+              Expect.equal (TemporalJitter.offset 16 -1L) offsets[15] "negative index wraps safely"
+
+              let vp =
+                  Matrix4x4.CreateLookAt(Vector3(0f, 2f, 5f), Vector3.Zero, Vector3.UnitY)
+                  * Projection.reversed (Matrix4x4.CreatePerspectiveFieldOfView(1f, 1.5f, 0.1f, 100f))
+
+              let jitter = Vector2(0.25f, -0.5f)
+              let jittered = TemporalJitter.apply vp jitter 200 100
+              let p = Vector4(1f, 0.5f, -2f, 1f)
+              let raw = Vector4.Transform(p, vp)
+              let shifted = Vector4.Transform(p, jittered)
+              Expect.isTrue (closeTo raw.W shifted.W) "w is unchanged"
+              Expect.isTrue (closeTo raw.Z shifted.Z) "depth z is unchanged"
+              Expect.isTrue (closeTo (shifted.X / shifted.W - raw.X / raw.W) (2f * 0.25f / 200f)) "exact NDC x shift"
+              Expect.isTrue (closeTo (shifted.Y / shifted.W - raw.Y / raw.W) (-2f * -0.5f / 100f)) "exact NDC y shift"
+          }
+
+          test "camera cut detection triggers on teleports or sharp turns and stays quiet during pans" {
+              Expect.isFalse
+                  (TemporalJitter.isCameraCut Vector3.Zero (Vector3(0.5f, 0f, 0f)) Vector3.UnitZ Vector3.UnitZ 5f 0.5f)
+                  "smooth pan is not a cut"
+
+              Expect.isTrue
+                  (TemporalJitter.isCameraCut Vector3.Zero (Vector3(10f, 0f, 0f)) Vector3.UnitZ Vector3.UnitZ 5f 0.5f)
+                  "teleport is a cut"
+
+              Expect.isTrue
+                  (TemporalJitter.isCameraCut Vector3.Zero Vector3.Zero Vector3.UnitZ -Vector3.UnitZ 5f 0.5f)
+                  "180-degree snap is a cut"
+          }
+
+          test "dynamic resolution drops immediately over budget, settles before rising and snaps to even pixels" {
+              let settings =
+                  { DynamicResolution.forBudget 10.0f 0.6f 1.25f with
+                      SettleFrames = 3 }
+
+              Expect.isOk (DynamicResolution.validate settings) "default budget settings validate"
+
+              let s0 = DynamicResolution.init settings 1.0f
+              let s1 = DynamicResolution.step settings (Some 16.0) s0
+              Expect.isLessThan s1.Scale s0.Scale "over-budget GPU time drops scale immediately"
+              Expect.equal s1.CalmFrames 0 "drop resets calm counter"
+
+              // Inside deadband [8.2, 10.0] ms: holds steady without oscillating.
+              let steady = DynamicResolution.step settings (Some 9.0) s1
+              Expect.equal steady.Scale s1.Scale "deadband holds scale steady"
+
+              // Sustained headroom rises only after SettleFrames consecutive calm frames.
+              let c1 = DynamicResolution.step settings (Some 5.0) steady
+              let c2 = DynamicResolution.step settings (Some 5.0) c1
+              Expect.equal c2.Scale steady.Scale "does not climb before settle count"
+              let c3 = DynamicResolution.step settings (Some 5.0) c2
+              Expect.isGreaterThan c3.Scale steady.Scale "climbs once settled under headroom"
+
+              let struct (w, h) = DynamicResolution.dimensions 0.73f 1920 1080
+              Expect.equal (w % 2) 0 "even width"
+              Expect.equal (h % 2) 0 "even height"
+              Expect.isGreaterThanOrEqual w 2 "minimum width"
           } ]
 
 [<EntryPoint>]

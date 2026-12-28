@@ -216,6 +216,12 @@ module RenderPipelineSpec =
                     { fragment with
                         Targets = fragment.Targets |> Array.map (fun target -> { target with Blend = blend }) }) }
 
+    let withTargets (targets: ColorTargetSpec[]) (spec: RenderPipelineSpec) =
+        { spec with
+            Fragment =
+                spec.Fragment
+                |> Option.map (fun fragment -> { fragment with Targets = targets }) }
+
 type ComputePipelineSpec =
     { Label: string
       Layout: GpuPipelineLayout

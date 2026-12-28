@@ -82,16 +82,21 @@ type AmbientOcclusionSettings =
             Enabled = false }
 
 type HdrOutputSettings =
-    { ToneMapping: ToneMapping
-      Grade: ColorGrade
-      Bloom: BloomSettings
-      AmbientOcclusion: AmbientOcclusionSettings }
+    {
+        ToneMapping: ToneMapping
+        Grade: ColorGrade
+        Bloom: BloomSettings
+        AmbientOcclusion: AmbientOcclusionSettings
+        /// Robust Contrast Adaptive Sharpening (RCAS) applied in display space after tone mapping, 0 to 1.
+        Sharpness: float32
+    }
 
     static member Default =
         { ToneMapping = ToneMapping.Aces
           Grade = ColorGrade.Neutral
           Bloom = BloomSettings.Default
-          AmbientOcclusion = AmbientOcclusionSettings.Off }
+          AmbientOcclusion = AmbientOcclusionSettings.Off
+          Sharpness = 0f }
 
 [<RequireQualifiedAccess>]
 type internal DepthInput =
@@ -185,7 +190,7 @@ struct OutputSettings {
     grade: vec4<f32>,
     // xyz: tint
     tint: vec4<f32>,
-    // x: occlusion intensity, y: world radius
+    // x: occlusion intensity, y: world radius, z: RCAS sharpness
     occlusion: vec4<f32>,
     // x: near, y: far, z: tan(fovY / 2), w: aspect
     projection: vec4<f32>,
@@ -228,7 +233,8 @@ fn occlusionFactor(uv: vec2<f32>, alpha: f32) -> f32 {
 """
         + """
 fn occlusionFactor(uv: vec2<f32>, alpha: f32) -> f32 {
-    let pixel = vec2<i32>(uv * vec2<f32>(textureDimensions(sceneDepth)));
+    let depthDims = vec2<i32>(textureDimensions(sceneDepth));
+    let pixel = clamp(vec2<i32>(uv * vec2<f32>(depthDims)), vec2<i32>(0), depthDims - vec2<i32>(1));
     let depth = linearDepth(textureLoad(sceneDepth, pixel, 0));
     let last = vec2<i32>(textureDimensions(occlusionImage)) - vec2<i32>(1);
     // Texel n of the estimate was taken at pixel 2n, so odd pixels lie halfway between two.
@@ -375,18 +381,120 @@ fn encodeSrgb(linear: vec3<f32>) -> vec3<f32> {
     return select(high, low, linear <= vec3<f32>(0.0031308));
 }
 
-@fragment fn fsOutput(in: FullscreenOut) -> @location(0) vec4<f32> {
-    let loaded = textureSampleLevel(scene, linearClamp, in.uv, 0.0);
-    let radiance = max(loaded.rgb, vec3<f32>(0.0)) * occlusionFactor(in.uv, loaded.a);
+fn lanczos2(x: f32) -> f32 {
+    let ax = abs(x);
+    if ax < 1e-4 {
+        return 1.0;
+    }
+    if ax >= 2.0 {
+        return 0.0;
+    }
+    let pix = 3.14159265359 * ax;
+    return (sin(pix) / pix) * (sin(pix * 0.5) / (pix * 0.5));
+}
+
+// 5-tap Catmull-Rom cubic reconstruction (Jimenez / Filmic SMAA): sharper than bilinear when upscaling.
+fn sampleCatmullRom(uv: vec2<f32>, texSize: vec2<f32>) -> vec4<f32> {
+    let invSize = 1.0 / texSize;
+    let pos = uv * texSize;
+    let tc1 = floor(pos - 0.5) + 0.5;
+    let f = pos - tc1;
+    let f2 = f * f;
+    let f3 = f2 * f;
+
+    let w0 = f2 - 0.5 * (f3 + f);
+    let w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
+    let w3 = 0.5 * (f3 - f2);
+    let w2 = 1.0 - w0 - w1 - w3;
+
+    let w12 = w1 + w2;
+    let tc0 = (tc1 - 1.0) * invSize;
+    let tc3 = (tc1 + 2.0) * invSize;
+    let tc12 = (tc1 + w2 / max(w12, vec2<f32>(1e-5))) * invSize;
+
+    var result = vec4<f32>(0.0);
+    result += textureSampleLevel(scene, linearClamp, vec2<f32>(tc12.x, tc0.y), 0.0) * (w12.x * w0.y);
+    result += textureSampleLevel(scene, linearClamp, vec2<f32>(tc0.x, tc12.y), 0.0) * (w0.x * w12.y);
+    result += textureSampleLevel(scene, linearClamp, vec2<f32>(tc12.x, tc12.y), 0.0) * (w12.x * w12.y);
+    result += textureSampleLevel(scene, linearClamp, vec2<f32>(tc3.x, tc12.y), 0.0) * (w3.x * w12.y);
+    result += textureSampleLevel(scene, linearClamp, vec2<f32>(tc12.x, tc3.y), 0.0) * (w12.x * w3.y);
+    let norm = (w12.x * w0.y) + (w0.x * w12.y) + (w12.x * w12.y) + (w3.x * w12.y) + (w12.x * w3.y);
+    return max(result / max(norm, 1e-5), vec4<f32>(0.0));
+}
+
+// 4x4 Lanczos-2 downsampling in perceptual Karis-weighted HDR space for true supersampling (RenderScale > 1.0).
+fn sampleLanczosDown(uv: vec2<f32>, texSize: vec2<f32>, ratio: vec2<f32>) -> vec4<f32> {
+    let center = uv * texSize - 0.5;
+    let base = vec2<i32>(floor(center));
+    let last = vec2<i32>(texSize) - vec2<i32>(1);
+    let invRatio = 1.0 / max(ratio, vec2<f32>(1.0));
+    var sum = vec4<f32>(0.0);
+    var total = 0.0;
+    for (var dy = -1; dy <= 2; dy += 1) {
+        let wy = lanczos2((f32(base.y + dy) - center.y) * invRatio.y);
+        for (var dx = -1; dx <= 2; dx += 1) {
+            let wx = lanczos2((f32(base.x + dx) - center.x) * invRatio.x);
+            let p = clamp(base + vec2<i32>(dx, dy), vec2<i32>(0), last);
+            let tap = textureLoad(scene, p, 0);
+            let luma = max(dot(max(tap.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0);
+            let w = wx * wy / (1.0 + luma);
+            sum += tap * w;
+            total += w;
+        }
+    }
+    return max(sum / max(total, 1e-5), vec4<f32>(0.0));
+}
+
+fn sampleScene(uv: vec2<f32>, texSize: vec2<f32>, ratio: vec2<f32>) -> vec4<f32> {
+    if ratio.x > 1.05 || ratio.y > 1.05 {
+        return sampleLanczosDown(uv, texSize, ratio);
+    }
+    if ratio.x < 0.95 || ratio.y < 0.95 {
+        return sampleCatmullRom(uv, texSize);
+    }
+    return textureSampleLevel(scene, linearClamp, uv, 0.0);
+}
+
+fn gradeAndMap(uv: vec2<f32>, texSize: vec2<f32>, ratio: vec2<f32>) -> vec3<f32> {
+    let loaded = sampleScene(uv, texSize, ratio);
+    let radiance = max(loaded.rgb, vec3<f32>(0.0)) * occlusionFactor(uv, loaded.a);
     var x = radiance * exp2(settings.params.x);
     if settings.grade.z > 0.5 {
-        x += textureSampleLevel(bloomImage, linearClamp, in.uv, 0.0).rgb * settings.params.y;
+        x += textureSampleLevel(bloomImage, linearClamp, uv, 0.0).rgb * settings.params.y;
     }
     x *= settings.tint.rgb;
     let luminance = dot(x, vec3<f32>(0.2126, 0.7152, 0.0722));
     x = max(mix(vec3<f32>(luminance), x, settings.grade.x), vec3<f32>(0.0));
     x = 0.18 * pow(x / 0.18, vec3<f32>(settings.grade.y));
-    var mapped = toneMap(x);
+    return toneMap(x);
+}
+
+// Robust Contrast Adaptive Sharpening (AMD RCAS) in display space: crisp edges without HDR halos.
+fn applyRcas(c: vec3<f32>, uv: vec2<f32>, stepUv: vec2<f32>, texSize: vec2<f32>, ratio: vec2<f32>, sharpness: f32) -> vec3<f32> {
+    let n = gradeAndMap(clamp(uv + vec2<f32>(0.0, -stepUv.y), vec2<f32>(0.0), vec2<f32>(1.0)), texSize, ratio);
+    let s = gradeAndMap(clamp(uv + vec2<f32>(0.0, stepUv.y), vec2<f32>(0.0), vec2<f32>(1.0)), texSize, ratio);
+    let w = gradeAndMap(clamp(uv + vec2<f32>(-stepUv.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), texSize, ratio);
+    let e = gradeAndMap(clamp(uv + vec2<f32>(stepUv.x, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), texSize, ratio);
+
+    let minRgb = min(c, min(min(n, s), min(w, e)));
+    let maxRgb = max(c, max(max(n, s), max(w, e)));
+    let limitMin = -minRgb / max(4.0 * maxRgb, vec3<f32>(1e-4));
+    let limitMax = -(1.0 - maxRgb) / max(4.0 * (1.0 - minRgb), vec3<f32>(1e-4));
+    let lobeRgb = max(limitMin, limitMax);
+    let peak = -0.1875 * clamp(sharpness, 0.0, 1.0);
+    let lobe = clamp(max(lobeRgb.r, max(lobeRgb.g, lobeRgb.b)), peak, 0.0);
+    return clamp((c + lobe * (n + s + w + e)) / (1.0 + 4.0 * lobe), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+@fragment fn fsOutput(in: FullscreenOut) -> @location(0) vec4<f32> {
+    let texSize = vec2<f32>(textureDimensions(scene));
+    let stepUv = vec2<f32>(abs(dpdx(in.uv.x)), abs(dpdy(in.uv.y)));
+    let ratio = texSize * stepUv;
+    var mapped = gradeAndMap(in.uv, texSize, ratio);
+    let sharpness = settings.occlusion.z;
+    if sharpness > 0.001 {
+        mapped = applyRcas(mapped, in.uv, stepUv, texSize, ratio, sharpness);
+    }
     let centered = in.uv * 2.0 - vec2<f32>(1.0);
     mapped *= 1.0 - smoothstep(0.65, 1.55, length(centered)) * settings.params.z;
     if settings.grade.w > 0.5 {
@@ -621,6 +729,7 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
         values[10] <- grade.Tint.Z
         values[12] <- settings.AmbientOcclusion.Intensity
         values[13] <- settings.AmbientOcclusion.Radius
+        values[14] <- Math.Clamp(settings.Sharpness, 0f, 1f)
         values[16] <- near
         values[17] <- far
         values[18] <- tanHalfFov

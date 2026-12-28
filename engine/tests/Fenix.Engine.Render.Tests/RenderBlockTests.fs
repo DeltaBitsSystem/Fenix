@@ -737,7 +737,7 @@ let tests =
 
                   Expect.equal
                       (renderer.Stages |> Seq.map _.Name |> List.ofSeq)
-                      [ "shadow"; "scene"; "bloom"; "output" ]
+                      [ "shadow"; "scene"; "resolve"; "bloom"; "output" ]
                       "each stage is timed")
           }
 
@@ -791,6 +791,261 @@ let tests =
                       Expect.equal (drawn |> Option.map other.ReadTexture) (Some expected) "the same bytes"
                   finally
                       IO.File.Delete path)
+          }
+
+          test "custom compute MSAA resolve preserves uniform color and tames extreme HDR fireflies" {
+              withGpu (fun gpu ->
+                  use resolve = new MsaaResolvePass(gpu)
+                  let targets = SceneTargets.create 16 16 4
+
+                  // Shader writes 0.25 on 3 samples and an extreme 1000.0 firefly on sample 0 via @builtin(sample_mask).
+                  let fireflyShader =
+                      gpu.CreateShader(
+                          "msaa firefly",
+                          """
+@vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((index << 1u) & 2u);
+    let y = f32(index & 2u);
+    return vec4<f32>(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.5, 1.0);
+}
+struct Out { @location(0) colour: vec4<f32>, @builtin(sample_mask) mask: u32 }
+@fragment fn fsSpike() -> Out { return Out(vec4<f32>(1000.0, 1000.0, 1000.0, 1.0), 1u); }
+"""
+                      )
+
+                  use _shader = fireflyShader
+                  use layout = gpu.CreatePipelineLayout("msaa firefly", [||])
+
+                  use pipeline =
+                      gpu.CreateRenderPipeline(
+                          RenderPipelineSpec.create
+                              "msaa firefly"
+                              layout
+                              fireflyShader
+                              "vs"
+                              "fsSpike"
+                              SceneTargets.hdrFormat
+                          |> RenderPipelineSpec.withDepth ReversedDepth.opaque
+                          |> RenderPipelineSpec.withSamples 4
+                      )
+
+                  use outputPass =
+                      new HdrOutputPass(
+                          gpu,
+                          TextureFormat.RGBA8Unorm,
+                          { HdrOutputSettings.Default with
+                              ToneMapping = ToneMapping.Clamp
+                              Bloom = BloomSettings.Off }
+                      )
+
+                  use target =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "msaa resolved out"
+                              16
+                              16
+                              TextureFormat.RGBA8Unorm
+                              (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
+                      )
+
+                  record
+                      gpu
+                      [ SceneTargets.draw "scene" targets (0.25, 0.25, 0.25) (fun () pass ->
+                            pass.SetPipeline pipeline
+                            pass.Draw 3)
+                        yield! resolve.Resolve targets
+                        yield! outputPass.Prepare(targets.Resolved, targets.Depth)
+                        outputPass.Present(
+                            targets.Resolved,
+                            targets.Depth,
+                            FrameTexture.output target.Format target.Width target.Height,
+                            (fun () _ -> ())
+                        ) ]
+                      (ValueSome target.View)
+
+                  let pixels = gpu.ReadTexture target
+                  let center = pixels[(8 * 16 + 8) * 4]
+                  // A naive linear hardware box resolve would average (1000 + 3*0.25)/4 = 250.2 -> clipped 255.
+                  // Karis perceptual weighting keeps the center pixel well below clipping white.
+                  Expect.isLessThan center 220uy $"Karis MSAA resolve should tame HDR firefly, got {center}"
+                  Expect.isGreaterThan center 100uy $"base gray 0.25 stays preserved, got {center}")
+          }
+
+          test "HdrOutputPass RCAS boosts local edge contrast while leaving flat regions unchanged" {
+              withGpu (fun gpu ->
+                  use source =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "rcas source"
+                              16
+                              16
+                              SceneTargets.hdrFormat
+                              (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
+                      )
+
+                  let values = Array.zeroCreate<float32> (16 * 16 * 4)
+
+                  for y in 0..15 do
+                      for x in 0..15 do
+                          let v = if x < 8 then 0.20f else 0.45f
+                          let o = (y * 16 + x) * 4
+                          values[o] <- v
+                          values[o + 1] <- v
+                          values[o + 2] <- v
+                          values[o + 3] <- 1f
+
+                  source.WriteMip(0, ReadOnlySpan(halfBytes values))
+
+                  use target =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "rcas output"
+                              16
+                              16
+                              TextureFormat.RGBA8Unorm
+                              (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
+                      )
+
+                  let baseSettings =
+                      { HdrOutputSettings.Default with
+                          ToneMapping = ToneMapping.Clamp
+                          Bloom = BloomSettings.Off
+                          Sharpness = 0f }
+
+                  use pass = new HdrOutputPass(gpu, TextureFormat.RGBA8Unorm, baseSettings)
+                  present gpu pass source None target
+                  let soft = gpu.ReadTexture target
+
+                  pass.Settings <- { baseSettings with Sharpness = 0.8f }
+                  present gpu pass source None target
+                  let sharp = gpu.ReadTexture target
+
+                  let flatSoft = soft[(8 * 16 + 2) * 4]
+                  let flatSharp = sharp[(8 * 16 + 2) * 4]
+                  Expect.equal flatSharp flatSoft "flat area is untouched by RCAS"
+
+                  let diffSoft = int soft[(8 * 16 + 8) * 4] - int soft[(8 * 16 + 7) * 4]
+                  let diffSharp = int sharp[(8 * 16 + 8) * 4] - int sharp[(8 * 16 + 7) * 4]
+                  Expect.isGreaterThan diffSharp diffSoft "RCAS increases local contrast across the edge")
+          }
+
+          test "HdrOutputPass Lanczos downsampling cleanly reduces a 2x supersampled scene" {
+              withGpu (fun gpu ->
+                  use source =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "ssaa source"
+                              16
+                              16
+                              SceneTargets.hdrFormat
+                              (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
+                      )
+
+                  let values = Array.zeroCreate<float32> (16 * 16 * 4)
+
+                  for y in 0..15 do
+                      for x in 0..15 do
+                          let v = if x < 8 then 0.1f else 0.8f
+                          let o = (y * 16 + x) * 4
+                          values[o] <- v
+                          values[o + 1] <- v
+                          values[o + 2] <- v
+                          values[o + 3] <- 1f
+
+                  source.WriteMip(0, ReadOnlySpan(halfBytes values))
+
+                  use target =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "ssaa output"
+                              8
+                              8
+                              TextureFormat.RGBA8Unorm
+                              (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
+                      )
+
+                  use pass =
+                      new HdrOutputPass(
+                          gpu,
+                          TextureFormat.RGBA8Unorm,
+                          { HdrOutputSettings.Default with
+                              ToneMapping = ToneMapping.Clamp
+                              Bloom = BloomSettings.Off }
+                      )
+
+                  present gpu pass source None target
+                  let pixels = gpu.ReadTexture target
+                  let left = pixels[(4 * 8 + 1) * 4]
+                  let right = pixels[(4 * 8 + 6) * 4]
+                  Expect.isLessThan left 110uy $"dark side downsamples accurately, got {left}"
+                  Expect.isGreaterThan right 210uy $"bright side downsamples accurately, got {right}")
+          }
+
+          test "TemporalUpscalePass upscales HDR cleanly, accumulates history and drops it on Reset" {
+              withGpu (fun gpu ->
+                  use temporal = new TemporalUpscalePass(gpu)
+
+                  use outputPass =
+                      new HdrOutputPass(
+                          gpu,
+                          TextureFormat.RGBA8Unorm,
+                          { HdrOutputSettings.Default with
+                              ToneMapping = ToneMapping.Clamp
+                              Bloom = BloomSettings.Off }
+                      )
+
+                  use target =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "temporal output"
+                              16
+                              16
+                              TextureFormat.RGBA8Unorm
+                              (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
+                      )
+
+                  let vp =
+                      Matrix4x4.CreateLookAt(Vector3(0f, 2f, 5f), Vector3.Zero, Vector3.UnitY)
+                      * Projection.reversed (Matrix4x4.CreatePerspectiveFieldOfView(1f, 1f, 0.1f, 100f))
+
+                  let mutable inv = Matrix4x4.Identity
+                  Matrix4x4.Invert(vp, &inv) |> ignore
+
+                  let runFrame (r, g, b) =
+                      let targets = SceneTargets.create 8 8 1
+                      let jitter = temporal.NextJitter()
+                      temporal.PrepareFrame(vp, inv, jitter, 8, 8, 16, 16, 0.1f, 100f)
+
+                      let upscaled, tPasses =
+                          temporal.Resolve(targets.Resolved, targets.Depth, None, 16, 16)
+
+                      record
+                          gpu
+                          [ SceneTargets.draw "scene" targets (r, g, b) (fun () _ -> ())
+                            yield! tPasses
+                            yield! outputPass.Prepare(upscaled, targets.Depth)
+                            outputPass.Present(
+                                upscaled,
+                                targets.Depth,
+                                FrameTexture.output target.Format target.Width target.Height,
+                                (fun () _ -> ())
+                            ) ]
+                          (ValueSome target.View)
+
+                      gpu.ReadTexture target
+
+                  // Two warm frames of uniform green, then cut to pure red after Reset().
+                  let green1 = runFrame (0.0, 0.5, 0.0)
+                  let green2 = runFrame (0.0, 0.5, 0.0)
+                  let center = (8 * 16 + 8) * 4
+                  Expect.isGreaterThan green1[center + 1] 160uy "frame 1 writes green"
+                  Expect.isGreaterThan green2[center + 1] 160uy "frame 2 accumulates green cleanly"
+                  Expect.isLessThan green2[center] 8uy "no red contamination"
+
+                  temporal.Reset()
+                  let cut = runFrame (0.6, 0.0, 0.0)
+                  Expect.isGreaterThan cut[center] 180uy "after Reset, new red scene appears immediately"
+                  Expect.isLessThan cut[center + 1] 8uy "after Reset, zero green ghosting remains")
           } ]
 
 [<EntryPoint>]

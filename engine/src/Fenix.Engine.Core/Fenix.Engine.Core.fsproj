@@ -18,6 +18,8 @@
     <Compile Include="Meshes.fs" />
     <Compile Include="MeshSimplifier.fs" />
     <Compile Include="DetailLevel.fs" />
+    <Compile Include="TemporalJitter.fs" />
+    <Compile Include="DynamicResolution.fs" />
     <Compile Include="Skeleton.fs" />
     <Compile Include="Inertializer.fs" />
     <Compile Include="MotionIndex.fs" />

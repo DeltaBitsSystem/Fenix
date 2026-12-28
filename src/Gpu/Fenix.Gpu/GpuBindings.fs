@@ -82,6 +82,9 @@ module BindGroupLayouts =
     let unfilterableTexture2d binding visibility =
         texture binding visibility TextureSampleType.UnfilterableFloat TextureViewDimension.D2 false
 
+    let multisampledTexture2d binding visibility =
+        texture binding visibility TextureSampleType.UnfilterableFloat TextureViewDimension.D2 true
+
     let textureArray binding visibility =
         texture binding visibility TextureSampleType.Float TextureViewDimension.D2Array false
 

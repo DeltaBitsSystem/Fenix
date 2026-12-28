@@ -1,6 +1,5 @@
 namespace Fenix.Engine.Render.WebGPU
 
-open Fenix.Engine.Core
 open Fenix.Gpu
 
 /// GPU side of reversed depth (see `Projection.reverseDepth`): a float buffer cleared to 0 where
@@ -21,16 +20,22 @@ module ReversedDepth =
     /// Full-screen backgrounds drawn at the far plane (depth 0) after opaque geometry.
     let background = DepthStencilSpec.depth format false nearerOrEqual
 
-/// What a scene is drawn into: HDR color, the single-sample picture later passes read, and reversed depth.
-/// Without multisampling `Color` and `Resolved` are the same texture.
+/// What a scene is drawn into: HDR color, the single-sample picture later passes read, reversed
+/// depth, and an optional dynamic-actor screen velocity attachment. Without multisampling `Color`
+/// and `Resolved` are the same texture.
 type SceneTargets =
     { Color: FrameTexture
       Resolved: FrameTexture
-      Depth: FrameTexture }
+      Depth: FrameTexture
+      Velocity: FrameTexture option }
 
 [<RequireQualifiedAccess>]
 module SceneTargets =
     let hdrFormat = TextureFormat.RGBA16Float
+    let velocityFormat = TextureFormat.RG16Float
+
+    /// Sentinel stored in velocity targets for pixels whose motion should come from camera depth reprojection.
+    let staticVelocity = 100.0
 
     let create width height samples =
         let resolved = FrameTexture.transient "scene" hdrFormat width height
@@ -41,16 +46,23 @@ module SceneTargets =
             else
                 resolved
           Resolved = resolved
-          Depth = FrameTexture.multisampled "scene depth" ReversedDepth.format width height samples }
+          Depth = FrameTexture.multisampled "scene depth" ReversedDepth.format width height samples
+          Velocity = None }
 
-    /// The pass that draws the scene, both attachments cleared.
+    let createWithVelocity width height samples =
+        let targets = create width height samples
+
+        { targets with
+            Velocity = Some(FrameTexture.multisampled "scene velocity" velocityFormat width height samples) }
+
+    /// The pass that draws the scene, clearing all attachments. When `samples > 1`, `Color` stays
+    /// multisampled so `MsaaResolvePass` resolves it with perceptual Karis + Blackman-Harris filtering
+    /// rather than a linear-HDR hardware box resolve.
     let draw name (targets: SceneTargets) (r, g, b) record =
-        let color = FrameColor.clear targets.Color r g b 1.0
+        let colors =
+            [ FrameColor.clear targets.Color r g b 1.0
+              match targets.Velocity with
+              | Some velocity -> FrameColor.clear velocity staticVelocity staticVelocity 0.0 0.0
+              | None -> () ]
 
-        let color =
-            if targets.Color = targets.Resolved then
-                color
-            else
-                FrameColor.resolvedInto targets.Resolved color
-
-        FramePass.draw name [ color ] (Some(FrameDepth.clear targets.Depth ReversedDepth.clear)) record
+        FramePass.draw name colors (Some(FrameDepth.clear targets.Depth ReversedDepth.clear)) record

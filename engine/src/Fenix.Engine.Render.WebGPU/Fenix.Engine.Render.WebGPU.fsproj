@@ -5,6 +5,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="ReversedDepth.fs" />
+    <Compile Include="SpecularAa.fs" />
+    <Compile Include="MsaaResolvePass.fs" />
+    <Compile Include="TemporalUpscalePass.fs" />
     <Compile Include="DirectionalShadowPass.fs" />
     <Compile Include="HdrOutputPass.fs" />
     <Compile Include="SkinPalette.fs" />

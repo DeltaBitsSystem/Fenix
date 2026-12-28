@@ -5,7 +5,8 @@ namespace Fenix.Engine.Render.WebGPU
 /// reversed depth (near 1, far 0); color output is scene-linear HDR for `HdrOutputPass`.
 module internal SceneShader =
     let source =
-        """
+        SpecularAa.wgsl
+        + """
 struct FrameUniforms {
     viewProjection: mat4x4<f32>,
     cameraPosition: vec4<f32>,
@@ -269,7 +270,7 @@ fn cube_fragment(input: CubeOutput) -> @location(0) vec4<f32> {
 
     let sampledMetallicRoughness = textureSample(metallicRoughnessTexture, metallicRoughnessSampler, input.uv);
     let metallic = clamp(object.tint.w * sampledMetallicRoughness.b, 0.0, 1.0);
-    let roughness = clamp(object.params.w * sampledMetallicRoughness.g, 0.04, 1.0);
+    let roughness = specularRoughness(clamp(object.params.w * sampledMetallicRoughness.g, 0.04, 1.0), N);
     let occlusion = mix(1.0, textureSample(occlusionTexture, occlusionSampler, input.uv).r, object.params2.y);
     let emissive = object.params.rgb * textureSample(emissiveTexture, emissiveSampler, input.uv).rgb;
 

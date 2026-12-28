@@ -166,6 +166,7 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
             )
         )
 
+    let msaaResolve = owner.Own(new MsaaResolvePass(gpu))
     let output = owner.Own(new HdrOutputPass(gpu, targetFormat, settings.Output))
 
     let solidTexture label format (pixel: byte[]) =
@@ -538,6 +539,7 @@ type WebGpuSceneRenderer(gpu: GpuDevice, sceneAt: TimeSpan -> Scene, settings: S
               // The sky covers every pixel the scene leaves, so what the target is cleared to never shows.
               SceneTargets.draw "scene" targets (0.0, 0.0, 0.0) drawScene
               |> FramePass.reading (if key.Shadow then shadow.Received else [])
+              yield! msaaResolve.Resolve targets
               yield! output.Prepare(targets.Resolved, targets.Depth)
               output.Present(targets.Resolved, targets.Depth, target, (fun _ _ -> ())) ]
 
