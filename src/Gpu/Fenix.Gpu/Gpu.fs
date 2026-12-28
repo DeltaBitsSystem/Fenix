@@ -263,10 +263,11 @@ type GpuDevice
         descriptor.Label <- arena.Text label
         descriptor.Type <- Wgpu.QueryType.Timestamp
         descriptor.Count <- uint32 count
+        let descriptorPtr = arena.One descriptor
 
         let handle =
             validated label (fun message -> creationFailed $"queries '{label}'" message) Wgpu.querySetRelease (fun () ->
-                Wgpu.deviceCreateQuerySet (device, &&descriptor))
+                Wgpu.deviceCreateQuerySet (device, descriptorPtr))
 
         new GpuQuerySet(handle, label, count, tracker)
 

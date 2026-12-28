@@ -203,6 +203,8 @@ type GpuPassTimer private (gpu: GpuDevice, queries: GpuQuerySet, resolve: GpuBuf
 
                     (slot.Readback :> IDisposable).Dispose()
 
+                // Drain pending map callbacks for destroyed readback buffers while `callbacks` is still alive.
+                gpu.Poll true
                 (resolve :> IDisposable).Dispose()
                 (queries :> IDisposable).Dispose()
                 GC.KeepAlive callbacks
