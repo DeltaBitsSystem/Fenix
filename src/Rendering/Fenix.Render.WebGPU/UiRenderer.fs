@@ -1105,16 +1105,70 @@ type WebGpuUiRenderer
                 pathVertices.Add color.Z
                 pathVertices.Add color.W
 
-            batchCount <- batchCount + 1
+            let items = currentLayerItems ()
+            let scissor = currentScissor ()
 
-            currentLayerItems()
-                .Add(
+            // Lines and turned rectangles come in runs, which go to the GPU as one draw.
+            match
+                (if items.Count > 0 then
+                     ValueSome items[items.Count - 1]
+                 else
+                     ValueNone)
+            with
+            | ValueSome(DrawPath last) when
+                last.FirstVertex + last.VertexCount = first
+                && last.Scissor = scissor
+                && last.ClipDepth = state.ClipDepth
+                ->
+                items[items.Count - 1] <-
+                    DrawPath
+                        { last with
+                            VertexCount = last.VertexCount + positions.Length }
+            | _ ->
+                batchCount <- batchCount + 1
+
+                items.Add(
                     DrawPath
                         { FirstVertex = first
                           VertexCount = positions.Length
-                          Scissor = currentScissor ()
+                          Scissor = scissor
                           ClipDepth = state.ClipDepth }
                 )
+
+    /// A quad instance is always upright, so a rectangle that a transform turns is drawn as triangles.
+    let isTurned () =
+        let m = state.Transform
+        not ((m.M12 = 0f && m.M21 = 0f) || (m.M11 = 0f && m.M22 = 0f))
+
+    let addTurnedRect (rect: Rect) (color: Vector4) =
+        let p0 = (rect.X, rect.Y)
+        let p1 = (rect.Right, rect.Y)
+        let p2 = (rect.Right, rect.Bottom)
+        let p3 = (rect.X, rect.Bottom)
+        appendPathTriangles [| p0; p1; p2; p0; p2; p3 |] color
+
+    let addTurnedBorder (rect: Rect) (stroke: StrokeStyle) =
+        let width = min stroke.Width (min rect.Width rect.Height / 2f)
+        let color = colorToVector stroke.Color
+
+        if width > 0f then
+            addTurnedRect { rect with Height = width } color
+
+            addTurnedRect
+                { rect with
+                    Y = rect.Bottom - width
+                    Height = width }
+                color
+
+            let side =
+                { rect with
+                    Y = rect.Y + width
+                    Width = width
+                    Height = rect.Height - 2f * width }
+
+            addTurnedRect side color
+
+            addTurnedRect { side with X = rect.Right - width } color
 
     let addStroke (rect: Rect) (radius: float32) (stroke: StrokeStyle) =
         if stroke.Width > 0f then
@@ -2569,10 +2623,16 @@ type WebGpuUiRenderer
 
         member _.DrawRect(rect, fill, stroke) =
             if rect.Width > 0f && rect.Height > 0f then
-                fill
-                |> Option.iter (fun style -> addShape rect 0f (colorToVector style.Color) 0f 0f 0f)
+                if isTurned () then
+                    fill
+                    |> Option.iter (fun style -> addTurnedRect rect (colorToVector style.Color))
 
-                stroke |> Option.iter (fun style -> addStroke rect 0f style)
+                    stroke |> Option.iter (addTurnedBorder rect)
+                else
+                    fill
+                    |> Option.iter (fun style -> addShape rect 0f (colorToVector style.Color) 0f 0f 0f)
+
+                    stroke |> Option.iter (fun style -> addStroke rect 0f style)
 
         member _.DrawRoundedRect(rect, radius, fill, stroke) =
             if rect.Width > 0f && rect.Height > 0f then

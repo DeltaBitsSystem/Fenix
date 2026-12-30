@@ -732,4 +732,29 @@ let tests =
                   ))
               <| fun frame ->
                   expectPixel frame 60 45 (0, 0, 0, 255) 2
-                  expectPixel frame 36 45 (255, 255, 255, 255) 2) ]
+                  expectPixel frame 36 45 (255, 255, 255, 255) 2)
+
+          test "a rectangle turns with the transform" {
+              withFrame 100 100 (fun canvas ->
+                  canvas.Clear Color.White
+
+                  canvas.PushTransform(
+                      System.Numerics.Matrix3x2.CreateRotation(MathF.PI / 4f)
+                      * System.Numerics.Matrix3x2.CreateTranslation(50f, 50f)
+                  )
+
+                  canvas.DrawRect(
+                      rect -40f -5f 80f 10f,
+                      fill (Color.rgb 0uy 0uy 0uy),
+                      Some
+                          { Width = 2f
+                            Color = Color.rgb 255uy 0uy 0uy }
+                  )
+
+                  canvas.PopTransform())
+              <| fun frame ->
+                  expectPixel frame 50 50 (0, 0, 0, 255) 2
+                  expectPixel frame 70 70 (0, 0, 0, 255) 2
+                  expectPixel frame 70 30 (255, 255, 255, 255) 2
+                  expectPixel frame 53 47 (255, 0, 0, 255) 40
+          } ]
