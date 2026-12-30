@@ -1,6 +1,7 @@
 module Fenix.Platform.Tests.AudioTests
 
 open System
+open System.Numerics
 open Expecto
 open System.Runtime.InteropServices
 open Fenix.Platform
@@ -16,6 +17,41 @@ let private render (mixer: AudioMixer) frames =
     let output = Array.zeroCreate<float32> (2 * frames)
     mixer.Render(Span output)
     output
+
+/// A tone at a real sample rate, where filters have room to work.
+let private hifi = 48000
+
+let private tone (frequency: float32) seconds =
+    { SampleRate = hifi
+      Samples =
+        Array.init (int (seconds * float hifi)) (fun index ->
+            0.5f * MathF.Sin(2f * MathF.PI * frequency * float32 index / float32 hifi)) }
+
+/// Loudness of one side after the first tenth of a second.
+let private loudness side (output: float32[]) =
+    let from = output.Length / 20
+    let mutable sum = 0f
+
+    for frame in from .. output.Length / 2 - 1 do
+        sum <- sum + output[2 * frame + side] * output[2 * frame + side]
+
+    MathF.Sqrt(sum / float32 (output.Length / 2 - from))
+
+let private heardThrough filter frequency =
+    let mixer = AudioMixer hifi
+
+    mixer.Play(
+        tone frequency 1.,
+        { PlayOptions.Default with
+            Filter = filter }
+    )
+    |> ignore
+
+    loudness 0 (render mixer 24000)
+
+let private at position =
+    { PlayOptions.Default with
+        Place = ValueSome { Position = position; Reach = 10f } }
 
 [<DllImport("SDL3", CallingConvention = CallingConvention.Cdecl)>]
 extern bool private SDL_SetHint(string name, string value)
@@ -110,15 +146,170 @@ let tests =
               Expect.equal (render mixer 20 |> Array.max) 0f "after the few milliseconds it takes to fall"
           }
 
+          test "a low-pass keeps the lows and takes the highs, a high-pass the opposite" {
+              let low = heardThrough (AudioFilter.Below 500f)
+              let high = heardThrough (AudioFilter.Above 2000f)
+              let plain = heardThrough AudioFilter.Open 100f
+
+              Expect.floatClose
+                  Accuracy.medium
+                  (float plain)
+                  (0.25 * sqrt 0.5 * sqrt 2.)
+                  "an open filter changes nothing"
+
+              Expect.isGreaterThan (low 100f) (plain * 0.95f) "lows pass"
+              Expect.isLessThan (low 4000f) (plain * 0.05f) "highs do not"
+              Expect.isGreaterThan (high 8000f) (plain * 0.9f) "highs pass"
+              Expect.isLessThan (high 200f) (plain * 0.05f) "lows do not"
+          }
+
+          test "a filter glides while the sound plays, without a click" {
+              let mixer = AudioMixer hifi
+              let voice = mixer.Play(tone 3000f 2., PlayOptions.Default)
+              let before = loudness 0 (render mixer 9600)
+              mixer.SetFilter(voice, AudioFilter.Below 300f)
+              let change = render mixer 4800
+              let after = loudness 0 (render mixer 9600)
+              Expect.isLessThan after (before * 0.05f) "muffled"
+
+              let jumps =
+                  [ for frame in 1..4799 -> abs (change[2 * frame] - change[2 * (frame - 1)]) ]
+
+              Expect.isLessThan (List.max jumps) 0.16f "no step larger than the tone's own"
+              mixer.SetFilter(voice, AudioFilter.Open)
+              render mixer 9600 |> ignore
+              Expect.floatClose Accuracy.low (float (loudness 0 (render mixer 9600))) (float before) "and back"
+          }
+
+          test "extreme cutoffs stay stable" {
+              for cutoff in [ 0f; 1f; 23999f; 1e9f; nanf ] do
+                  for filter in [ AudioFilter.Below cutoff; AudioFilter.Above cutoff ] do
+                      let level = heardThrough filter 1000f
+                      Expect.isTrue (Single.IsFinite level && level < 0.6f) $"{filter} gives {level}"
+          }
+
+          test "a place decides loudness, side, delay and tone" {
+              let listener = AudioListener.Default
+
+              let cues position =
+                  Hearing.cues listener 1f { Position = position; Reach = 10f }
+
+              let ahead = cues (Vector3(0f, 0f, 10f))
+              Expect.floatClose Accuracy.medium (float ahead.Left) (0.5 * sqrt 0.5) "half as loud at its reach"
+              Expect.equal ahead.Left ahead.Right "the same in both ears"
+              let right = cues (Vector3(10f, 0f, 0f))
+              Expect.isGreaterThan right.Right (right.Left * 2f) "louder on its side"
+              Expect.equal right.RightDelay 0f "first on its side"
+              Expect.floatClose Accuracy.medium (float right.LeftDelay) (float Hearing.maxDelay) "later on the other"
+              Expect.isLessThan right.LeftCutoff (right.RightCutoff * 0.2f) "and duller"
+              let behind = cues (Vector3(0f, 0f, -10f))
+              Expect.isLessThan behind.LeftCutoff (ahead.LeftCutoff * 0.5f) "what is behind is duller"
+              let inside = cues Vector3.Zero
+              Expect.equal inside.LeftDelay 0f "a sound in the head has no side"
+          }
+
+          test "the far ear hears the same sound later" {
+              let mixer = AudioMixer hifi
+
+              let clip =
+                  { SampleRate = hifi
+                    Samples = Array.create 400 0.5f }
+
+              mixer.Play(clip, at (Vector3(5f, 0f, 0f))) |> ignore
+              let output = render mixer 600
+
+              let first side =
+                  Seq.findIndex (fun frame -> abs output[2 * frame + side] > 1e-4f) (seq { 0..599 })
+
+              let delay = first 0 - first 1
+              Expect.isTrue (delay >= 28 && delay <= 34) $"some 32 samples, got {delay}"
+              Expect.equal mixer.ActiveVoices 0 "and the voice ends after both"
+          }
+
+          test "a placed sound follows the head and its own movement" {
+              let mixer = AudioMixer hifi
+              let voice = mixer.Play(tone 400f 4., at (Vector3(3f, 0f, 0f)))
+              let output = render mixer 9600
+              Expect.isGreaterThan (loudness 1 output) (loudness 0 output) "starts on the right"
+
+              mixer.Listener <-
+                  { AudioListener.Default with
+                      Right = -Vector3.UnitX
+                      Forward = -Vector3.UnitZ }
+
+              render mixer 4800 |> ignore
+              let output = render mixer 9600
+              Expect.isGreaterThan (loudness 0 output) (loudness 1 output) "the head turned around"
+              mixer.Move(voice, Vector3(-300f, 0f, 0f))
+              render mixer 4800 |> ignore
+              Expect.isLessThan (loudness 1 (render mixer 9600)) 0.01f "it went away"
+          }
+
+          test "each bus has its own gain and filter" {
+              let play bus =
+                  let mixer = AudioMixer hifi
+                  mixer.SetBusGain(AudioBus.Music, 0f)
+                  mixer.SetBusFilter(AudioBus.Ambience, AudioFilter.Below 200f)
+                  mixer.Play(tone 3000f 1., { PlayOptions.Default with Bus = bus }) |> ignore
+                  render mixer 4800 |> ignore
+                  loudness 0 (render mixer 9600)
+
+              Expect.isLessThan (play AudioBus.Music) 1e-5f "silenced"
+              Expect.isLessThan (play AudioBus.Ambience) (play AudioBus.Effects * 0.05f) "muffled"
+
+              Expect.floatClose
+                  Accuracy.low
+                  (float (play AudioBus.Interface))
+                  (float (play AudioBus.Effects))
+                  "untouched"
+          }
+
+          test "deafness muffles the world, spares the interface and wears off" {
+              let after bus seconds =
+                  let mixer = AudioMixer hifi
+                  mixer.Play(tone 5000f 4., { PlayOptions.Default with Bus = bus }) |> ignore
+                  mixer.Deafen(1f, 1f)
+                  render mixer (int (seconds * float hifi)) |> ignore
+                  loudness 0 (render mixer 4800)
+
+              let normal = 0.25f
+              Expect.isLessThan (after AudioBus.Effects 0.05) (normal * 0.3f) "muffled at once"
+              Expect.isGreaterThan (after AudioBus.Interface 0.05) (normal * 0.9f) "the interface is not"
+              Expect.isGreaterThan (after AudioBus.Effects 1.6) (normal * 0.95f) "back to normal"
+              let mixer = AudioMixer hifi
+              mixer.Deafen(1f, 4f)
+              mixer.Deafen(0.2f, 0.1f)
+              Expect.equal mixer.Deafness 1f "a small one does not shorten a big one"
+              render mixer (2 * hifi) |> ignore
+              Expect.isGreaterThan mixer.Deafness 0.4f "still going"
+              mixer.Recover()
+              Expect.equal mixer.Deafness 0f "healed"
+          }
+
           test "rendering allocates nothing" {
               let mixer = AudioMixer rate
               mixer.Play(constant 1.0, { PlayOptions.Default with Loop = true }) |> ignore
+
+              mixer.Play(
+                  constant 1.0,
+                  { at (Vector3(2f, 0f, 1f)) with
+                      Loop = true
+                      Filter = AudioFilter.Below 200f
+                      Bus = AudioBus.Ambience }
+              )
+              |> ignore
+
               let output = Array.zeroCreate<float32> 200
 
               let allocated () =
+                  mixer.Deafen(1f, 30f)
                   let before = GC.GetAllocatedBytesForCurrentThread()
 
-                  for _ in 1..100 do
+                  for index in 1..100 do
+                      mixer.Listener <-
+                          { AudioListener.Default with
+                              Position = Vector3(float32 index, 0f, 0f) }
+
                       mixer.Render(Span output)
 
                   GC.GetAllocatedBytesForCurrentThread() - before
