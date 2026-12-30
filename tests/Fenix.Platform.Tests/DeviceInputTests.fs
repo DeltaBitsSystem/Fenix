@@ -101,6 +101,64 @@ let tests =
               Expect.isLessThan (GC.GetAllocatedBytesForCurrentThread() - before) 1000L "under a byte per cycle"
           }
 
+          test "every named key has its own name" {
+              let named =
+                  [ 4..101 ] @ [ 104..115 ] @ [ 224..231 ] |> List.map Scancode.displayName
+
+              Expect.equal (List.distinct named).Length named.Length "no two keys share a name"
+
+              Expect.isFalse
+                  (named
+                   |> List.exists (fun name -> name.StartsWith("Key ", StringComparison.Ordinal)))
+                  "none is left as a number"
+
+              Expect.equal (Scancode.displayName Scancode.leftControl) "Left Ctrl" "a modifier"
+              Expect.equal (Scancode.displayName Scancode.f12) "F12" "a function key"
+              Expect.equal (Scancode.displayName Scancode.digit0) "0" "a digit"
+              Expect.equal (Scancode.displayName 200) "Key 200" "an unnamed key still shows something"
+              Expect.equal (Scancode.displayName -1) "Key -1" "and so does a code out of range"
+          }
+
+          test "a binding survives the settings file" {
+              for binding in
+                  [ DeviceBinding.Key Scancode.w
+                    DeviceBinding.Key Scancode.rightAlt
+                    DeviceBinding.Button MouseButton.forward
+                    DeviceBinding.WheelUp
+                    DeviceBinding.WheelDown ] do
+                  Expect.equal (DeviceBinding.tryParse (DeviceBinding.format binding)) (ValueSome binding) "round trip"
+
+              for text in [ ""; "key:"; "key:x"; "key:-4"; "key:9999"; "button:0"; "wheel:left"; "W" ] do
+                  Expect.equal (DeviceBinding.tryParse text) ValueNone text
+          }
+
+          test "capture takes the next press and nothing else" {
+              let after kind code =
+                  DeviceBinding.capture (transition kind code)
+
+              Expect.equal (after DeviceInputKind.ButtonUp MouseButton.left) BindingCapture.Waiting "a release"
+              Expect.equal (DeviceBinding.capture (DeviceInput.motion 3f 1f 0L)) BindingCapture.Waiting "motion"
+              Expect.equal (after DeviceInputKind.KeyDown Scancode.escape) BindingCapture.Cancelled "escape"
+              Expect.equal (after DeviceInputKind.Released 0) BindingCapture.Cancelled "the window lost the focus"
+
+              Expect.equal
+                  (after DeviceInputKind.KeyDown Scancode.leftAlt)
+                  (BindingCapture.Captured(DeviceBinding.Key Scancode.leftAlt))
+                  "a modifier on its own"
+
+              Expect.equal
+                  (after DeviceInputKind.ButtonDown MouseButton.back)
+                  (BindingCapture.Captured(DeviceBinding.Button MouseButton.back))
+                  "a side button"
+
+              Expect.equal
+                  (DeviceBinding.capture
+                      { transition DeviceInputKind.Wheel 0 with
+                          DeltaY = -1f })
+                  (BindingCapture.Captured DeviceBinding.WheelDown)
+                  "the wheel"
+          }
+
           test "a frame limit keeps the average rate and forgives a stall" {
               Expect.equal (FramePace.next 100L 1000L 1020L) 1100L "a late frame does not shift the next ones"
               Expect.equal (FramePace.next 100L 1000L 5000L) 5100L "a stall is not recovered with a burst"
