@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Fenix.Engine.Render.WebGPU: composable WebGPU 3D blocks (reversed depth, HDR targets, directional shadows, bloom and tone mapping, skin palettes) and a scene renderer built on them.</Description>
+    <Description>Fenix.Engine.Render.WebGPU: composable WebGPU 3D blocks (reversed depth, HDR targets, directional and soft shadows, point lights, soft particles, bloom and tone mapping, skin palettes) and a scene renderer built on them.</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
@@ -9,6 +9,8 @@
     <Compile Include="MsaaResolvePass.fs" />
     <Compile Include="TemporalUpscalePass.fs" />
     <Compile Include="DirectionalShadowPass.fs" />
+    <Compile Include="PointLights.fs" />
+    <Compile Include="ReceiverShaders.fs" />
     <Compile Include="HdrOutputPass.fs" />
     <Compile Include="SkinPalette.fs" />
     <Compile Include="Shaders.fs" />

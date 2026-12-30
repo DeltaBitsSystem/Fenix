@@ -34,6 +34,8 @@ type ColorGrade =
           Tint = Vector3.One
           Vignette = 0f }
 
+/// Bloom comes from pixels brighter than `Threshold`. A scene pixel whose alpha is above 2 glows
+/// whatever its brightness, fully at 3, so a small lamp can glow in a scene where white walls do not.
 type BloomSettings =
     {
         Enabled: bool
@@ -70,12 +72,16 @@ type AmbientOcclusionSettings =
         Intensity: float32
         /// World-space sampling radius.
         Radius: float32
+        /// Nothing nearer than this takes part. Arms and tools drawn into a slice of depth of their own
+        /// have no true place in the world, and would shade the walls behind them.
+        Nearest: float32
     }
 
     static member Default =
         { Enabled = true
           Intensity = 0.75f
-          Radius = 0.5f }
+          Radius = 0.5f
+          Nearest = 0f }
 
     static member Off =
         { AmbientOcclusionSettings.Default with
@@ -97,6 +103,32 @@ type HdrOutputSettings =
           Bloom = BloomSettings.Default
           AmbientOcclusion = AmbientOcclusionSettings.Off
           Sharpness = 0f }
+
+/// What a single frame adds over the settled look. Setting it writes a uniform and allocates nothing.
+[<Struct>]
+type HdrFrameEffects =
+    {
+        /// Light added to every pixel before the display curve, as from a glare in the eyes.
+        Glare: Vector3
+        /// Colour that covers the finished image.
+        Flash: Vector3
+        /// How much of the image `Flash` covers, 0 to 1.
+        FlashAmount: float32
+        /// Colour of the vignette that grows from the borders.
+        EdgeColor: Vector3
+        /// How far the vignette covers each border, 0 to 1: left, right, top and bottom.
+        Edges: Vector4
+        /// Radius in pixels of a blur over the scene, 0 for none.
+        Blur: float32
+    }
+
+    static member None =
+        { Glare = Vector3.Zero
+          Flash = Vector3.One
+          FlashAmount = 0f
+          EdgeColor = Vector3.Zero
+          Edges = Vector4.Zero
+          Blur = 0f }
 
 [<RequireQualifiedAccess>]
 type internal DepthInput =
@@ -158,7 +190,9 @@ fn downsample13(uv: vec2<f32>) -> vec3<f32> {
     let brightness = max(colour.r, max(colour.g, colour.b));
     let knee = max(step.params.y, 1e-4);
     let soft = clamp(brightness - step.params.x + knee, 0.0, 2.0 * knee);
-    let contribution = max(soft * soft / (4.0 * knee), brightness - step.params.x) / max(brightness, 1e-4);
+    let bright = max(soft * soft / (4.0 * knee), brightness - step.params.x) / max(brightness, 1e-4);
+    let marked = clamp(textureSampleLevel(source, linearClamp, in.uv, 0.0).a - 2.0, 0.0, 1.0);
+    let contribution = max(bright, marked);
     return vec4<f32>(min(colour * max(contribution, 0.0), vec3<f32>(64.0)), 1.0);
 }
 
@@ -190,10 +224,17 @@ struct OutputSettings {
     grade: vec4<f32>,
     // xyz: tint
     tint: vec4<f32>,
-    // x: occlusion intensity, y: world radius, z: RCAS sharpness
+    // x: occlusion intensity, y: world radius, z: RCAS sharpness, w: blur radius in pixels
     occlusion: vec4<f32>,
     // x: near, y: far, z: tan(fovY / 2), w: aspect
     projection: vec4<f32>,
+    // xyz: light, w: nearest depth that occludes
+    glare: vec4<f32>,
+    // w: amount
+    flash: vec4<f32>,
+    edgeColor: vec4<f32>,
+    // left, right, top, bottom
+    edges: vec4<f32>,
 }
 
 fn linearDepth(reversed: f32) -> f32 {
@@ -307,7 +348,8 @@ fn surfaceTangent(pixel: vec2<i32>, p: vec3<f32>, axis: vec2<i32>) -> vec3<f32> 
     let pixel = vec2<i32>(in.position.xy);
     let p = viewPosition(pixel);
     let depth = -p.z;
-    if depth >= settings.projection.y * 0.999 { return vec4<f32>(1.0, depth, 0.0, 1.0); }
+    let nearest = settings.glare.w;
+    if depth >= settings.projection.y * 0.999 || depth < nearest { return vec4<f32>(1.0, depth, 0.0, 1.0); }
     let normal = normalize(cross(surfaceTangent(pixel, p, vec2<i32>(0, 1)), surfaceTangent(pixel, p, vec2<i32>(1, 0))));
     let tolerance = CONTACT_FLOOR + PLANE_TOLERANCE * depth;
     let radius = settings.occlusion.y;
@@ -323,12 +365,13 @@ fn surfaceTangent(pixel: vec2<i32>, p: vec3<f32>, axis: vec2<i32>) -> vec3<f32> 
         let fi = f32(i);
         let angle = fi * 2.3999632 + rotation;
         let r = screenRadius * sqrt((fi + (part + 0.5) / 16.0) / f32(TAPS));
-        let v = viewPosition(pixel + vec2<i32>(round(vec2<f32>(cos(angle), sin(angle)) * r))) - p;
+        let q = viewPosition(pixel + vec2<i32>(round(vec2<f32>(cos(angle), sin(angle)) * r)));
+        let v = q - p;
         let distance = length(v);
         let range = 1.0 - smoothstep(radius * 0.5, radius * 1.5, distance);
         let height = dot(normal, v);
         let above = smoothstep(tolerance, 2.0 * tolerance, height);
-        occluded += max(height / max(distance, 1e-4) - 0.08, 0.0) * range * above;
+        occluded += max(height / max(distance, 1e-4) - 0.08, 0.0) * range * above * step(nearest, -q.z);
     }
     return vec4<f32>(clamp(1.0 - occluded / f32(TAPS) * 1.6, 0.0, 1.0), depth, 0.0, 1.0);
 }
@@ -455,9 +498,30 @@ fn sampleScene(uv: vec2<f32>, texSize: vec2<f32>, ratio: vec2<f32>) -> vec4<f32>
     return textureSampleLevel(scene, linearClamp, uv, 0.0);
 }
 
+fn blurred(uv: vec2<f32>, texSize: vec2<f32>, center: vec3<f32>, radius: f32) -> vec3<f32> {
+    var sum = center;
+    for (var i = 0; i < 24; i += 1) {
+        let r = radius * sqrt((f32(i) + 0.5) / 24.0);
+        let angle = f32(i) * 2.3999632;
+        let at = uv + vec2<f32>(cos(angle), sin(angle)) * r / texSize;
+        sum += max(textureSampleLevel(scene, linearClamp, at, 0.0).rgb, vec3<f32>(0.0));
+    }
+    return sum / 25.0;
+}
+
+fn edgeCover(uv: vec2<f32>) -> f32 {
+    let inward = vec4<f32>(uv.x, 1.0 - uv.x, uv.y, 1.0 - uv.y);
+    let side = settings.edges * (vec4<f32>(1.0) - smoothstep(vec4<f32>(0.0), vec4<f32>(0.35), inward));
+    return clamp(1.0 - (1.0 - side.x) * (1.0 - side.y) * (1.0 - side.z) * (1.0 - side.w), 0.0, 1.0);
+}
+
 fn gradeAndMap(uv: vec2<f32>, texSize: vec2<f32>, ratio: vec2<f32>) -> vec3<f32> {
     let loaded = sampleScene(uv, texSize, ratio);
-    let radiance = max(loaded.rgb, vec3<f32>(0.0)) * occlusionFactor(uv, loaded.a);
+    var color = max(loaded.rgb, vec3<f32>(0.0));
+    if settings.occlusion.w > 0.0 {
+        color = blurred(uv, texSize, color, settings.occlusion.w);
+    }
+    let radiance = color * occlusionFactor(uv, loaded.a) + settings.glare.rgb;
     var x = radiance * exp2(settings.params.x);
     if settings.grade.z > 0.5 {
         x += textureSampleLevel(bloomImage, linearClamp, uv, 0.0).rgb * settings.params.y;
@@ -497,6 +561,8 @@ fn applyRcas(c: vec3<f32>, uv: vec2<f32>, stepUv: vec2<f32>, texSize: vec2<f32>,
     }
     let centered = in.uv * 2.0 - vec2<f32>(1.0);
     mapped *= 1.0 - smoothstep(0.65, 1.55, length(centered)) * settings.params.z;
+    mapped = mix(mapped, settings.edgeColor.rgb, edgeCover(in.uv));
+    mapped = mix(mapped, settings.flash.rgb, settings.flash.w);
     if settings.grade.w > 0.5 {
         mapped = encodeSrgb(mapped);
     }
@@ -525,7 +591,7 @@ type HdrOutputShape =
 [<Sealed>]
 type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutputSettings) =
     let bloomFloats = 4
-    let outputFloats = 20
+    let outputFloats = 36
     let owner = new GpuOwner()
     let bloomShader = owner.Own(gpu.CreateShader("hdr bloom", HdrShaders.bloom))
 
@@ -671,6 +737,7 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
     let outputValues = Array.zeroCreate<float32> outputFloats
     let encodeSrgb = not (TextureFormats.isSrgb outputFormat)
     let mutable settings = initial
+    let mutable effects = HdrFrameEffects.None
     let mutable near = 0.1f
     let mutable far = 1000f
     let mutable tanHalfFov = 0.5f
@@ -706,6 +773,8 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
     let openShare depth =
         halfSize "occlusion" TextureFormat.RG16Float depth
 
+    let within highest (value: float32) = Math.Clamp(value, 0f, highest)
+
     let writeOutputSettings () =
         let grade = settings.Grade
 
@@ -729,11 +798,27 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
         values[10] <- grade.Tint.Z
         values[12] <- settings.AmbientOcclusion.Intensity
         values[13] <- settings.AmbientOcclusion.Radius
-        values[14] <- Math.Clamp(settings.Sharpness, 0f, 1f)
+        values[14] <- within 1f settings.Sharpness
+        values[15] <- within 64f effects.Blur
         values[16] <- near
         values[17] <- far
         values[18] <- tanHalfFov
         values[19] <- aspect
+        values[20] <- effects.Glare.X
+        values[21] <- effects.Glare.Y
+        values[22] <- effects.Glare.Z
+        values[23] <- settings.AmbientOcclusion.Nearest
+        values[24] <- effects.Flash.X
+        values[25] <- effects.Flash.Y
+        values[26] <- effects.Flash.Z
+        values[27] <- within 1f effects.FlashAmount
+        values[28] <- effects.EdgeColor.X
+        values[29] <- effects.EdgeColor.Y
+        values[30] <- effects.EdgeColor.Z
+        values[32] <- within 1f effects.Edges.X
+        values[33] <- within 1f effects.Edges.Y
+        values[34] <- within 1f effects.Edges.Z
+        values[35] <- within 1f effects.Edges.W
         outputUniform.Write(ReadOnlySpan values)
 
     let writeSettings () =
@@ -766,6 +851,14 @@ type HdrOutputPass(gpu: GpuDevice, outputFormat: TextureFormat, initial: HdrOutp
             ensureLive ()
             settings <- value
             writeSettings ()
+
+    /// The flash, glare, vignette and blur of the next frame.
+    member _.Effects
+        with get () = effects
+        and set (value: HdrFrameEffects) =
+            ensureLive ()
+            effects <- value
+            writeOutputSettings ()
 
     member _.Shape =
         { BloomMips = mips ()

@@ -105,6 +105,12 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   `DetailLevel` picks one by its size in the picture (ADR-0032).
 - `HdrOutputPass` estimates ambient occlusion at half size, in passes of its own;
   `Prepare(scene, depth)` replaces `Bloom(scene)` (ADR-0032).
+- `PointLightBuffer` and `PointLightShader` light a scene with the point lights
+  of one frame; `SoftShadowShader` and `DepthFadeShader` are WGSL for soft
+  shadow edges and soft particles.
+- `HdrOutputPass.Effects` adds glare, a covering flash, a vignette per border
+  and blur for a single frame, and pixels with an alpha above 2 glow below the
+  bloom threshold.
 - `GpuPassTimer` measures GPU time per pass with timestamp queries and
   asynchronous readback; `FrameTiming`, `FrameTimingWindow` and
   `FrameRateMeter` (in `Fenix.Render`) report frames (ADR-0025).
@@ -140,6 +146,12 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 
 ### Platform
 
+- `AudioMixer` filters each voice in real time, places voices around a
+  listener (distance, pan, delay between the ears and head shadow), mixes
+  through four buses with their own gain and filter, and can be deafened for a
+  while. `PlayOptions` gained `Filter`, `Bus` and `Place`.
+- `Scancode` names every key and `Scancode.displayName` shows it;
+  `DeviceBinding` stores, names and captures a key, button or wheel notch.
 - Added the v2 platform and presentation projects to the solutions (`6d7815e`).
 - Chose direct P/Invoke for SDL3 interop (`ce81aad`).
 - Completed the SDL host and window lifecycle (`f618729`).

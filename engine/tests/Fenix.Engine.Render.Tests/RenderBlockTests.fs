@@ -169,6 +169,100 @@ type private SkinInput =
       J3: uint32
       Weights: Vector4 }
 
+let private effectsPass (gpu: GpuDevice) settings =
+    new HdrOutputPass(
+        gpu,
+        TextureFormat.RGBA8Unorm,
+        { settings with
+            ToneMapping = ToneMapping.Clamp
+            Bloom = BloomSettings.Off }
+    )
+
+/// Fills a square HDR texture pixel by pixel and returns the encoded output, four bytes a pixel.
+let private through (gpu: GpuDevice) size (paint: int -> int -> struct (float32 * float32)) (pass: HdrOutputPass) =
+    use source =
+        gpu.CreateTexture(
+            TextureSpec.create
+                "painted source"
+                size
+                size
+                SceneTargets.hdrFormat
+                (TextureUsage.TextureBinding ||| TextureUsage.CopyDst)
+        )
+
+    let values =
+        Array.init (size * size * 4) (fun index ->
+            let struct (gray, alpha) = paint (index / 4 % size) (index / 4 / size)
+            if index % 4 = 3 then alpha else gray)
+
+    source.WriteMip(0, ReadOnlySpan(halfBytes values))
+
+    use target =
+        gpu.CreateTexture(
+            TextureSpec.create
+                "painted output"
+                size
+                size
+                TextureFormat.RGBA8Unorm
+                (TextureUsage.RenderAttachment ||| TextureUsage.CopySrc)
+        )
+
+    present gpu pass source None target
+    gpu.ReadTexture target
+
+/// Runs a compute shader over `inputs` and returns one vector per input. The shader declares
+/// `inputs` and `outputs` at bindings 0 and 1 of group 0; `extra` starts at binding 2.
+let private compute
+    (gpu: GpuDevice)
+    (source: string)
+    (inputs: Vector4[])
+    (layouts: BindGroupLayoutEntry[])
+    (extra: BindGroupEntry[])
+    =
+    use inputBuffer = StorageBuffer<Vector4>.Create(gpu, "inputs", inputs.Length)
+    inputBuffer.Write(ReadOnlySpan inputs)
+    use outputBuffer = StorageBuffer<Vector4>.Create(gpu, "outputs", inputs.Length)
+
+    use layout =
+        gpu.CreateBindGroupLayout(
+            "compute",
+            Array.append
+                [| BindGroupLayouts.storage 0u ShaderStage.Compute true
+                   BindGroupLayouts.storage 1u ShaderStage.Compute false |]
+                layouts
+        )
+
+    use pipelineLayout = gpu.CreatePipelineLayout("compute", [| layout |])
+
+    use shader =
+        gpu.CreateShader(
+            "compute",
+            """
+@group(0) @binding(0) var<storage, read> inputs: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read_write> outputs: array<vec4<f32>>;
+"""
+            + source
+        )
+
+    use pipeline =
+        gpu.CreateComputePipeline
+            { Label = "compute"
+              Layout = pipelineLayout
+              Shader = shader
+              Entry = "main" }
+
+    use group =
+        gpu.CreateBindGroup("compute", layout, Array.append [| inputBuffer.Binding 0u; outputBuffer.Binding 1u |] extra)
+
+    use encoder = GpuEncoder.Create(gpu, "compute")
+    let pass = encoder.BeginComputePass "compute"
+    pass.SetPipeline pipeline
+    pass.SetBindGroup(0, group)
+    pass.DispatchCovering(inputs.Length, 1)
+    pass.End()
+    encoder.Submit()
+    outputBuffer.ReadBack()
+
 let tests =
     testList
         "Fenix.Engine.Render"
@@ -324,6 +418,283 @@ let tests =
                   let glowing = render ()
                   Expect.equal dark 0uy "without bloom the neighbour stays black"
                   Expect.isGreaterThan glowing 10uy "bloom lights the neighbour")
+          }
+
+          test "the light of a point light falls with distance and ends at its range" {
+              let light = PointLight.create Vector3.Zero 8f Vector3.One 0.1f
+              Expect.floatClose Accuracy.medium (float (PointLight.attenuation light 1f)) 0.9995118 "one metre"
+
+              let near = PointLight.attenuation light 1f
+              let far = PointLight.attenuation light 2f
+              Expect.floatClose Accuracy.low (float (near / far)) 4.0295 "the inverse square, less the window"
+              Expect.equal (PointLight.attenuation light 8f) 0f "nothing at the range"
+
+              Expect.floatClose
+                  Accuracy.medium
+                  (float (PointLight.attenuation light 0f))
+                  100.0
+                  "the source size bounds the light"
+          }
+
+          test "a point light buffer keeps the strongest lights and allocates nothing" {
+              withGpu (fun gpu ->
+                  use lights = new PointLightBuffer(gpu, "lights", 2)
+
+                  let light strength =
+                      PointLight.create Vector3.Zero 5f (Vector3(strength, 0f, 0f)) 0.1f
+
+                  let fill () =
+                      lights.Clear()
+                      lights.Add(light 3f)
+                      lights.Add(light 1f)
+                      lights.Add(light 2f)
+                      lights.Add(light 0.5f)
+                      lights.Add(light 0f)
+
+                  fill ()
+
+                  Expect.equal
+                      [ for index in 0 .. lights.Count - 1 -> lights.Lights[index].Color.X ]
+                      [ 3f; 2f ]
+                      "the two brightest"
+
+                  lights.Upload()
+                  let before = GC.GetAllocatedBytesForCurrentThread()
+
+                  for _ in 1..100 do
+                      fill ()
+                      lights.Upload()
+
+                  Expect.isLessThan (GC.GetAllocatedBytesForCurrentThread() - before) 100L "no garbage per frame")
+          }
+
+          test "point lighting on the GPU follows the CPU attenuation" {
+              withGpu (fun gpu ->
+                  let light = PointLight.create (Vector3(0f, 2f, 0f)) 6f (Vector3(4f, 2f, 1f)) 0.2f
+                  use lights = new PointLightBuffer(gpu, "lights", 4)
+                  lights.Add light
+                  lights.Upload()
+
+                  let points =
+                      [| Vector4(0f, 0f, 0f, 0f)
+                         Vector4(1f, 0f, 0f, 0f)
+                         Vector4(9f, 0f, 0f, 0f)
+                         Vector4(0f, 3f, 0f, 0f) |]
+
+                  let source =
+                      PointLightShader.declarations 0 2
+                      + """
+@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    outputs[id.x] = vec4<f32>(pointLighting(inputs[id.x].xyz, vec3<f32>(0.0, 1.0, 0.0)), 1.0);
+}
+"""
+
+                  let lit =
+                      compute
+                          gpu
+                          source
+                          points
+                          [| PointLightBuffer.LayoutEntry(2u, ShaderStage.Compute) |]
+                          [| lights.Binding 2u |]
+
+                  for index in 0 .. points.Length - 1 do
+                      let towards =
+                          light.Position - Vector3(points[index].X, points[index].Y, points[index].Z)
+
+                      let distance = towards.Length()
+                      let facing = max 0f (towards.Y / distance)
+                      let expected = light.Color * (facing * PointLight.attenuation light distance)
+                      let actual = Vector3(lit[index].X, lit[index].Y, lit[index].Z)
+                      Expect.isLessThan (Vector3.Distance(expected, actual)) 1e-3f $"point {index}"
+
+                  Expect.equal lit[2].X 0f "out of range"
+                  Expect.equal lit[3].X 0f "lit from behind")
+          }
+
+          test "a soft shadow is dark inside, lit outside and between them at the edge" {
+              withGpu (fun gpu ->
+                  use shader = gpu.CreateShader("caster", casterShader)
+
+                  use layout =
+                      gpu.CreateBindGroupLayout("caster", [| BindGroupLayouts.uniform 0u ShaderStage.Vertex 16UL |])
+
+                  use shadow = shadowPass gpu shader layout id
+                  castShadows gpu shadow layout (fun _ -> struct (0.3f, true))
+
+                  use compare = gpu.CreateSampler("compare", SamplerSpec.comparison)
+
+                  let source =
+                      "@group(0) @binding(2) var map: texture_depth_2d;\n@group(0) @binding(3) var compare: sampler_comparison;\n"
+                      + SoftShadowShader.declarations
+                      + """
+@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = inputs[id.x];
+    outputs[id.x] = vec4<f32>(softShadow(map, compare, at.xy, 0.5, at.z, at.xy * 640.0));
+}
+"""
+
+                  let map = depths gpu shadow.Map
+
+                  let edge =
+                      Seq.init 64 (fun x -> map[8 * 64 + x])
+                      |> Seq.findIndex (fun depth -> depth > 0.5f)
+
+                  let at x radius =
+                      Vector4((float32 edge + x) / 64f, 8.5f / 64f, radius, 0f)
+
+                  let lit =
+                      compute
+                          gpu
+                          source
+                          [| at -12f 0.05f; at 12f 0.05f; at 0f 0.05f; at -2f 0.001f; at -2f 0.08f |]
+                          [| BindGroupLayouts.depthTexture 2u ShaderStage.Compute
+                             BindGroupLayouts.comparisonSampler 3u ShaderStage.Compute |]
+                          [| BindGroups.texture 2u shadow.Map; BindGroups.sampler 3u compare |]
+
+                  Expect.equal lit[0].X 0f "inside"
+                  Expect.equal lit[1].X 1f "outside"
+                  Expect.isTrue (lit[2].X > 0.2f && lit[2].X < 0.8f) $"half lit at the edge, got {lit[2].X}"
+                  Expect.equal lit[3].X 0f "a small radius keeps the edge sharp"
+                  Expect.isGreaterThan lit[4].X 0f "a large one softens it")
+          }
+
+          test "a soft particle fades out towards the surface behind it" {
+              withGpu (fun gpu ->
+                  use depth =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "fade depth"
+                              4
+                              4
+                              ReversedDepth.format
+                              (TextureUsage.RenderAttachment ||| TextureUsage.TextureBinding)
+                      )
+
+                  let near, far = 0.1f, 100f
+
+                  let reversed distance =
+                      near * (far - distance) / (distance * (far - near))
+
+                  do
+                      use encoder = GpuEncoder.Create(gpu, "fade depth")
+
+                      let pass =
+                          encoder.BeginDepthPass(
+                              "fade depth",
+                              DepthAttachment.clear depth.View (reversed 10f) StoreOp.Store
+                          )
+
+                      pass.End()
+                      encoder.Submit()
+
+                  let source =
+                      DepthFadeShader.declarations 0 2 false
+                      + """
+@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    let at = inputs[id.x];
+    outputs[id.x] = vec4<f32>(depthFade(vec4<f32>(1.5, 1.5, at.x, 1.0), at.y, at.z, 1.0));
+}
+"""
+
+                  let faded =
+                      compute
+                          gpu
+                          source
+                          [| for distance in [ 5f; 9.5f; 9.9f; 11f ] -> Vector4(reversed distance, near, far, 0f) |]
+                          [| BindGroupLayouts.depthTexture 2u ShaderStage.Compute |]
+                          [| BindGroups.texture 2u depth |]
+
+                  Expect.equal faded[0].X 1f "whole well in front"
+                  Expect.floatClose Accuracy.low (float faded[1].X) 0.5 "half way"
+                  Expect.isTrue (faded[2].X > 0f && faded[2].X < 0.1f) $"nearly gone by the surface, got {faded[2].X}"
+                  Expect.equal faded[3].X 0f "nothing behind it")
+          }
+
+          test "the effects of a frame cover, tint and blur the output, and leave no trace" {
+              withGpu (fun gpu ->
+                  use pass = effectsPass gpu HdrOutputSettings.Default
+                  let size = 32
+
+                  let gray effects =
+                      pass.Effects <- effects
+                      through gpu size (fun _ _ -> struct (0.18f, 1f)) pass
+
+                  let red (pixels: byte[]) x y = int pixels[(y * size + x) * 4]
+                  let plain = gray HdrFrameEffects.None
+
+                  let flash =
+                      gray
+                          { HdrFrameEffects.None with
+                              FlashAmount = 1f }
+
+                  Expect.equal (red flash 5 9) 255 "a whole flash is white"
+
+                  let glare =
+                      gray
+                          { HdrFrameEffects.None with
+                              Glare = Vector3(0.3f, 0f, 0f) }
+
+                  Expect.isGreaterThan (red glare 5 9) (red plain 5 9 + 20) "the glare adds red"
+                  Expect.equal glare[1] plain[1] "and nothing else"
+
+                  let hit =
+                      gray
+                          { HdrFrameEffects.None with
+                              EdgeColor = Vector3(1f, 0f, 0f)
+                              Edges = Vector4(1f, 0f, 0f, 0f) }
+
+                  Expect.isGreaterThan (red hit 0 16) (red plain 0 16 + 60) "the left border"
+                  Expect.equal (red hit 31 16) (red plain 31 16) "not the right one"
+                  Expect.equal (red hit 16 16) (red plain 16 16) "nor the centre"
+                  Expect.equal (gray HdrFrameEffects.None) plain "the next frame is clean"
+
+                  let edge effects =
+                      pass.Effects <- effects
+                      through gpu size (fun x _ -> struct ((if x < 16 then 0f else 0.5f), 1f)) pass
+
+                  Expect.equal (red (edge HdrFrameEffects.None) 14 16) 0 "a sharp edge"
+
+                  Expect.isGreaterThan
+                      (red (edge { HdrFrameEffects.None with Blur = 6f }) 14 16)
+                      30
+                      "the blur carries light across it"
+
+                  let values = HdrFrameEffects.None
+                  pass.Effects <- values
+                  let before = GC.GetAllocatedBytesForCurrentThread()
+
+                  for _ in 1..100 do
+                      pass.Effects <- values
+
+                  Expect.isLessThan (GC.GetAllocatedBytesForCurrentThread() - before) 100L "no garbage per frame")
+          }
+
+          test "a marked pixel glows below the bloom threshold" {
+              withGpu (fun gpu ->
+                  let glow alpha =
+                      use pass =
+                          new HdrOutputPass(
+                              gpu,
+                              TextureFormat.RGBA8Unorm,
+                              { HdrOutputSettings.Default with
+                                  Bloom =
+                                      { BloomSettings.Default with
+                                          Mips = 3
+                                          Threshold = 4f
+                                          Knee = 0.1f
+                                          Intensity = 1f } }
+                          )
+
+                      let lamp x y =
+                          if x >= 12 && x < 20 && y >= 12 && y < 20 then
+                              struct (1f, alpha)
+                          else
+                              struct (0f, 1f)
+
+                      (through gpu 32 lamp pass)[(16 * 32 + 23) * 4]
+
+                  Expect.equal (glow 2f) 0uy "a plain surface of this brightness does not glow"
+                  Expect.isGreaterThan (glow 3f) 10uy "a marked one does")
           }
 
           test "a scene drawn smaller than its target is enlarged to fill it" {
