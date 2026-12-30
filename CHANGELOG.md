@@ -111,6 +111,10 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - `HdrOutputPass.Effects` adds glare, a covering flash, a vignette per border
   and blur for a single frame, and pixels with an alpha above 2 glow below the
   bloom threshold.
+  and blur for a single frame; `HdrOutputSettings.Sharpen` sharpens detail, and
+  pixels with an alpha above 2 glow below the bloom threshold.
+- `AmbientOcclusionSettings.Nearest` keeps first-person arms and tools from
+  shading the walls behind them.
 - `GpuPassTimer` measures GPU time per pass with timestamp queries and
   asynchronous readback; `FrameTiming`, `FrameTimingWindow` and
   `FrameRateMeter` (in `Fenix.Render`) report frames (ADR-0025).

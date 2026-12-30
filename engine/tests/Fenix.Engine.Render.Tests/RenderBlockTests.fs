@@ -857,7 +857,17 @@ let tests =
                   pass.Settings <- occluded
                   let beside, away = render ()
                   Expect.isLessThan beside (away - 4uy) "the wall beside the box is occluded"
-                  Expect.isTrue (abs (int away - int plainAway) <= 2) "open wall stays lit")
+                  Expect.isTrue (abs (int away - int plainAway) <= 2) "open wall stays lit"
+
+                  // The box stands at 8.4 metres and the wall at 9.2.
+                  pass.Settings <-
+                      { pass.Settings with
+                          AmbientOcclusion =
+                              { pass.Settings.AmbientOcclusion with
+                                  Nearest = 8.8f } }
+
+                  let beside, _ = render ()
+                  Expect.isTrue (abs (int beside - int plainBeside) <= 2) "a box nearer than the limit casts nothing")
           }
 
           test "the shadow pass caches static casters and draws dynamic ones on top" {
