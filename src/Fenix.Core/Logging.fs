@@ -68,17 +68,19 @@ module Logger =
     let debug area source msg =
         log LogLevel.Debug area (Some source) msg Map.empty
 
+    let private logLazy level (area: string) (source: obj) (message: unit -> string) =
+        if isEnabled level area then
+            log level area (Some source) (message ()) Map.empty
+
+    /// The message is built only when somebody listens, so a frame can log without allocating text.
     let debugLazy (area: string) (source: obj) (message: unit -> string) =
-        match sink with
-        | Some s when s.IsEnabled(LogLevel.Debug, area) ->
-            s.Log
-                { Level = LogLevel.Debug
-                  Area = area
-                  Source = Some source
-                  Message = message ()
-                  Timestamp = DateTime.UtcNow
-                  Properties = Map.empty }
-        | _ -> ()
+        logLazy LogLevel.Debug area source message
+
+    let verboseLazy (area: string) (source: obj) (message: unit -> string) =
+        logLazy LogLevel.Verbose area source message
+
+    let infoLazy (area: string) (source: obj) (message: unit -> string) =
+        logLazy LogLevel.Information area source message
 
     let info area source msg =
         log LogLevel.Information area (Some source) msg Map.empty

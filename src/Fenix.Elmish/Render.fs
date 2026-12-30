@@ -104,6 +104,8 @@ module Render =
                         Padding = safeArea }
                 Children = [ element ] }
 
+    let private frameSource = obj ()
+
     let private sameElement (left: Element) (right: Element) =
         match left.Key, right.Key with
         | Some a, Some b -> a = b
@@ -924,7 +926,7 @@ module Render =
             handled, needsRepaint
 
         let handleEvent (evt: InputEvent) =
-            Logger.verbose LogArea.Input (obj ()) (sprintf "Input: %A" (evt.GetType().Name))
+            Logger.verboseLazy LogArea.Input frameSource (fun () -> sprintf "Input: %A" (evt.GetType().Name))
             let mutable consumed = false
             let mutable repaint = false
 
@@ -1220,19 +1222,16 @@ module Render =
                         try
                             try
                                 frameCount <- frameCount + 1
+                                let frame = frameCount
 
-                                Logger.debug
-                                    LogArea.Render
-                                    (obj ())
-                                    (sprintf "Render callback entry (frame %d)" frameCount)
+                                Logger.debugLazy LogArea.Render frameSource (fun () ->
+                                    sprintf "Render callback entry (frame %d)" frame)
 
                                 let size = metrics.LogicalSize
 
                                 if viewDirty then
-                                    Logger.debug
-                                        LogArea.Elmish
-                                        (obj ())
-                                        (sprintf "View recomputed (frame %d)" frameCount)
+                                    Logger.debugLazy LogArea.Elmish frameSource (fun () ->
+                                        sprintf "View recomputed (frame %d)" frame)
 
                                     stateView <-
                                         match inputView with
@@ -1260,7 +1259,9 @@ module Render =
                                 let themedView = injectTheme activeTheme effectiveView
 
                                 canvas.Clear clearColor
-                                Logger.debug LogArea.Render (obj ()) (sprintf "Canvas cleared (frame %d)" frameCount)
+
+                                Logger.debugLazy LogArea.Render frameSource (fun () ->
+                                    sprintf "Canvas cleared (frame %d)" frame)
 
                                 let elementChanged =
                                     match cachedElement with
@@ -1280,6 +1281,11 @@ module Render =
                                         || prev.SafeArea <> metrics.SafeArea
                                     | None -> true
 
+                                match cachedMetrics with
+                                | Some previous when previous.ScaleFactor <> metrics.ScaleFactor ->
+                                    controlState.MeasureGeneration <- controlState.MeasureGeneration + 1
+                                | _ -> ()
+
                                 if elementChanged || themeChanged || safeAreaChanged then
                                     Measure.resetStats ()
                                     let mt txt ts = canvas.MeasureText(txt, ts)
@@ -1298,12 +1304,10 @@ module Render =
 
                                 let layoutMs =
                                     if metricsChanged || elementChanged || themeChanged then
-                                        Logger.debug
-                                            LogArea.Layout
-                                            (obj ())
-                                            (sprintf
+                                        Logger.debugLazy LogArea.Layout frameSource (fun () ->
+                                            sprintf
                                                 "Starting layout (frame %d, metricsChanged=%b, elementChanged=%b, themeChanged=%b)"
-                                                frameCount
+                                                frame
                                                 metricsChanged
                                                 elementChanged
                                                 themeChanged)
@@ -1321,10 +1325,8 @@ module Render =
                                         cachedResult <- Some r
                                         cachedMetrics <- Some metrics
 
-                                        Logger.debug
-                                            LogArea.Layout
-                                            (obj ())
-                                            (sprintf "Layout total: %dms (frame %d)" sw.ElapsedMilliseconds frameCount)
+                                        Logger.debugLazy LogArea.Layout frameSource (fun () ->
+                                            sprintf "Layout total: %dms (frame %d)" sw.ElapsedMilliseconds frame)
 
                                         float sw.ElapsedMilliseconds
                                     else

@@ -16,14 +16,8 @@ module Engine =
             let result = sharedManager.ExecutePass(node, constraint')
             sw1.Stop()
 
-            Fenix.Core.Logger.info
-                LogArea.Layout
-                (obj ())
-                (sprintf
-                    "Layout pass: %dms, %d measure calls, %d passes"
-                    sw1.ElapsedMilliseconds
-                    (Measure.getMeasureCount ())
-                    sharedManager.PassCount)
+            Fenix.Core.Logger.infoLazy LogArea.Layout (obj ()) (fun () ->
+                $"Layout pass: {sw1.ElapsedMilliseconds}ms, {Measure.getMeasureCount ()} measure calls, {sharedManager.PassCount} passes")
 
             result)
 

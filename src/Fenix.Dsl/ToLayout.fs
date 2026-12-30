@@ -44,6 +44,11 @@ module ToLayout =
         | _ -> 0
 
     let rec toLayoutNode (measureText: string -> TextStyle -> TextMetrics) (element: Element) : LayoutNode =
+        match MemoizedTree.TryOf element with
+        | ValueSome memoized -> memoized.Layout(element, buildNode measureText)
+        | ValueNone -> buildNode measureText element
+
+    and private buildNode (measureText: string -> TextStyle -> TextMetrics) (element: Element) : LayoutNode =
         let theme = element.Theme |> Option.defaultValue Theme.Default
 
         let textStyle =

@@ -730,6 +730,11 @@ module ElementKeys =
 
     /// A `Deferred` builder: the element is replaced by what it builds from its stored state.
     let Deferred = "state.deferred"
+
+    /// What the runtime keeps of a subtree built by `View.memo`: a `MemoizedTree`.
+    [<Literal>]
+    let Memoized = "view.memoized"
+
     let BorderTop = "border.top"
 
     [<Literal>]

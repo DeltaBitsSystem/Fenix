@@ -22,4 +22,5 @@ let main argv =
               ThemeTests.tests
               SubTests.tests
               ProfilerTests.tests
+              AllocationTests.tests
               TouchScrollTests.tests ])

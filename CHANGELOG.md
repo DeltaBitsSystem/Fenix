@@ -123,6 +123,16 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   colliders.
 - `Sample.Scene3D` writes captures through `Fenix.Render.Png`.
 
+### Elmish runtime
+
+- A change of the model allocates about a third less: passes over the tree
+  (state keys, theme, hover, drag and focus marks) return the tree they were
+  given when nothing changes, arranged nodes are kept, and log messages are
+  built only when somebody listens.
+- `View.memo` builds a subtree again only when its input changes and keeps its
+  theme and layout. In the 73-element HUD of `AllocationTests`, one changed
+  number went from 555 KB to 65 KB.
+
 ### Design system
 
 - Themes derive from a `ThemePalette` through `Theme.fromPalette`; recipes go

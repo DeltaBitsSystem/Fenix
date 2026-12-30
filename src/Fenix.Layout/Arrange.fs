@@ -346,7 +346,27 @@ and private arrangeGrid (contentRect: Rect) (layout: LayoutProps) (template: Gri
             arrange rect child result)
         children
 
+/// A node arranged before in the same rectangle from the same measured children keeps its result;
+/// measuring it again drops it.
 and arrange (rect: Rect) (node: LayoutNode) (measureResult: MeasureResult) : ArrangeResult =
+    match node.CachedArrange, node.CachedMeasure with
+    | Some arranged, Some measured when
+        node.IsArrangeValid
+        && arranged.Rect = rect
+        && obj.ReferenceEquals(measured.Children, measureResult.Children)
+        ->
+        arranged
+    | _ ->
+        let result = arrangeContent rect node measureResult
+
+        node.CachedArrange <-
+            match node.CachedMeasure with
+            | Some measured when obj.ReferenceEquals(measured.Children, measureResult.Children) -> Some result
+            | _ -> None
+
+        result
+
+and private arrangeContent (rect: Rect) (node: LayoutNode) (measureResult: MeasureResult) : ArrangeResult =
     node.IsArrangeValid <- true
     let p = node.Layout
     let isRow = p.Direction = Direction.Row

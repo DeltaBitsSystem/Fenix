@@ -84,3 +84,9 @@ module View =
     /// the previous item's field state cannot leak into the next one. This is the same
     /// identity as the `key` prop; `withKey` is for roots built before their props exist.
     let withKey (key: string) (element: Element) : Element = { element with Key = Some key }
+
+    /// Builds `view input` again only when `input` changes. Between changes the subtree also keeps
+    /// its theme and its measured layout, so a view that updates one corner often, such as a game
+    /// HUD, does not pay for the rest. `view` must depend on nothing but `input`: a handler inside
+    /// it keeps what it captured when it was built. `key` names the subtree among all memoized ones.
+    let memo (key: string) (input: 'T) (view: 'T -> Element) : Element = Memo.create key input view

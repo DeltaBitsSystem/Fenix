@@ -591,6 +591,7 @@ let gridSolve
 let private finishMeasure (node: LayoutNode) (constraint': LayoutConstraint) (result: MeasureResult) =
     node.CachedConstraint <- Some constraint'
     node.CachedMeasure <- Some result
+    node.CachedArrange <- None
     node.IsMeasureValid <- true
     measureDepth <- measureDepth - 1
     result
