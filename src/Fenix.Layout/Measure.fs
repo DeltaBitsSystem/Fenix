@@ -67,6 +67,21 @@ let private intersectConstraint (node: LayoutNode) (c: LayoutConstraint) =
       MinHeight = max c.MinHeight (Option.defaultValue 0f node.Layout.MinHeight)
       MaxHeight = min c.MaxHeight (Option.defaultValue infinityf node.Layout.MaxHeight) }
 
+/// What the content may take. A node of a declared size measures its children in that size, not in
+/// all that its parent offers, or the space that they share out would not be the one they get.
+let private contentConstraintOf (node: LayoutNode) (nodeConstraint: LayoutConstraint) =
+    let within dimension maximum =
+        match dimension with
+        | Some(Dim.Px value) -> min maximum value
+        | _ -> maximum
+
+    let own =
+        { nodeConstraint with
+            MaxWidth = within node.Layout.Width nodeConstraint.MaxWidth
+            MaxHeight = within node.Layout.Height nodeConstraint.MaxHeight }
+
+    own.Deflate node.Layout.Padding
+
 let private applyDeclaredDimensions (node: LayoutNode) (constraint': LayoutConstraint) (desiredWithMargin: Size) =
     let margin = node.Layout.Margin
     let desired = Size.deflate margin desiredWithMargin
@@ -608,7 +623,7 @@ let rec measure (constraint': LayoutConstraint) (node: LayoutNode) : MeasureResu
         totalMeasureCalls <- totalMeasureCalls + 1
         let depth = measureDepth
         let nodeConstraint = intersectConstraint node constraint'
-        let contentConstraint = nodeConstraint.Deflate node.Layout.Padding
+        let contentConstraint = contentConstraintOf node nodeConstraint
         let isRow = node.Layout.Direction = Direction.Row
 
         if node.Children.Length = 0 then

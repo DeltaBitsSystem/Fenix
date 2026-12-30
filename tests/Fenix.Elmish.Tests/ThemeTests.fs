@@ -51,4 +51,14 @@ let tests =
 
               Expect.equal injected.Children.Head.Theme (Some Themes.dark) "Outer child"
               Expect.equal injected.Children.Head.Children.Head.Theme (Some Themes.dark) "Nested child"
+          }
+
+          test "a prepared tree has the theme inside its deferred parts" {
+              let prepared =
+                  vstack [] [ View.memo "part" 1 (fun _ -> vstack [] [ Leaves.text "deep" [] ]) ]
+                  |> ElementTree.prepare Themes.light
+
+              let part = prepared.Children.Head
+              Expect.equal part.Theme (Some Themes.light) "the memoized part"
+              Expect.equal part.Children.Head.Theme (Some Themes.light) "what it holds"
           } ]

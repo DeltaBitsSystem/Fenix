@@ -132,6 +132,8 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - `View.memo` builds a subtree again only when its input changes and keeps its
   theme and layout. In the 73-element HUD of `AllocationTests`, one changed
   number went from 555 KB to 65 KB.
+- A node with a declared size measures its children in that size. A growing
+  child used to take the space of its siblings when the parent was wider.
 
 ### Design system
 

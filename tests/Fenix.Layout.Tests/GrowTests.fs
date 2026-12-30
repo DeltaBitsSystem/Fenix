@@ -70,4 +70,19 @@ let tests =
               Expect.floatClose Accuracy.low (float result.Children.[0].Rect.Width) 66.67 "Child 1 Width"
               Expect.floatClose Accuracy.low (float result.Children.[1].Rect.Width) 66.67 "Child 2 Width"
               Expect.floatClose Accuracy.low (float result.Children.[2].Rect.Width) 66.67 "Child 3 Width"
+          }
+
+          test "a growing child leaves room for its siblings inside a node narrower than its parent" {
+              let label = elem "label" [||] |> width (Px 40f) |> height (Px 20f) |> grow 1f
+              let value = elem "value" [||] |> width (Px 44f) |> height (Px 20f)
+              let line = row 12f [| label; value |]
+
+              let panel = col 0f [| line |] |> width (Px 200f)
+
+              let result =
+                  LayoutCompute.compute { Width = 400f; Height = 100f } (overlay [| panel |])
+
+              let line = result.Children.[0].Children.[0]
+              Expect.floatClose Accuracy.medium (float line.Children.[0].Rect.Width) 144.0 "the label"
+              Expect.floatClose Accuracy.medium (float line.Children.[1].Rect.Width) 44.0 "the value keeps its size"
           } ]
