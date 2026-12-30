@@ -133,6 +133,7 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   theme and layout. In the 73-element HUD of `AllocationTests`, one changed
   number went from 555 KB to 65 KB.
 - `DrawRect` turns with a rotated transform instead of filling its bounds.
+- Lines and turned rectangles no longer allocate per call.
 - A node with a declared size measures its children in that size. A growing
   child used to take the space of its siblings when the parent was wider.
 

@@ -392,7 +392,7 @@ type private QuadBatch =
 
 type private PathBatch =
     { FirstVertex: int
-      VertexCount: int
+      mutable VertexCount: int
       Scissor: Scissor
       ClipDepth: int }
 
@@ -1091,49 +1091,53 @@ type WebGpuUiRenderer
                     (colorToVector right.Color)
                     defaultQuadGroup)
 
-    let appendPathTriangles (positions: (float32 * float32)[]) (color: Vector4) =
-        if positions.Length > 0 then
-            flushQuads ()
-            let first = pathVertices.Count / PathVertexFloats
+    /// Two triangles between four corners given in order around the shape.
+    let appendPathQuad (p0: Vector2) (p1: Vector2) (p2: Vector2) (p3: Vector2) (color: Vector4) =
+        flushQuads ()
+        let first = pathVertices.Count / PathVertexFloats
 
-            for (x, y) in positions do
-                let position = Vector2.Transform(Vector2(x, y), state.Transform)
-                pathVertices.Add position.X
-                pathVertices.Add position.Y
-                pathVertices.Add color.X
-                pathVertices.Add color.Y
-                pathVertices.Add color.Z
-                pathVertices.Add color.W
+        let add (point: Vector2) =
+            let position = Vector2.Transform(point, state.Transform)
+            pathVertices.Add position.X
+            pathVertices.Add position.Y
+            pathVertices.Add color.X
+            pathVertices.Add color.Y
+            pathVertices.Add color.Z
+            pathVertices.Add color.W
 
-            let items = currentLayerItems ()
-            let scissor = currentScissor ()
+        add p0
+        add p1
+        add p2
+        add p0
+        add p2
+        add p3
 
-            // Lines and turned rectangles come in runs, which go to the GPU as one draw.
-            match
-                (if items.Count > 0 then
-                     ValueSome items[items.Count - 1]
-                 else
-                     ValueNone)
-            with
-            | ValueSome(DrawPath last) when
-                last.FirstVertex + last.VertexCount = first
-                && last.Scissor = scissor
-                && last.ClipDepth = state.ClipDepth
-                ->
-                items[items.Count - 1] <-
-                    DrawPath
-                        { last with
-                            VertexCount = last.VertexCount + positions.Length }
-            | _ ->
-                batchCount <- batchCount + 1
+        let items = currentLayerItems ()
+        let scissor = currentScissor ()
 
-                items.Add(
-                    DrawPath
-                        { FirstVertex = first
-                          VertexCount = positions.Length
-                          Scissor = scissor
-                          ClipDepth = state.ClipDepth }
-                )
+        // Lines and turned rectangles come in runs, which go to the GPU as one draw.
+        match
+            (if items.Count > 0 then
+                 ValueSome items[items.Count - 1]
+             else
+                 ValueNone)
+        with
+        | ValueSome(DrawPath last) when
+            last.FirstVertex + last.VertexCount = first
+            && last.Scissor = scissor
+            && last.ClipDepth = state.ClipDepth
+            ->
+            last.VertexCount <- last.VertexCount + 6
+        | _ ->
+            batchCount <- batchCount + 1
+
+            items.Add(
+                DrawPath
+                    { FirstVertex = first
+                      VertexCount = 6
+                      Scissor = scissor
+                      ClipDepth = state.ClipDepth }
+            )
 
     /// A quad instance is always upright, so a rectangle that a transform turns is drawn as triangles.
     let isTurned () =
@@ -1141,11 +1145,12 @@ type WebGpuUiRenderer
         not ((m.M12 = 0f && m.M21 = 0f) || (m.M11 = 0f && m.M22 = 0f))
 
     let addTurnedRect (rect: Rect) (color: Vector4) =
-        let p0 = (rect.X, rect.Y)
-        let p1 = (rect.Right, rect.Y)
-        let p2 = (rect.Right, rect.Bottom)
-        let p3 = (rect.X, rect.Bottom)
-        appendPathTriangles [| p0; p1; p2; p0; p2; p3 |] color
+        appendPathQuad
+            (Vector2(rect.X, rect.Y))
+            (Vector2(rect.Right, rect.Y))
+            (Vector2(rect.Right, rect.Bottom))
+            (Vector2(rect.X, rect.Bottom))
+            color
 
     let addTurnedBorder (rect: Rect) (stroke: StrokeStyle) =
         let width = min stroke.Width (min rect.Width rect.Height / 2f)
@@ -2654,12 +2659,12 @@ type WebGpuUiRenderer
                     let nx = -dy / length * half
                     let ny = dx / length * half
 
-                    let p0 = (start.X + nx, start.Y + ny)
-                    let p1 = (finish.X + nx, finish.Y + ny)
-                    let p2 = (finish.X - nx, finish.Y - ny)
-                    let p3 = (start.X - nx, start.Y - ny)
-
-                    appendPathTriangles [| p0; p1; p2; p0; p2; p3 |] (colorToVector stroke.Color)
+                    appendPathQuad
+                        (Vector2(start.X + nx, start.Y + ny))
+                        (Vector2(finish.X + nx, finish.Y + ny))
+                        (Vector2(finish.X - nx, finish.Y - ny))
+                        (Vector2(start.X - nx, start.Y - ny))
+                        (colorToVector stroke.Color)
 
         member _.DrawText(text, position, style) =
             if not (String.IsNullOrEmpty text) then
