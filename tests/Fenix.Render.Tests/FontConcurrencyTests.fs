@@ -72,7 +72,7 @@ let tests =
               Expect.isEmpty (List.ofSeq failures) "no worker failed"
           }
 
-          test "offscreen text renders in parallel on independent devices" {
+          test "offscreen text renders from parallel threads" {
               let gpuEnabled =
                   Environment.GetEnvironmentVariable("FENIX_GPU_REQUIRED") = "1"
                   || Environment.GetEnvironmentVariable("FENIX_GPU_SMOKE") = "1"

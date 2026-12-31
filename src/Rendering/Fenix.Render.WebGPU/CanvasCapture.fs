@@ -32,14 +32,18 @@ module CanvasCapture =
         else
             File.WriteAllBytes(path, Png.encode width height pixels)
 
+    let private oneDevice = obj ()
+
     /// Renders `paint` offscreen at `scale` device pixels per logical pixel on a fresh device and
     /// returns the RGBA8 pixels (size is the logical size times scale). Batches of renders should
-    /// share one `OffscreenCanvasRenderer` instead.
+    /// share one `OffscreenCanvasRenderer` instead. Any thread may call it; renders wait for each other,
+    /// because of what `GpuDevice` says about several devices.
     let renderPixels (width: int) (height: int) (scale: float32) background (paint: ICanvas -> unit) =
-        use gpu = GpuDevice.Create()
-        use offscreen = new OffscreenCanvasRenderer(gpu)
-        let image = offscreen.RenderPixels(width, height, scale, background, paint)
-        image.Width, image.Height, image.Pixels
+        lock oneDevice (fun () ->
+            use gpu = GpuDevice.Create()
+            use offscreen = new OffscreenCanvasRenderer(gpu)
+            let image = offscreen.RenderPixels(width, height, scale, background, paint)
+            image.Width, image.Height, image.Pixels)
 
     let writeScaled path width height scale background paint =
         let pixelWidth, pixelHeight, pixels =

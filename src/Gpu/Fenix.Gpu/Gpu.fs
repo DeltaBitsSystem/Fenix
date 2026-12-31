@@ -196,7 +196,8 @@ type internal DeviceCallbacks() =
     member _.OnError = Native.callback onError
 
 /// One WebGPU instance, adapter, device and queue: the only factory for GPU objects. Engine,
-/// presentation and UI rendering of an application share one device.
+/// presentation and UI rendering of an application share one device. Do not close one while another
+/// of the process draws: AMD drivers lose the other device, and once brought Windows down.
 [<Sealed>]
 type GpuDevice
     private
@@ -623,6 +624,10 @@ type GpuDevice
         let mutable list = NativePtr.toNativeInt commands
 
         try
+            // The runtime ends the process when it is given work for a device that is gone.
+            if callbacks.Lost then
+                Gpu.fail (DeviceLost callbacks.LostMessage)
+
             Wgpu.queueSubmit (queue, 1un, &&list)
         finally
             Wgpu.commandBufferRelease commands

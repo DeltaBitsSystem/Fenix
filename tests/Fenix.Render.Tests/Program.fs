@@ -4,8 +4,9 @@ open Expecto
 
 [<EntryPoint>]
 let main argv =
+    // Most tests open a device of their own, and only one may live at a time.
     runTestsWithCLIArgs
-        []
+        [| CLIArguments.Sequenced |]
         argv
         (testList
             "Fenix.Render.Tests"
