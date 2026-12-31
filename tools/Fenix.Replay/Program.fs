@@ -141,15 +141,15 @@ let private time (gpu: GpuDevice) (frame: FrameReplay) frames =
             gpu.Poll true
 
             if index >= warmUp then
-                timer.LatestTotal |> Option.iter totals.Add
+                timer.LatestTotal |> ValueOption.iter totals.Add
 
                 frame.Steps
                 |> Seq.iteri (fun step value ->
                     let name = $"{step} {value.Label}"
 
                     match timer.Latest name with
-                    | None -> ()
-                    | Some ms ->
+                    | ValueNone -> ()
+                    | ValueSome ms ->
                         if not (samples.ContainsKey name) then
                             samples[name] <- ResizeArray()
 

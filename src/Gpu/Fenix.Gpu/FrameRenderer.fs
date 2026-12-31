@@ -242,7 +242,7 @@ type FrameRenderer<'Key, 'Frame when 'Key: equality>
                     CpuMs = 0.0
                     GpuMs =
                         match timer with
-                        | Some timer -> timer.Latest stages[index].Name |> ValueOption.ofOption
+                        | Some timer -> timer.Latest stages[index].Name
                         | None -> ValueNone }
 
         for ready in passes do
@@ -278,7 +278,10 @@ type FrameRenderer<'Key, 'Frame when 'Key: equality>
     member _.Stages: IReadOnlyList<FrameStageTime> = stages
 
     /// GPU milliseconds of all stages, a few frames ago.
-    member _.GpuMs = timer |> Option.bind _.LatestTotal
+    member _.GpuMs =
+        match timer with
+        | Some timer -> timer.LatestTotal
+        | None -> ValueNone
 
     /// Records one frame into `output`, whose size and format must be the ones the graph was described for.
     member _.Run(encoder: GpuEncoder, next: 'Key, output: GpuTextureView, frame: 'Frame) =

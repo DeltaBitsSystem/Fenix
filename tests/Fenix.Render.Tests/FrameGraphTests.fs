@@ -230,6 +230,38 @@ let tests =
                       "an output of the wrong size is refused")
           }
 
+          test "a pass of a frame leaves no garbage" {
+              withGpu (fun gpu ->
+                  use owner = new GpuOwner()
+                  let step = stepper gpu owner
+                  use target = picture gpu "target" 8 8
+
+                  /// The least of several frames: a collection charges its own work to whoever is running.
+                  let bytes count =
+                      let describe () =
+                          FrameGraph.Create
+                              [ step "0" (FrameTexture.Kept(owner.Own(picture gpu "source" 8 8))) (texture "0")
+                                for index in 1..count do
+                                    step $"{index}" (texture $"{index - 1}") (texture $"{index}")
+                                step "last" (texture $"{count}") output ]
+
+                      use frame = new FrameRenderer<unit, unit>(gpu, describe)
+
+                      let run () =
+                          use encoder = GpuEncoder.Create(gpu, "garbage")
+                          let before = GC.GetAllocatedBytesForCurrentThread()
+                          frame.Run(encoder, (), target.View, ())
+                          let after = GC.GetAllocatedBytesForCurrentThread()
+                          encoder.Submit()
+                          gpu.Poll true
+                          after - before
+
+                      List.init 60 (fun _ -> run ()) |> List.min
+
+                  Expect.equal (bytes 20) (bytes 2) "twenty passes cost what two do"
+                  Expect.isLessThan (bytes 2) 100L "and that is next to nothing")
+          }
+
           test "a kept texture is redrawn only when asked, and copies restore it" {
               withGpu (fun gpu ->
                   use owner = new GpuOwner()

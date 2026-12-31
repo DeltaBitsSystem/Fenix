@@ -101,6 +101,8 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   `tools/Fenix.Replay` draw it again without the game, up to any step, with GPU
   times and editable shaders (ADR-0031). `--with <folder>` replaces files of a
   capture, to time a changed shader without the game.
+- The passes of a frame and their GPU times leave no garbage. `GpuPassTimer.Latest`,
+  `LatestTotal` and `FrameRenderer.GpuMs` answer a value option.
 - `MeshSimplifier` makes coarser levels of a mesh over its own vertices, and
   `DetailLevel` picks one by its size in the picture (ADR-0032).
 - `HdrOutputPass` estimates ambient occlusion at half size, in passes of its own;

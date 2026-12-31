@@ -286,7 +286,7 @@ and [<Sealed; AllowNullLiteral>] GpuEncoder
         RenderPass(this, pass)
 
     member this.BeginRenderPass(label: string, color: ColorAttachment, depth: DepthAttachment voption) =
-        this.BeginRenderPass(label, [| color |], depth)
+        this.BeginRenderPass(label, commands.Single color, depth)
 
     /// A depth-only pass (shadow maps, depth prepasses).
     member this.BeginDepthPass(label: string, depth: DepthAttachment) =

@@ -298,7 +298,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                           frames <- frames + 1
 
                       let ms = timer.Latest "double"
-                      Expect.isSome ms "a result arrives within a few frames"
+                      Expect.isTrue ms.IsSome "a result arrives within a few frames"
                       Expect.isTrue (ms.Value > 0.0 && ms.Value < 1000.0) $"a plausible duration, got {ms.Value} ms"
 
                       Expect.equal
@@ -306,7 +306,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                           ms
                           "the explicit and the scoped pass sum under one name; the pass after StopTiming is untimed"
 
-                      Expect.isNone (timer.Latest "missing") "an unrecorded name has no time")
+                      Expect.equal (timer.Latest "missing") ValueNone "an unrecorded name has no time")
           }
 
           test "frame timings average per pass in first-seen order" {

@@ -51,7 +51,7 @@ type GpuPassTimer private (gpu: GpuDevice, queries: GpuQuerySet, resolve: GpuBuf
 
     let ticks: uint64 array = Array.zeroCreate (maxPasses * 2)
     let latest = Dictionary<string, float>()
-    let mutable latestTotal: float option = None
+    let mutable latestTotal: float voption = ValueNone
     let mutable current = -1
     let nanosecondsPerTick = float gpu.TimestampPeriod
     let mutable disposed = false
@@ -78,7 +78,8 @@ type GpuPassTimer private (gpu: GpuDevice, queries: GpuQuerySet, resolve: GpuBuf
             let mutable total = 0.0
 
             for pass = 0 to slot.Count - 1 do
-                let start, finish = ticks[pass * 2], ticks[pass * 2 + 1]
+                let start = ticks[pass * 2]
+                let finish = ticks[pass * 2 + 1]
 
                 // A pass the driver skipped leaves zeros; it reports no time rather than a negative one.
                 if finish >= start && start <> 0UL then
@@ -86,12 +87,11 @@ type GpuPassTimer private (gpu: GpuDevice, queries: GpuQuerySet, resolve: GpuBuf
                     total <- total + ms
                     let name = slot.Names[pass]
 
-                    latest[name] <-
-                        match latest.TryGetValue name with
-                        | true, previous -> previous + ms
-                        | _ -> ms
+                    let mutable previous = 0.0
+                    latest.TryGetValue(name, &previous) |> ignore
+                    latest[name] <- previous + ms
 
-            latestTotal <- if latest.Count > 0 then Some total else None
+            latestTotal <- if latest.Count > 0 then ValueSome total else ValueNone
 
         Wgpu.bufferUnmap slot.Readback.Handle
         slot.State <- Idle
@@ -182,10 +182,13 @@ type GpuPassTimer private (gpu: GpuDevice, queries: GpuQuerySet, resolve: GpuBuf
                 slot.State <- Resolved
 
     /// GPU milliseconds of the most recently read-back frame for `name`.
-    member _.Latest(name: string) : float option =
-        match latest.TryGetValue name with
-        | true, value -> Some value
-        | _ -> None
+    member _.Latest(name: string) : float voption =
+        let mutable value = 0.0
+
+        if latest.TryGetValue(name, &value) then
+            ValueSome value
+        else
+            ValueNone
 
     member _.LatestTotal = latestTotal
 

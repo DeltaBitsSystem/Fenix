@@ -81,13 +81,20 @@ type internal LabelCache() =
     let arena = new NativeArena()
 
     member _.Get(label: string) =
-        lock labels (fun () ->
-            match labels.TryGetValue label with
-            | true, view -> view
-            | _ ->
-                let view = arena.Text label
+        let mutable view = Wgpu.StringView()
+        let mutable locked = false
+
+        try
+            Threading.Monitor.Enter(labels, &locked)
+
+            if not (labels.TryGetValue(label, &view)) then
+                view <- arena.Text label
                 labels[label] <- view
-                view)
+
+            view
+        finally
+            if locked then
+                Threading.Monitor.Exit labels
 
     interface IDisposable with
         member _.Dispose() = (arena :> IDisposable).Dispose()

@@ -156,16 +156,17 @@ module GpuCommand =
         make GpuCommandKind.Dispatch 0 null 0UL 0UL x y z 0
 
 /// One step of a frame. A pass names its commands as a range of the list they were recorded in.
+[<Struct>]
 type FrameStep =
     | RenderStep of label: string * colors: ColorAttachment[] * depth: DepthAttachment voption * first: int * count: int
     | ComputeStep of label: string * first: int * count: int
     | CopyBufferStep of
-        source: GpuBuffer *
-        sourceOffset: uint64 *
-        destination: GpuBuffer *
-        destinationOffset: uint64 *
+        fromBuffer: GpuBuffer *
+        fromOffset: uint64 *
+        intoBuffer: GpuBuffer *
+        intoOffset: uint64 *
         size: uint64
-    | CopyTextureStep of source: GpuTexture * destination: GpuTexture
+    | CopyTextureStep of fromTexture: GpuTexture * intoTexture: GpuTexture
 
     member this.Label =
         match this with
@@ -181,6 +182,8 @@ type FrameCommands internal () =
     let mutable commands = Array.zeroCreate<GpuCommand> 256
     let mutable count = 0
     let steps = ResizeArray<FrameStep>()
+    let singles = ResizeArray<ColorAttachment[]>()
+    let mutable single = 0
     let groups = Array.zeroCreate<GpuBindGroup> 8
     let vertexBuffers = Array.zeroCreate<GpuBuffer> 8
     let vertexOffsets = Array.zeroCreate<uint64> 8
@@ -215,6 +218,16 @@ type FrameCommands internal () =
     member _.Commands(first: int, count: int) = ReadOnlySpan(commands, first, count)
     member internal _.PassFirst = passFirst
     member internal _.PassLabel = passLabel
+
+    /// `color` as the only one of a pass, in an array that the next frame reuses.
+    member internal _.Single(color: ColorAttachment) =
+        if single = singles.Count then
+            singles.Add(Array.zeroCreate 1)
+
+        let colors = singles[single]
+        single <- single + 1
+        colors[0] <- color
+        colors
 
     /// Opens a pass and returns its number, which every command of the pass carries.
     member internal _.Open label =
@@ -333,6 +346,11 @@ type FrameCommands internal () =
         Array.Clear(commands, 0, count)
         count <- 0
         steps.Clear()
+
+        for index in 0 .. single - 1 do
+            Array.Clear singles[index]
+
+        single <- 0
         Array.Clear groups
         Array.Clear vertexBuffers
         pipeline <- null
