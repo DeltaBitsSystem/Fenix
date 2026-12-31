@@ -121,6 +121,13 @@ let tests =
                   (SkippableWrite("p", "a"))
                   "a skipped pass would leave it empty"
 
+              accepted
+                  [ paint "p" a []
+                    FramePass.draw "over" [ FrameColor.load a ] None (fun () _ -> ())
+                    |> FramePass.onlyWhen (fun () -> true)
+                    show ]
+              |> ignore
+
               rejects
                   [ paint "p" output []; paint "q" (FrameTexture.output format 4 4) [] ]
                   SeveralOutputs

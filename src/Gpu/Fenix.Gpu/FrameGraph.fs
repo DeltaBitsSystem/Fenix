@@ -106,8 +106,8 @@ type FramePass<'Frame> =
         Name: string
         /// Passes of one stage are timed as one number.
         Stage: string
-        /// Asked every frame. A pass that may be skipped can only write `Kept` textures: nothing else would have
-        /// contents when it is.
+        /// Asked every frame. A pass that may be skipped can only write `Kept` textures or draw over what is already
+        /// there: nothing else would have contents when it is.
         When: ('Frame -> bool) option
         /// Textures read through bind groups the pass sets itself; those in `Bindings` count on their own.
         Reads: FrameTexture list
@@ -392,6 +392,7 @@ module private FrameChecks =
                     match pass.When with
                     | Some _ ->
                         writes
+                        |> List.except (FramePasses.continued pass)
                         |> List.tryFind (fun texture -> not texture.IsKept)
                         |> Option.map (fun texture -> SkippableWrite(pass.Name, texture.Name))
                     | None -> None)

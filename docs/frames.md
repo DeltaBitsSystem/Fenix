@@ -40,7 +40,8 @@ Choose a texture by how long its contents live:
 | `Output` | The picture of the frame | whoever calls `Run` |
 
 `FrameGraph.Create` answers a `FrameGraphError` for a pass that reads what nobody wrote, reads what it is drawing,
-draws something nobody uses, or skips a texture that does not survive. `graph.Explain()` prints the passes, the
+draws something nobody uses, or skips a texture that does not survive. A pass that only draws over what is already
+there may always be skipped. `graph.Explain()` prints the passes, the
 textures and what is stored. `frames.Stages` has the CPU and GPU time of every stage.
 
 ## Draw only what the picture can show
