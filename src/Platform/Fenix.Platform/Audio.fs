@@ -118,6 +118,10 @@ module Hearing =
         let gain = max 0f gain
         struct (gain * MathF.Cos angle, gain * MathF.Sin angle)
 
+    /// Cutoff of an ear that hears up to `ceiling` in the open, by how far the head shadows it.
+    let private shadedCutoff ceiling shade =
+        ceiling * MathF.Pow(shadowed / ceiling, shade)
+
     let cues (listener: AudioListener) gain (place: AudioPlace) =
         let offset = place.Position - listener.Position
         let distance = offset.Length()
@@ -134,15 +138,12 @@ module Hearing =
 
         let ceiling = openEar + (behind - openEar) * back
 
-        let cutoff shade =
-            ceiling * MathF.Pow(shadowed / ceiling, shade)
-
         { Left = left
           Right = right
           LeftDelay = maxDelay * max 0f side
           RightDelay = maxDelay * max 0f -side
-          LeftCutoff = cutoff (max 0f side)
-          RightCutoff = cutoff (max 0f -side) }
+          LeftCutoff = shadedCutoff ceiling (max 0f side)
+          RightCutoff = shadedCutoff ceiling (max 0f -side) }
 
 /// A sound being played. It stays valid after the sound ends; using it then does nothing.
 [<Struct>]
@@ -307,16 +308,16 @@ type AudioMixer(sampleRate: int, ?voices: int) =
         if filter.Working then
             tune &filter isHigh
 
+    let effective isHigh cutoff =
+        if isHigh then max lowest cutoff else min highest cutoff
+
     /// Moves a cutoff toward its target. A filter that opens completely stops costing anything.
     let update (filter: byref<Biquad>) isHigh =
         if filter.Cutoff <> filter.Target then
             let idle = if isHigh then lowest else highest
 
-            let real value =
-                if isHigh then max lowest value else min highest value
-
-            let from = real filter.Cutoff
-            let target = real filter.Target
+            let from = effective isHigh filter.Cutoff
+            let target = effective isHigh filter.Target
             // In octaves, as it is heard.
             let next = from * MathF.Pow(target / from, glide)
             filter.Working <- true

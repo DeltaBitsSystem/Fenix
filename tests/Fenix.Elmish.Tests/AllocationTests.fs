@@ -69,6 +69,14 @@ let private memoizedHud value =
           View.memo "players" () players
           state value ]
 
+/// Without optimizations every local function is an object.
+let private rebuildLimit, partLimit =
+#if DEBUG
+    500_000L, 110_000L
+#else
+    420_000L, 90_000L
+#endif
+
 let private frameBytes (view: int -> Element) =
     use app = new HeadlessApplicationHost()
     let window = createWindow app
@@ -214,6 +222,6 @@ let tests =
           test "a memoized HUD pays only for the part that changes" {
               let whole = frameBytes hud
               let parts = frameBytes memoizedHud
-              Expect.isLessThan whole 420_000L "a full rebuild"
-              Expect.isLessThan parts 90_000L "only the state of the player"
+              Expect.isLessThan whole rebuildLimit "a full rebuild"
+              Expect.isLessThan parts partLimit "only the state of the player"
           } ]
