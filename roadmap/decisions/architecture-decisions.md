@@ -861,7 +861,9 @@
      next was two late.
 - Decision:
   1. On Windows `GpuDevice` asks for Direct3D 12 first and for any other backend when there is none.
-     `FENIX_GPU_ADAPTER` still chooses.
+     `FENIX_GPU_ADAPTER` still chooses. Each try opens an instance with that backend alone, so the drivers of the
+     others are not even loaded: `Fenix.Render.Tests` had died twice inside `amdvlk64.dll` (0xc0000409, at the same
+     address), a driver that an instance with every backend loads even to draw with Direct3D 12.
   2. While a scene with a frame limit is waiting for its turn, the UI goes in that same frame
      (`FramePace.remaining`).
 - Consequences: the 99th percentile went to 2.51 ms. A change of the UI over a scene with a limit may show up to one

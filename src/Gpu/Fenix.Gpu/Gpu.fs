@@ -870,16 +870,34 @@ type GpuDevice
                         $"FENIX_GPU_ADAPTER='{other}' is not a backend name. Use vulkan, d3d12, metal, opengl, webgpu or null."
                 )
 
-    static member private RequestAdapter(instance, surface: nativeptr<Wgpu.Surface>) : nativeptr<Wgpu.Adapter> =
-        // With the Vulkan driver of AMD for Windows, the clock of a card that rests between frames goes down
-        // and up 25 times a second, and frames take up to three times longer. Direct3D 12 keeps it steady.
-        let backends =
-            match GpuDevice.BackendFromEnvironment() with
-            | Some backend -> [ backend ]
-            | None when OperatingSystem.IsWindows() -> [ Wgpu.BackendType.D3D12; Wgpu.BackendType.Undefined ]
-            | None -> [ Wgpu.BackendType.Undefined ]
+    /// An instance that opens the drivers of one backend, or of all of them with `Undefined`.
+    static member private CreateInstance(backend: Wgpu.BackendType) =
+        use arena = new NativeArena()
+        let mutable extras = Wgpu.InstanceExtras()
+        extras.Chain.SType <- enum<Wgpu.SType> (int Wgpu.NativeSType.InstanceExtras)
 
-        let allowFallback = Environment.GetEnvironmentVariable("FENIX_GPU_FALLBACK") = "1"
+        extras.Backends <-
+            match backend with
+            | Wgpu.BackendType.Vulkan -> Wgpu.InstanceBackend.Vulkan
+            | Wgpu.BackendType.D3D12 -> Wgpu.InstanceBackend.DX12
+            | Wgpu.BackendType.Metal -> Wgpu.InstanceBackend.Metal
+            | Wgpu.BackendType.OpenGL -> Wgpu.InstanceBackend.GL
+            | Wgpu.BackendType.WebGPU -> Wgpu.InstanceBackend.BrowserWebGPU
+            | _ -> Wgpu.InstanceBackend.All
+
+        let mutable descriptor = Wgpu.InstanceDescriptor()
+        descriptor.NextInChain <- Native.asChain (arena.One extras)
+        let instance = Wgpu.createInstance &&descriptor
+
+        if Native.isNull instance then
+            Gpu.fail (CreationFailed("the WebGPU instance", ""))
+
+        instance
+
+    /// The first adapter of a backend, or why there is none.
+    static member private RequestAdapter
+        (instance, surface: nativeptr<Wgpu.Surface>, backend, isFallback: bool)
+        : Result<nativeptr<Wgpu.Adapter>, string> =
         let mutable adapter = NativePtr.nullPtr<Wgpu.Adapter>
         let mutable reason = ""
 
@@ -890,21 +908,19 @@ type GpuDevice
                 else
                     reason <- Native.text message)
 
-        let attempts =
-            [ for backend in backends do
-                  struct (backend, Wgpu.PowerPreference.HighPerformance, false)
-                  struct (backend, Wgpu.PowerPreference.LowPower, false)
-              if allowFallback then
-                  for backend in backends do
-                      struct (backend, Wgpu.PowerPreference.LowPower, true) ]
+        let preferences =
+            if isFallback then
+                [ Wgpu.PowerPreference.LowPower ]
+            else
+                [ Wgpu.PowerPreference.HighPerformance; Wgpu.PowerPreference.LowPower ]
 
-        for struct (backend, preference, fallback) in attempts do
+        for preference in preferences do
             if Native.isNull adapter then
                 let mutable options = Wgpu.RequestAdapterOptions()
                 options.CompatibleSurface <- surface
                 options.PowerPreference <- preference
                 options.BackendType <- backend
-                options.ForceFallbackAdapter <- Native.bool fallback
+                options.ForceFallbackAdapter <- Native.bool isFallback
                 let mutable request = Wgpu.RequestAdapterCallbackInfo()
                 request.Mode <- Wgpu.CallbackMode.AllowSpontaneous
                 request.Callback <- Native.callback onAdapter
@@ -912,16 +928,55 @@ type GpuDevice
 
         GC.KeepAlive onAdapter
 
-        if Native.isNull adapter then
-            let hint =
-                if allowFallback then
-                    ""
-                else
-                    " Set FENIX_GPU_FALLBACK=1 to allow a fallback adapter."
+        if Native.isNull adapter then Error reason else Ok adapter
 
-            Gpu.fail (AdapterUnavailable $"{reason}{hint}")
+    /// The instance, surface and adapter of the first backend that has one.
+    static member private Open(surfaceSource: SurfaceSource option) =
+        // With the Vulkan driver of AMD for Windows, the clock of a card that rests between frames goes down
+        // and up 25 times a second, frames take up to three times longer, and the driver now and then ends the
+        // process. Direct3D 12 does neither, and an instance of its own never loads that driver.
+        let backends =
+            match GpuDevice.BackendFromEnvironment() with
+            | Some backend -> [ backend ]
+            | None when OperatingSystem.IsWindows() -> [ Wgpu.BackendType.D3D12; Wgpu.BackendType.Undefined ]
+            | None -> [ Wgpu.BackendType.Undefined ]
 
-        adapter
+        let allowFallback = Environment.GetEnvironmentVariable("FENIX_GPU_FALLBACK") = "1"
+
+        let rec attempt reason candidates =
+            match candidates with
+            | [] ->
+                let hint =
+                    if allowFallback then
+                        ""
+                    else
+                        " Set FENIX_GPU_FALLBACK=1 to allow a fallback adapter."
+
+                Gpu.fail (AdapterUnavailable $"{reason}{hint}")
+            | struct (backend, isFallback) :: others ->
+                let instance = GpuDevice.CreateInstance backend
+
+                let surface =
+                    match surfaceSource with
+                    | Some source -> GpuDevice.CreateNativeSurface(instance, source)
+                    | None -> NativePtr.nullPtr<Wgpu.Surface>
+
+                match GpuDevice.RequestAdapter(instance, surface, backend, isFallback) with
+                | Ok adapter -> struct (instance, surface, adapter)
+                | Error reason ->
+                    if not (Native.isNull surface) then
+                        Wgpu.surfaceRelease surface
+
+                    Wgpu.instanceRelease instance
+                    attempt reason others
+
+        attempt
+            ""
+            [ for backend in backends do
+                  struct (backend, false)
+              if allowFallback then
+                  for backend in backends do
+                      struct (backend, true) ]
 
     static member private RequestDevice(adapter, callbacks: DeviceCallbacks, limits: Wgpu.Limits) =
         let mutable device = NativePtr.nullPtr<Wgpu.Device>
@@ -967,18 +1022,9 @@ type GpuDevice
             Logger.info LogArea.Render (obj ()) $"WebGPU native runtime {Wgpu.Version}: {path}"
             NativeLibraryLocation.register ()
 
-        let instance = Wgpu.createInstance NativePtr.nullPtr<Wgpu.InstanceDescriptor>
-
-        if Native.isNull instance then
-            Gpu.fail (CreationFailed("the WebGPU instance", ""))
-
-        let surface =
-            match surfaceSource with
-            | Some source -> GpuDevice.CreateNativeSurface(instance, source)
-            | None -> NativePtr.nullPtr<Wgpu.Surface>
+        let struct (instance, surface, adapter) = GpuDevice.Open surfaceSource
 
         try
-            let adapter = GpuDevice.RequestAdapter(instance, surface)
             let callbacks = DeviceCallbacks()
             let mutable limits = Wgpu.Limits()
             Wgpu.adapterGetLimits (adapter, &&limits) |> ignore

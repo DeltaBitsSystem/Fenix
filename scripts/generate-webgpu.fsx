@@ -45,9 +45,6 @@ let publicEnums =
           "VertexFormat"
           "VertexStepMode" ]
 
-/// Structs with a C union, which sequential layout cannot express, and the ones that hold them.
-let unsupported = set [ "NativeDisplayHandle"; "InstanceExtras" ]
-
 let source =
     let read name =
         File.ReadAllText(Path.Combine(headers, name))
@@ -59,7 +56,10 @@ let source =
     let text =
         Regex.Replace(text, @"^[ \t]*#(?:[^\n]*\\\r?\n)*[^\n]*", "", RegexOptions.Multiline)
 
-    Regex.Replace(text, @"\bWGPU(_[A-Z]+_ATTRIBUTE|_NULLABLE|_EXPORT)\b", "")
+    let text = Regex.Replace(text, @"\bWGPU(_[A-Z]+_ATTRIBUTE|_NULLABLE|_EXPORT)\b", "")
+
+    // Sequential layout has no unions: one stands as its first member, which the headers make the largest.
+    Regex.Replace(text, @"\bunion\s*\{\s*(\w+)\s+\w+\s*;[^{}]*\}\s*(\w+)\s*;", "$1 $2;")
 
 let matches pattern =
     Regex.Matches(source, pattern, RegexOptions.Singleline) |> Seq.toList
@@ -136,8 +136,7 @@ let callbackNames = callbacks |> List.map fst |> Set.ofList |> Set.add "Proc"
 
 let structs =
     [ for definition in matches @"typedef\s+struct\s+WGPU(\w+)\s*\{([^{}]*)\}\s*WGPU\1\s*;" do
-          if not (unsupported.Contains definition.Groups[1].Value) then
-              definition.Groups[1].Value, definition.Groups[2].Value ]
+          definition.Groups[1].Value, definition.Groups[2].Value ]
 
 /// F# spelling of a C type. `signature` is the syntax of an `extern`, where a pointer is written `T*`.
 let typeName signature (declaration: string) =

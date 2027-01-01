@@ -2026,6 +2026,40 @@ module internal Wgpu =
         val mutable Display: nativeint
 
     [<Struct; StructLayout(LayoutKind.Sequential)>]
+    type NativeDisplayHandle =
+        [<DefaultValue(false)>]
+        val mutable Type: NativeDisplayHandleType
+        [<DefaultValue(false)>]
+        val mutable Data: XlibDisplayHandle
+
+    [<Struct; StructLayout(LayoutKind.Sequential)>]
+    type InstanceExtras =
+        [<DefaultValue(false)>]
+        val mutable Chain: ChainedStruct
+        [<DefaultValue(false)>]
+        val mutable Backends: InstanceBackend
+        [<DefaultValue(false)>]
+        val mutable Flags: InstanceFlag
+        [<DefaultValue(false)>]
+        val mutable Dx12ShaderCompiler: Dx12Compiler
+        [<DefaultValue(false)>]
+        val mutable Gles3MinorVersion: Gles3MinorVersion
+        [<DefaultValue(false)>]
+        val mutable GlFenceBehaviour: GLFenceBehaviour
+        [<DefaultValue(false)>]
+        val mutable DxcPath: StringView
+        [<DefaultValue(false)>]
+        val mutable DxcMaxShaderModel: DxcMaxShaderModel
+        [<DefaultValue(false)>]
+        val mutable Dx12PresentationSystem: Dx12SwapchainKind
+        [<DefaultValue(false)>]
+        val mutable BudgetForDeviceCreation: nativeptr<byte>
+        [<DefaultValue(false)>]
+        val mutable BudgetForDeviceLoss: nativeptr<byte>
+        [<DefaultValue(false)>]
+        val mutable DisplayHandle: NativeDisplayHandle
+
+    [<Struct; StructLayout(LayoutKind.Sequential)>]
     type DeviceExtras =
         [<DefaultValue(false)>]
         val mutable Chain: ChainedStruct

@@ -40,9 +40,11 @@ HubReport 544 Adapters:0 Devices:32 Queues:64 PipelineLayouts:96 ShaderModules:1
 ImageSubresourceRange 20 Aspect:0 BaseMipLevel:4 MipLevelCount:8 BaseArrayLayer:12 ArrayLayerCount:16
 InstanceDescriptor 32 NextInChain:0 RequiredFeatureCount:8 RequiredFeatures:16 RequiredLimits:24
 InstanceEnumerateAdapterOptions 16 NextInChain:0 Backends:8
+InstanceExtras 112 Chain:0 Backends:16 Flags:24 Dx12ShaderCompiler:32 Gles3MinorVersion:36 GlFenceBehaviour:40 DxcPath:48 DxcMaxShaderModel:64 Dx12PresentationSystem:68 BudgetForDeviceCreation:72 BudgetForDeviceLoss:80 DisplayHandle:88
 InstanceLimits 16 NextInChain:0 TimedWaitAnyMaxCount:8
 Limits 152 NextInChain:0 MaxTextureDimension1D:8 MaxTextureDimension2D:12 MaxTextureDimension3D:16 MaxTextureArrayLayers:20 MaxBindGroups:24 MaxBindGroupsPlusVertexBuffers:28 MaxBindingsPerBindGroup:32 MaxDynamicUniformBuffersPerPipelineLayout:36 MaxDynamicStorageBuffersPerPipelineLayout:40 MaxSampledTexturesPerShaderStage:44 MaxSamplersPerShaderStage:48 MaxStorageBuffersPerShaderStage:52 MaxStorageTexturesPerShaderStage:56 MaxUniformBuffersPerShaderStage:60 MaxUniformBufferBindingSize:64 MaxStorageBufferBindingSize:72 MinUniformBufferOffsetAlignment:80 MinStorageBufferOffsetAlignment:84 MaxVertexBuffers:88 MaxBufferSize:96 MaxVertexAttributes:104 MaxVertexBufferArrayStride:108 MaxInterStageShaderVariables:112 MaxColorAttachments:116 MaxColorAttachmentBytesPerSample:120 MaxComputeWorkgroupStorageSize:124 MaxComputeInvocationsPerWorkgroup:128 MaxComputeWorkgroupSizeX:132 MaxComputeWorkgroupSizeY:136 MaxComputeWorkgroupSizeZ:140 MaxComputeWorkgroupsPerDimension:144 MaxImmediateSize:148
 MultisampleState 24 NextInChain:0 Count:8 Mask:12 AlphaToCoverageEnabled:16
+NativeDisplayHandle 24 Type:0 Data:8
 NativeLimits 32 Chain:0 MaxNonSamplerBindings:16 MaxBindingArrayElementsPerShaderStage:20 MaxBindingArraySamplerElementsPerShaderStage:24 MaxMultiviewViewCount:28
 Origin3D 12 X:0 Y:4 Z:8
 PassTimestampWrites 24 NextInChain:0 QuerySet:8 BeginningOfPassWriteIndex:16 EndOfPassWriteIndex:20
