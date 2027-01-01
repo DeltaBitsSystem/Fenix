@@ -174,19 +174,19 @@ let tests =
               Expect.isOk (DynamicResolution.validate settings) "default budget settings validate"
 
               let s0 = DynamicResolution.init settings 1.0f
-              let s1 = DynamicResolution.step settings (Some 16.0) s0
+              let s1 = DynamicResolution.step settings (ValueSome 16.0) s0
               Expect.isLessThan s1.Scale s0.Scale "over-budget GPU time drops scale immediately"
               Expect.equal s1.CalmFrames 0 "drop resets calm counter"
 
               // Inside deadband [8.2, 10.0] ms: holds steady without oscillating.
-              let steady = DynamicResolution.step settings (Some 9.0) s1
+              let steady = DynamicResolution.step settings (ValueSome 9.0) s1
               Expect.equal steady.Scale s1.Scale "deadband holds scale steady"
 
               // Sustained headroom rises only after SettleFrames consecutive calm frames.
-              let c1 = DynamicResolution.step settings (Some 5.0) steady
-              let c2 = DynamicResolution.step settings (Some 5.0) c1
+              let c1 = DynamicResolution.step settings (ValueSome 5.0) steady
+              let c2 = DynamicResolution.step settings (ValueSome 5.0) c1
               Expect.equal c2.Scale steady.Scale "does not climb before settle count"
-              let c3 = DynamicResolution.step settings (Some 5.0) c2
+              let c3 = DynamicResolution.step settings (ValueSome 5.0) c2
               Expect.isGreaterThan c3.Scale steady.Scale "climbs once settled under headroom"
 
               let struct (w, h) = DynamicResolution.dimensions 0.73f 1920 1080

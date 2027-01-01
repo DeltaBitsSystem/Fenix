@@ -75,13 +75,13 @@ module DynamicResolution =
     /// Drops immediately when over budget and climbs gradually only after sustained headroom.
     let step
         (settings: DynamicResolutionSettings)
-        (gpuMs: float option)
+        (gpuMs: float voption)
         (state: DynamicResolutionState)
         : DynamicResolutionState =
         match gpuMs with
-        | None -> state
-        | Some measured when not (Double.IsFinite measured) || measured <= 0.0 -> state
-        | Some measured ->
+        | ValueNone -> state
+        | ValueSome measured when not (Double.IsFinite measured) || measured <= 0.0 -> state
+        | ValueSome measured ->
             let ms = float32 measured
 
             if ms > settings.TargetGpuMs then
