@@ -94,6 +94,12 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 
 ### Engine
 
+- Windows draws with Direct3D 12 when there is one, and only the drivers of the
+  backend in use are loaded. A UI that changes over a scene with a frame limit
+  goes in the next frame of the scene instead of asking for its own (ADR-0034).
+- `RenderPass.SetBlendConstant`, and `SceneTargets.beginVeil` for smoke and fog
+  that cover the ambient occlusion behind them.
+- `FENIX_CAPTURE_AT` takes several moments of one run, separated by commas.
 - `Fenix.Gpu` calls wgpu-native 29 through bindings generated from its C headers.
   Silk.NET is gone, and the native library ships inside the package (ADR-0029).
 - A frame is data: `FrameGraph` checks passes that say what they read and write,
