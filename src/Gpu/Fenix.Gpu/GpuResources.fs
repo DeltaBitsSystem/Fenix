@@ -166,18 +166,17 @@ and [<Sealed; AllowNullLiteral>] GpuTexture
         createView
             { Label = spec.Label
               Dimension =
-                (if spec.Layers > 1 then
-                     TextureViewDimension.D2Array
-                 else
-                     TextureViewDimension.D2)
+                (if spec.IsVolume then TextureViewDimension.D3
+                 elif spec.Layers > 1 then TextureViewDimension.D2Array
+                 else TextureViewDimension.D2)
               BaseMipLevel = 0
               MipLevelCount = spec.MipLevels
               BaseLayer = 0
-              LayerCount = spec.Layers
+              LayerCount = (if spec.IsVolume then 1 else spec.Layers)
               Aspect = TextureAspect.All }
 
     member internal _.Handle = handle
-    /// Default view: every mip and layer (a 2D array view when `Layers > 1`).
+    /// Default view: every mip and layer (a 2D array view when `Layers > 1`, a 3D one of a volume).
     member _.View = view
     member _.Spec = spec
     member _.Width = spec.Width

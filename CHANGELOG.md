@@ -99,6 +99,7 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   goes in the next frame of the scene instead of asking for its own (ADR-0034).
 - `RenderPass.SetBlendConstant`, and `SceneTargets.beginVeil` for smoke and fog
   that cover the ambient occlusion behind them.
+- `TextureSpec.asVolume` and `BindGroupLayouts.volume`: textures in three dimensions. Frame captures are version 2.
 - `FENIX_CAPTURE_AT` takes several moments of one run, separated by commas.
 - `Fenix.Gpu` calls wgpu-native 29 through bindings generated from its C headers.
   Silk.NET is gone, and the native library ships inside the package (ADR-0029).

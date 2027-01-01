@@ -91,14 +91,19 @@ type GpuCapabilities =
 /// Everything needed to allocate one texture. `Layers > 1` makes a 2D array; the default view
 /// then covers every layer.
 type TextureSpec =
-    { Label: string
-      Format: TextureFormat
-      Width: int
-      Height: int
-      Layers: int
-      MipLevels: int
-      Samples: int
-      Usage: TextureUsage }
+    {
+        Label: string
+        Format: TextureFormat
+        Width: int
+        Height: int
+        /// How many pictures it has, or how many slices deep a volume is.
+        Layers: int
+        /// One picture in three dimensions, which a shader filters across its slices too.
+        IsVolume: bool
+        MipLevels: int
+        Samples: int
+        Usage: TextureUsage
+    }
 
 module TextureSpec =
     let create label width height format usage =
@@ -107,6 +112,7 @@ module TextureSpec =
           Width = width
           Height = height
           Layers = 1
+          IsVolume = false
           MipLevels = 1
           Samples = 1
           Usage = usage }
@@ -118,6 +124,13 @@ module TextureSpec =
             MipLevels = max 1 mipLevels }
 
     let withLayers layers (spec: TextureSpec) = { spec with Layers = max 1 layers }
+
+    /// A picture `depth` slices deep. Slices are written and read like layers; it has a single mip level.
+    let asVolume depth (spec: TextureSpec) =
+        { spec with
+            Layers = max 1 depth
+            IsVolume = true
+            MipLevels = 1 }
 
     /// Full mip chain length for a size: floor(log2(max side)) + 1.
     let mipCount width height =

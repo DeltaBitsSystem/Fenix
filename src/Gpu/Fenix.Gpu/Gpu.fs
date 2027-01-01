@@ -354,7 +354,13 @@ type GpuDevice
 
         let mutable descriptor = Wgpu.TextureDescriptor()
         descriptor.Usage <- spec.Usage ||| TextureUsage.CopySrc
-        descriptor.Dimension <- Wgpu.TextureDimension.D2
+
+        descriptor.Dimension <-
+            if spec.IsVolume then
+                Wgpu.TextureDimension.D3
+            else
+                Wgpu.TextureDimension.D2
+
         descriptor.Size.Width <- uint32 width
         descriptor.Size.Height <- uint32 height
         descriptor.Size.DepthOrArrayLayers <- uint32 layers

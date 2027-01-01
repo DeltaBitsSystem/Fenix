@@ -40,7 +40,7 @@ type internal CapturedGroup =
 
 module internal CaptureFile =
     [<Literal>]
-    let Version = 1
+    let Version = 2
 
     let bufferData index = $"data/buffer {index}.bin"
 

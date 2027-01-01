@@ -52,6 +52,19 @@ fn fs() -> @location(0) vec4<f32> {
 }
 """
 
+let private volumeShader =
+    """
+@group(0) @binding(0) var<storage, read_write> values: array<f32>;
+@group(0) @binding(1) var volume: texture_3d<f32>;
+@group(0) @binding(2) var smooth_: sampler;
+
+@compute @workgroup_size(1)
+fn main() {
+    values[0] = textureSampleLevel(volume, smooth_, vec3f(0.5, 0.5, 0.5), 0.0).r;
+    values[1] = textureSampleLevel(volume, smooth_, vec3f(0.5, 0.5, 2.0 / 3.0), 0.0).r;
+}
+"""
+
 let tests =
     testList
         "Fenix.Gpu API"
@@ -166,6 +179,74 @@ let tests =
                   Expect.throwsT<ArgumentException>
                       (fun () -> texture.Write(TextureRegion.rect 0 0 4 2, 16, ReadOnlySpan(Array.zeroCreate<byte> 8)))
                       "a short upload is rejected")
+          }
+
+          test "a volume keeps its slices and blends between them" {
+              withGpu (fun gpu ->
+                  use volume =
+                      gpu.CreateTexture(
+                          TextureSpec.create
+                              "volume"
+                              2
+                              2
+                              TextureFormat.RGBA8Unorm
+                              (TextureUsage.CopyDst ||| TextureUsage.TextureBinding)
+                          |> TextureSpec.asVolume 3
+                      )
+
+                  let slice value = Array.create (2 * 2 * 4) value
+                  let bytes = Array.concat [ slice 0uy; slice 100uy; slice 200uy ]
+
+                  volume.Write(
+                      { TextureRegion.rect 0 0 2 2 with
+                          Layers = 3 },
+                      8,
+                      ReadOnlySpan bytes
+                  )
+
+                  Expect.equal (gpu.ReadTexture(volume, 0, 2)) (slice 200uy) "the last slice"
+
+                  use values = StorageBuffer<float32>.Create(gpu, "sampled", 2)
+
+                  use layout =
+                      gpu.CreateBindGroupLayout(
+                          "volume",
+                          [| BindGroupLayouts.storage 0u ShaderStage.Compute false
+                             BindGroupLayouts.volume 1u ShaderStage.Compute
+                             BindGroupLayouts.sampler 2u ShaderStage.Compute |]
+                      )
+
+                  use pipelineLayout = gpu.CreatePipelineLayout("volume", [| layout |])
+                  use shader = gpu.CreateShader("volume", volumeShader)
+                  use sampler = gpu.CreateSampler("volume", SamplerSpec.linearClamp)
+
+                  use pipeline =
+                      gpu.CreateComputePipeline
+                          { Label = "volume"
+                            Layout = pipelineLayout
+                            Shader = shader
+                            Entry = "main" }
+
+                  use group =
+                      gpu.CreateBindGroup(
+                          "volume",
+                          layout,
+                          [| values.Binding 0u
+                             BindGroups.texture 1u volume
+                             BindGroups.sampler 2u sampler |]
+                      )
+
+                  use encoder = GpuEncoder.Create(gpu, "volume")
+                  let pass = encoder.BeginComputePass "volume"
+                  pass.SetPipeline pipeline
+                  pass.SetBindGroup(0, group)
+                  pass.Dispatch(1, 1, 1)
+                  pass.End()
+                  encoder.Submit()
+
+                  let sampled = values.ReadBack()
+                  Expect.floatClose Accuracy.low (float sampled[0] * 255.) 100. "in the middle slice"
+                  Expect.isTrue (abs (sampled[1] * 255f - 150f) < 1f) $"between two: {sampled[1] * 255f}")
           }
 
           test "compressed textures upload every mip and sample their colour" {

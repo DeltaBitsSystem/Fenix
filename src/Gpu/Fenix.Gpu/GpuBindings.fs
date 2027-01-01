@@ -88,6 +88,9 @@ module BindGroupLayouts =
     let textureArray binding visibility =
         texture binding visibility TextureSampleType.Float TextureViewDimension.D2Array false
 
+    let volume binding visibility =
+        texture binding visibility TextureSampleType.Float TextureViewDimension.D3 false
+
     let depthTexture binding visibility =
         texture binding visibility TextureSampleType.Depth TextureViewDimension.D2 false
 
