@@ -65,6 +65,16 @@ module private NativeEncoding =
                     uint32 command.D
                 )
             | GpuCommandKind.SetStencilReference -> Wgpu.renderPassEncoderSetStencilReference (pass, offset &command)
+            | GpuCommandKind.SetBlendConstant ->
+                let number (bits: int) =
+                    float (BitConverter.Int32BitsToSingle bits)
+
+                let mutable color = Wgpu.Color()
+                color.R <- number command.A
+                color.G <- number command.B
+                color.B <- number command.C
+                color.A <- number command.D
+                Wgpu.renderPassEncoderSetBlendConstant (pass, &&color)
             | GpuCommandKind.Draw ->
                 Wgpu.renderPassEncoderDraw (
                     pass,
@@ -151,6 +161,10 @@ type RenderPass internal (encoder: GpuEncoder, pass: int) =
 
     member this.SetStencilReference(reference: uint32) =
         this.List.SetState(pass, GpuCommand.stencilReference reference)
+
+    /// What `BlendFactor.Constant` stands for in the next draws of this pass.
+    member this.SetBlendConstant(red: float32, green: float32, blue: float32, alpha: float32) =
+        this.List.SetState(pass, GpuCommand.blendConstant red green blue alpha)
 
     member this.Draw(vertexCount: int, instanceCount: int, firstVertex: int, firstInstance: int) =
         this.List.Work(pass, GpuCommand.draw vertexCount instanceCount firstVertex firstInstance)

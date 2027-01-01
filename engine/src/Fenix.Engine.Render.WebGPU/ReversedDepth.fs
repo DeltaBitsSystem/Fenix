@@ -37,6 +37,17 @@ module SceneTargets =
     /// Sentinel stored in velocity targets for pixels whose motion should come from camera depth reprojection.
     let staticVelocity = 100.0
 
+    /// For smoke and the like, premultiplied and drawn over the finished scene: it also covers the occlusion of
+    /// what stands behind, which the output would otherwise draw on top (see `AmbientOcclusionSettings`).
+    /// A pass that uses it calls `beginVeil` first.
+    let veil =
+        ColorBlend.Custom(
+            BlendComponent.add BlendFactor.One BlendFactor.OneMinusSrcAlpha,
+            BlendComponent.add BlendFactor.Constant BlendFactor.OneMinusSrcAlpha
+        )
+
+    let beginVeil (pass: RenderPass) = pass.SetBlendConstant(0f, 0f, 0f, 2f)
+
     let create width height samples =
         let resolved = FrameTexture.transient "scene" hdrFormat width height
 

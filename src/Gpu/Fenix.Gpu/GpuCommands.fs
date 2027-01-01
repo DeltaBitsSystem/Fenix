@@ -90,6 +90,7 @@ type GpuCommandKind =
     | DrawIndexedIndirect = 10uy
     | Dispatch = 11uy
     | DispatchIndirect = 12uy
+    | SetBlendConstant = 13uy
 
 /// One command of a pass, as plain data. `GpuCommand` in the encoder says what each number means for each kind.
 [<Struct>]
@@ -142,6 +143,11 @@ module GpuCommand =
 
     let stencilReference (reference: uint32) =
         make GpuCommandKind.SetStencilReference 0 null (uint64 reference) 0UL 0 0 0 0
+
+    /// The four numbers are float32 bits.
+    let blendConstant (red: float32) (green: float32) (blue: float32) (alpha: float32) =
+        let bits = BitConverter.SingleToInt32Bits
+        make GpuCommandKind.SetBlendConstant 0 null 0UL 0UL (bits red) (bits green) (bits blue) (bits alpha)
 
     let draw vertexCount instanceCount firstVertex firstInstance =
         make GpuCommandKind.Draw 0 null 0UL 0UL vertexCount instanceCount firstVertex firstInstance
@@ -339,7 +345,8 @@ type FrameCommands internal () =
             )
         | GpuCommandKind.SetViewport
         | GpuCommandKind.SetScissor
-        | GpuCommandKind.SetStencilReference -> this.SetState(pass, command)
+        | GpuCommandKind.SetStencilReference
+        | GpuCommandKind.SetBlendConstant -> this.SetState(pass, command)
         | _ -> this.Work(pass, command)
 
     member internal _.Clear() =

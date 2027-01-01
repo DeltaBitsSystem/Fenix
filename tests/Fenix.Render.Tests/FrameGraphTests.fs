@@ -100,6 +100,46 @@ let tests =
               Expect.stringContains (graph.Explain()) "1. output: hdr -> output" "the text names passes and textures"
           }
 
+          test "a blend can use a constant of the pass" {
+              withGpu (fun gpu ->
+                  use shader =
+                      gpu.CreateShader(
+                          "constant",
+                          stepShader
+                              .Replace(
+                                  "textureLoad(source, vec2<i32>(at.xy), 0) + vec4<f32>(1.0 / 255.0, 0.0, 0.0, 0.0)",
+                                  "vec4<f32>(1.0, 1.0, 1.0, 1.0)"
+                              )
+                              .Replace("@group(0) @binding(0) var source: texture_2d<f32>;", "")
+                      )
+
+                  use layout = gpu.CreatePipelineLayout("constant", [||])
+                  let scaled = BlendComponent.add BlendFactor.Constant BlendFactor.Zero
+
+                  use pipeline =
+                      gpu.CreateRenderPipeline(
+                          RenderPipelineSpec.create "constant" layout shader "vs" "fs" format
+                          |> RenderPipelineSpec.withBlend (ColorBlend.Custom(scaled, scaled))
+                      )
+
+                  use target = picture gpu "constant" 8 8
+
+                  submit gpu (fun encoder ->
+                      let pass =
+                          encoder.BeginRenderPass(
+                              "constant",
+                              [| ColorAttachment.clear target.View 0. 0. 0. 0. |],
+                              ValueNone
+                          )
+
+                      pass.SetPipeline pipeline
+                      pass.SetBlendConstant(0.2f, 0.4f, 0.6f, 1f)
+                      pass.Draw 3
+                      pass.End())
+
+                  Expect.sequenceEqual ((gpu.ReadTexture target)[..3]) [| 51uy; 102uy; 153uy; 255uy |] "one byte each")
+          }
+
           test "each inconsistency has its own error" {
               let a, b = texture "a", texture "b"
               let show = paint "output" output [ a ]
