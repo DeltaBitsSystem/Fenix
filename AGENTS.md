@@ -38,6 +38,36 @@ paths), pragmatism elsewhere, and the toolkit grows from what real apps need.
 
 ---
 
+## One Fenix for every game
+
+There is one line of work: the `main` of the Fenix folder that sits beside the games. Each game pins, in
+`external/Fenix`, the last commit of it that passed that game's own check.
+
+1. Change Fenix wherever you are working: here, or inside a game's `external/Fenix`, where the game shows the result
+   at once. Generic things belong in Fenix, and the game's own things in the game.
+2. Commit in Fenix, and in the game if it changed too. Work straight on `main`: no long branches and no Fenix of a
+   game's own.
+3. Run the sync, always, when a change to Fenix is finished:
+
+   ```bash
+   dotnet fsi scripts/sync.fsx                  # from Fenix
+   dotnet fsi external/Fenix/scripts/sync.fsx   # from a game
+   ```
+
+It puts the commits on top of `main`, runs `scripts/gates.sh` with the GPU suites, moves `main`, and then, one game at
+a time, moves the pin, runs the game's check and commits the pin. Read its report:
+
+- `FAILED`: the game's check broke with the new Fenix. The game keeps the Fenix it had. Fix the cause, in Fenix or in
+  the game, and sync again; do not leave a game behind and do not add a compatibility layer for it.
+- `SKIPPED`: the game has work without a commit, commits of Fenix that `main` lacks, or no check. It says which. Never
+  commit or discard somebody else's work to get past it.
+
+Never move a pin by hand, and never commit one that the sync did not test. The sync does not push: when asked to push,
+push Fenix before the games, whose pins name its commits. A new game joins with one line in its `.gitmodules`, under
+its Fenix submodule, such as `check = python dev check`; the command must exit with an error when something fails.
+
+---
+
 ## Project Identity
 
 - **Fenix** is a native UI toolkit and 3D engine for F#.
@@ -74,6 +104,9 @@ dotnet run --project tests/Fenix.Platform.Tests
 
 # Run every gate in order (format check, build, all suites, smoke runs)
 scripts/gates.sh
+
+# Take the commits of Fenix to every game beside it, testing each one
+dotnet fsi scripts/sync.fsx
 
 # Pack every library into the local NuGet feed (~/.fenix/packages) and verify a consumer
 scripts/pack-local.sh --verify

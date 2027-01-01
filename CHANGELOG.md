@@ -216,6 +216,9 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 
 ### Developer tools
 
+- `scripts/sync.fsx` takes the commits of Fenix to every game beside it, one at a time, and commits the new pin only
+  where the game's own check passes.
+
 - Added `Clipboard.copy`/`copyThen`/`read` commands (the runtime attaches the
   window clipboard) and `Shell.openTarget`/`openFolder`/`open'` in
   `Fenix.Desktop` for URLs, files and folders.

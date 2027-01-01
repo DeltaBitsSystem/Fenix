@@ -10,6 +10,9 @@ step() {
 step "Format check (fantomas)"
 dotnet fantomas --check src/ tests/ samples/ engine/ benchmarks/ tools/
 
+step "Sync command (throwaway repositories)"
+scripts/test-sync.sh
+
 step "Build (Fenix.slnx, Debug)"
 dotnet build Fenix.slnx -c Debug
 
