@@ -83,4 +83,4 @@ fixed yet stays in **Open**.
   instead of reading the injected one, unlike `Toggle`/`LevelMeter`/`Icon`.
 - `Checkbox` draws its mark as an "x" glyph; it should use the check icon.
 - Studio icons (`StudioIcon`) are bitmaps; they could move to `Icons`.
-- Tray icon is still missing.
+- Tray icon: `App.withTray`, not tried on Linux yet.

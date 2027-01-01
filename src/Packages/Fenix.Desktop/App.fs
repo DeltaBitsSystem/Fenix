@@ -333,6 +333,37 @@ type Automation<'model, 'msg> internal (window: IWindow, presenter: WebGpuSdlPre
         | None, _ -> invalidOp (sprintf "Source element with key '%s' was not found in the current layout." fromKey)
         | _, None -> invalidOp (sprintf "Target element with key '%s' was not found in the current layout." toKey)
 
+/// One line of the tray menu.
+type TrayItem<'msg> =
+    | TrayAction of label: string * message: 'msg
+    | TrayDivider
+
+/// The application's icon in the system's notification area, read from the model. It shows the window's icon.
+type Tray<'msg> =
+    {
+        Tooltip: string
+        Items: TrayItem<'msg> list
+        /// Sent when the icon itself is clicked. None opens the menu instead.
+        Activated: 'msg option
+    }
+
+module Tray =
+    let content (tray: Tray<'msg>) : TrayContent =
+        { Tooltip = tray.Tooltip
+          Entries =
+            tray.Items
+            |> List.map (function
+                | TrayAction(label, _) -> TrayCommand label
+                | TrayDivider -> TraySeparator) }
+
+    let message (tray: Tray<'msg>) (event: TrayEvent) : 'msg option =
+        match event with
+        | TrayActivated -> tray.Activated
+        | TrayCommandChosen index ->
+            match List.tryItem index tray.Items with
+            | Some(TrayAction(_, message)) -> Some message
+            | _ -> None
+
 type App<'model, 'msg> =
     { Title: string
       Icon: ImageData option
@@ -343,6 +374,9 @@ type App<'model, 'msg> =
       Presentation: 'model -> FramePresentation
       Fullscreen: 'model -> bool
       Closing: 'model -> bool
+      Visible: 'model -> bool
+      Tray: 'model -> Tray<'msg> option
+      TrayRefused: 'msg option
       WindowTitle: ('model -> string) option
       CloseRequest: 'model -> 'msg option
       DroppedFile: string -> 'msg option
@@ -373,6 +407,9 @@ module App =
           Presentation = fun _ -> FramePresentation.Default
           Fullscreen = fun _ -> false
           Closing = fun _ -> false
+          Visible = fun _ -> true
+          Tray = fun _ -> None
+          TrayRefused = None
           WindowTitle = None
           CloseRequest = fun _ -> None
           DroppedFile = fun _ -> None
@@ -407,6 +444,17 @@ module App =
 
     /// Closes the window, and so ends the program, once the model says so.
     let withClosing closing (app: App<'model, 'msg>) = { app with Closing = closing }
+
+    /// Whether the window is on screen, read from the model. A hidden window keeps the program running, such as
+    /// behind a tray icon.
+    let withVisible visible (app: App<'model, 'msg>) = { app with Visible = visible }
+
+    /// An icon in the system's notification area, read from the model. Where the system has none the program runs
+    /// without it, so a window hidden behind it needs another way back.
+    let withTray tray (app: App<'model, 'msg>) = { app with Tray = tray }
+
+    /// Sent once when the system refuses the tray icon, so the program keeps its window instead of hiding it.
+    let withTrayRefused message (app: App<'model, 'msg>) = { app with TrayRefused = Some message }
 
     /// The window's title read from the model, such as the name of the open document.
     let withWindowTitle title (app: App<'model, 'msg>) = { app with WindowTitle = Some title }
@@ -634,7 +682,9 @@ module App =
         use presenter =
             new WebGpuSdlPresenter(window, app.Scene3D |> Option.map (fun scene -> scene.Create))
 
-        let initialModel = app.Program.Init() |> fst
+        // Init runs once: the window needs the first model for its theme and scale before the loop starts, and a
+        // program's init may open devices or read files that must not happen twice.
+        let initialModel, initialCommand = app.Program.Init()
         let initialTheme = app.Theme initialModel
         let mutable scale = app.Scale initialModel
         let scaledWindow = ScaledWindow.create (fun () -> scale) window
@@ -648,9 +698,39 @@ module App =
             | _ -> ()
 
         let mutable fullscreen = false
+        let mutable visible = true
         let mutable closing = false
         let mutable currentModel: 'model option = None
         let mutable send: ('msg -> unit) option = None
+        let mutable trayIcon: ITrayIcon option = None
+        let mutable shownTray: Tray<'msg> option = None
+        let mutable trayRefused = false
+
+        let applyTray model =
+            let wanted = app.Tray model
+            shownTray <- wanted
+
+            match wanted, trayIcon, box host with
+            | Some tray, Some icon, _ -> icon.Update(Tray.content tray)
+            | Some tray, None, (:? ITrayHost as trays) when not trayRefused ->
+                match trays.CreateTray(app.Icon, Tray.content tray) with
+                | Some icon ->
+                    icon.Events.Add(fun event ->
+                        match shownTray, send with
+                        | Some tray, Some dispatch -> Tray.message tray event |> Option.iter dispatch
+                        | _ -> ())
+
+                    trayIcon <- Some icon
+                | None ->
+                    trayRefused <- true
+
+                    match app.TrayRefused, send with
+                    | Some message, Some dispatch -> dispatch message
+                    | _ -> ()
+            | None, Some icon, _ ->
+                icon.Dispose()
+                trayIcon <- None
+            | _ -> ()
 
         let applyWindow model =
             applyPresentation model
@@ -660,6 +740,14 @@ module App =
                 fullscreen <- wanted
                 window.SetFullscreen wanted
 
+            let wantedVisible = app.Visible model
+
+            if wantedVisible <> visible then
+                visible <- wantedVisible
+
+                if wantedVisible then window.Show() else window.Hide()
+
+            applyTray model
             currentModel <- Some model
 
             app.WindowTitle
@@ -778,13 +866,16 @@ module App =
             { program with
                 Init =
                     fun () ->
-                        let model, command = program.Init()
+                        let model, command = initialModel, initialCommand
                         scale <- app.Scale model
                         applyWindow model
 
                         let start (dispatch: 'msg -> unit) =
                             send <- Some dispatch
                             tellSize ()
+
+                            if trayRefused then
+                                app.TrayRefused |> Option.iter dispatch
 
                         model, command @ [ start ]
                 Update =

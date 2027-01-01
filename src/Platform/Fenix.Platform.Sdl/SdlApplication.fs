@@ -7,6 +7,7 @@ type SdlApplicationHost() =
     let loop = SdlEventLoop()
     let dispatcher = SdlDispatcher(loop.Wake)
     let mutable windows: IWindow list = []
+    let mutable trays: ITrayIcon list = []
     let mutable stopped = false
     let mutable disposed = false
 
@@ -34,9 +35,17 @@ type SdlApplicationHost() =
         member _.Dispose() =
             if not disposed then
                 disposed <- true
+                trays |> List.iter (fun tray -> tray.Dispose())
+                trays <- []
                 windows |> List.iter (fun window -> window.Dispose())
                 windows <- []
                 loop.Stop()
                 loop.Dispose()
                 // Only what this host started: an open audio device outlives the windows.
                 SdlNative.SDL_QuitSubSystem(SdlNative.InitVideo ||| SdlNative.InitEvents)
+
+    interface ITrayHost with
+        member _.CreateTray(icon, content) =
+            let tray = SdlTrayIcon.TryCreate(icon, content)
+            tray |> Option.iter (fun tray -> trays <- tray :: trays)
+            tray

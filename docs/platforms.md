@@ -49,6 +49,7 @@ Status meanings:
 | Clipboard | Text, HTML, images | Untested | Untested | Text and HTML |
 | Cursor changes | Yes | Untested | Untested | `ICursorService` |
 | Native file dialogs | Untested | Untested | Untested | `IFileDialogs` over SDL3, `FileDialog` commands; on Linux SDL needs the desktop portal or `zenity`. Android copies the chosen file into the app and saves there (builds, not tried on a device) |
+| Tray icon | Untested | Creation tested | Untested | `ITrayHost`, `App.withTray`; clicking it and its menu is not covered by tests |
 | Files dropped on the window | Untested | Untested | Untested | `FileDropped`, `App.withDroppedFile` |
 | Accessibility bridge | Planned | Planned | Planned | P7.T5/P8.T5 |
 

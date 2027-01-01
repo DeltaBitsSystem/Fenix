@@ -13,4 +13,5 @@ let main argv =
               DeviceInputTests.tests
               ServiceTests.tests
               ScaledWindowTests.tests
-              AudioTests.tests ])
+              AudioTests.tests
+              TrayTests.tests ])

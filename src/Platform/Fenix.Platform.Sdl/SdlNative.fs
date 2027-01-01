@@ -9,6 +9,14 @@ type internal SdlRect = { X: int; Y: int; W: int; H: int }
 [<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
 type internal SdlDialogCallback = delegate of nativeint * nativeint * int -> unit
 
+/// `userData` and the entry that was chosen.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type internal SdlTrayEntryCallback = delegate of nativeint * nativeint -> unit
+
+/// `userData`, the tray and the screen position of the click, which may be null.
+[<UnmanagedFunctionPointer(CallingConvention.Cdecl)>]
+type internal SdlTrayActivateCallback = delegate of nativeint * nativeint * nativeint -> unit
+
 module internal SdlNative =
     [<Literal>]
     let Library = "SDL3"
@@ -322,3 +330,50 @@ module internal SdlNative =
 
     [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
     extern void SDL_QuitSubSystem(uint32 flags)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern uint32 SDL_CreateProperties()
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_DestroyProperties(uint32 properties)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_SetPointerProperty(uint32 properties, string name, nativeint value)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    [<return: MarshalAs(UnmanagedType.I1)>]
+    extern bool SDL_SetStringProperty(
+        uint32 properties,
+        string name,
+        [<MarshalAs(UnmanagedType.LPUTF8Str)>] string value
+    )
+
+    [<Literal>]
+    let TrayEntryButton = 0x00000001u
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern nativeint SDL_CreateTrayWithProperties(uint32 properties)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_SetTrayTooltip(nativeint tray, [<MarshalAs(UnmanagedType.LPUTF8Str)>] string tooltip)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern nativeint SDL_CreateTrayMenu(nativeint tray)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern nativeint SDL_InsertTrayEntryAt(
+        nativeint menu,
+        int position,
+        [<MarshalAs(UnmanagedType.LPUTF8Str)>] string label,
+        uint32 flags
+    )
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_SetTrayEntryCallback(nativeint entry, SdlTrayEntryCallback callback, nativeint userData)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_RemoveTrayEntry(nativeint entry)
+
+    [<DllImport(Library, CallingConvention = CallingConvention.Cdecl)>]
+    extern void SDL_DestroyTray(nativeint tray)

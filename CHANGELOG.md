@@ -65,6 +65,9 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
 - `App.withWindowTitle` reads the title from the model, `App.withCloseRequest`
   lets a program ask before it closes, and `App.withDroppedFile` receives files
   dropped on the window.
+- `App.withTray` shows an icon with a menu in the system's notification area, read from the model.
+  `App.withVisible` hides the window behind it, and `App.withTrayRefused` tells the program when the
+  system has no place for the icon. A program's `Init` runs once: the window used to run it again.
 - `App.withResized` tells the program the size of its window, for views that change
   with the width; scenes get the size they are drawn at. `App.withCaptureKey false`
   frees F12 in applications that ship.

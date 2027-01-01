@@ -5,6 +5,7 @@
     <Compile Include="FileDialogs.fs" />
     <Compile Include="Contracts.fs" />
     <Compile Include="DeviceInput.fs" />
+    <Compile Include="Tray.fs" />
     <Compile Include="ScaledWindow.fs" />
     <Compile Include="Audio.fs" />
   </ItemGroup>
