@@ -163,4 +163,9 @@ let tests =
               Expect.equal (FramePace.next 100L 1000L 1020L) 1100L "a late frame does not shift the next ones"
               Expect.equal (FramePace.next 100L 1000L 5000L) 5100L "a stall is not recovered with a burst"
               Expect.equal (FramePace.next 0L 1000L 1020L) 1020L "no limit"
+
+              Expect.equal (FramePace.remaining true 400 1100L 1020L) 80L "a UI over a scene keeps its turn"
+              Expect.equal (FramePace.remaining true 400 1100L 1120L) 0L "late"
+              Expect.equal (FramePace.remaining false 400 1100L 1020L) 0L "a UI alone does not wait"
+              Expect.equal (FramePace.remaining true 0 1100L 1020L) 0L "nothing to wait for without a limit"
           } ]

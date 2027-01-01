@@ -432,6 +432,14 @@ type ISceneFrames =
 
 /// Decides when the next scene frame is due under a frame rate limit, in clock ticks.
 module FramePace =
+    /// Ticks until the next frame may start. A UI that changes over a paced scene waits for the scene's turn:
+    /// a frame of its own would leave the next one late. Without a scene it does not wait.
+    let remaining scenePending maxFramesPerSecond (due: int64) (now: int64) =
+        if scenePending && maxFramesPerSecond > 0 then
+            max 0L (due - now)
+        else
+            0L
+
     /// The time the frame after one started at `now` is due, given that one was due at `due`.
     /// Keeps the average rate, but does not try to recover time lost to a stall.
     let next (interval: int64) (due: int64) (now: int64) =

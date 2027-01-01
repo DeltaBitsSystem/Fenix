@@ -871,9 +871,13 @@ type GpuDevice
                 )
 
     static member private RequestAdapter(instance, surface: nativeptr<Wgpu.Surface>) : nativeptr<Wgpu.Adapter> =
-        let backend =
-            GpuDevice.BackendFromEnvironment()
-            |> Option.defaultValue Wgpu.BackendType.Undefined
+        // With the Vulkan driver of AMD for Windows, the clock of a card that rests between frames goes down
+        // and up 25 times a second, and frames take up to three times longer. Direct3D 12 keeps it steady.
+        let backends =
+            match GpuDevice.BackendFromEnvironment() with
+            | Some backend -> [ backend ]
+            | None when OperatingSystem.IsWindows() -> [ Wgpu.BackendType.D3D12; Wgpu.BackendType.Undefined ]
+            | None -> [ Wgpu.BackendType.Undefined ]
 
         let allowFallback = Environment.GetEnvironmentVariable("FENIX_GPU_FALLBACK") = "1"
         let mutable adapter = NativePtr.nullPtr<Wgpu.Adapter>
@@ -887,12 +891,14 @@ type GpuDevice
                     reason <- Native.text message)
 
         let attempts =
-            [ struct (Wgpu.PowerPreference.HighPerformance, false)
-              struct (Wgpu.PowerPreference.LowPower, false)
+            [ for backend in backends do
+                  struct (backend, Wgpu.PowerPreference.HighPerformance, false)
+                  struct (backend, Wgpu.PowerPreference.LowPower, false)
               if allowFallback then
-                  struct (Wgpu.PowerPreference.LowPower, true) ]
+                  for backend in backends do
+                      struct (backend, Wgpu.PowerPreference.LowPower, true) ]
 
-        for struct (preference, fallback) in attempts do
+        for struct (backend, preference, fallback) in attempts do
             if Native.isNull adapter then
                 let mutable options = Wgpu.RequestAdapterOptions()
                 options.CompatibleSurface <- surface

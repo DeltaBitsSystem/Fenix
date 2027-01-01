@@ -848,3 +848,21 @@
 - Consequences: over 84 fonts and ten texts the result was the same as
   HarfBuzz's with `calt` and `mkmk` off, except for how two old fonts split the
   space of a pair. The browser draws outlines itself, without its own hinting.
+
+## ADR-0034 — Direct3D 12 on Windows, and one turn for scene and UI
+
+- Status: accepted (2027-01-01).
+- Context: with a limit of 400 frames a second, StrikeSharp showed a 99th percentile between frames of 4 to 9 ms
+  while the CPU and the GPU had time to spare. Two causes were measured on an RX 5500 XT:
+  1. Under Vulkan the same work took the card 1.0 ms and 3.2 ms in turns, in a smooth wave of about 40 ms. Without
+     a limit it stayed at 1.0 ms: the driver lowers the clock of a card that rests between frames. Under Direct3D 12
+     the time does not move, with or without a limit.
+  2. A UI that changed asked for a frame of its own at once. It came half a millisecond after the last one and the
+     next was two late.
+- Decision:
+  1. On Windows `GpuDevice` asks for Direct3D 12 first and for any other backend when there is none.
+     `FENIX_GPU_ADAPTER` still chooses.
+  2. While a scene with a frame limit is waiting for its turn, the UI goes in that same frame
+     (`FramePace.remaining`).
+- Consequences: the 99th percentile went to 2.51 ms. A change of the UI over a scene with a limit may show up to one
+  frame later. The golden images pass on both backends.

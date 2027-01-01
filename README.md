@@ -135,7 +135,7 @@ The exact same `init`, `update`, and `view` run on Android by hosting the progra
 
 ### Desktop (Linux)
 
-Prerequisites: **.NET SDK 11.0.100** (pinned in [global.json](global.json)), SDL3, and a Vulkan/WebGPU-capable GPU driver.
+Prerequisites: **.NET SDK 11.0.100** (pinned in [global.json](global.json)), SDL3, and a GPU driver with Direct3D 12 or Vulkan.
 
 ```bash
 # Build the desktop solution

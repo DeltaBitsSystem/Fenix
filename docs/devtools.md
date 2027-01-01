@@ -82,7 +82,7 @@ Open the PNGs in any image viewer that reloads on change.
 | `F3` | Toggle the debug overlay (FPS, frame count, layout time, element count) |
 | `FENIX_LOG=info` | Log level: `debug`, `info`, `warn` (default), `error`, `off`; restrict areas with `FENIX_LOG=debug:Layout,Render` |
 | `FENIX_QUIT_AFTER=5` | Close the window after 5 seconds (scripted runs, profiling) |
-| `FENIX_GPU_ADAPTER=vulkan` | Force a WebGPU backend |
+| `FENIX_GPU_ADAPTER=vulkan` | Force a WebGPU backend: `vulkan`, `d3d12`, `metal`, `opengl`. Without it, Windows uses Direct3D 12 when there is one and the rest whatever the runtime prefers |
 
 ## Profiling
 

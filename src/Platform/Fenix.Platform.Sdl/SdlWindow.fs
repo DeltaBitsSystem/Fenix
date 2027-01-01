@@ -312,12 +312,8 @@ type SdlWindow internal (title: string, size: Size, loop: SdlEventLoop) =
             loop.Wake()
 
     let ticksUntilDue () =
-        let pending = Volatile.Read(&pendingFrame)
-
-        if pending = sceneFrame && maxSceneFrames > 0 then
-            max 0L (sceneFrameDue - Stopwatch.GetTimestamp())
-        else
-            0L
+        let scenePending = Volatile.Read(&pendingFrame) &&& sceneFrame <> 0
+        FramePace.remaining scenePending maxSceneFrames sceneFrameDue (Stopwatch.GetTimestamp())
 
     // The wait has millisecond precision and may wake late, so the last two milliseconds poll.
     let frameDelay () =
