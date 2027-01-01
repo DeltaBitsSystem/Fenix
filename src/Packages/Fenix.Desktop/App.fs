@@ -933,30 +933,51 @@ module App =
                             automation.Publish next
                             next, command }
 
-        // Unattended capture for visual checks of animated windows, where a snapshot of
-        // the UI alone is not enough: FENIX_CAPTURE_AT=seconds FENIX_CAPTURE_PATH=file.
-        use captureTimer =
-            match
-                Double.TryParse(
-                    Environment.GetEnvironmentVariable "FENIX_CAPTURE_AT",
-                    Globalization.NumberStyles.Float,
-                    Globalization.CultureInfo.InvariantCulture
-                ),
-                Environment.GetEnvironmentVariable "FENIX_CAPTURE_PATH"
-            with
-            | (true, seconds), path when seconds >= 0.0 && not (String.IsNullOrWhiteSpace path) ->
-                new Threading.Timer(
-                    (fun _ ->
-                        presenter.RequestCapture path
-                        eprintfn "Capture: %s" path),
-                    null,
-                    TimeSpan.FromSeconds seconds,
-                    Threading.Timeout.InfiniteTimeSpan
-                )
-                :> IDisposable
-            | _ ->
-                { new IDisposable with
-                    member _.Dispose() = () }
+        // Unattended captures for visual checks of animated windows, where a snapshot of the UI
+        // alone is not enough: FENIX_CAPTURE_AT=seconds FENIX_CAPTURE_PATH=file. With several
+        // moments, as in 5,7.5,10, each file has its own in the name.
+        let captureTimers =
+            let path = Environment.GetEnvironmentVariable "FENIX_CAPTURE_PATH"
+
+            let moments =
+                match Environment.GetEnvironmentVariable "FENIX_CAPTURE_AT" with
+                | null -> [||]
+                | text -> text.Split(',', StringSplitOptions.RemoveEmptyEntries ||| StringSplitOptions.TrimEntries)
+
+            [ if not (String.IsNullOrWhiteSpace path) then
+                  for moment in moments do
+                      match
+                          Double.TryParse(
+                              moment,
+                              Globalization.NumberStyles.Float,
+                              Globalization.CultureInfo.InvariantCulture
+                          )
+                      with
+                      | true, seconds when seconds >= 0.0 ->
+                          let file =
+                              if moments.Length = 1 then
+                                  path
+                              else
+                                  Path.Combine(
+                                      Path.GetDirectoryName path,
+                                      $"{Path.GetFileNameWithoutExtension path}-{moment}{Path.GetExtension path}"
+                                  )
+
+                          new Threading.Timer(
+                              (fun _ ->
+                                  presenter.RequestCapture file
+                                  eprintfn "Capture: %s" file),
+                              null,
+                              TimeSpan.FromSeconds seconds,
+                              Threading.Timeout.InfiniteTimeSpan
+                          )
+                      | _ -> () ]
+
+        use _ =
+            { new IDisposable with
+                member _.Dispose() =
+                    for timer in captureTimers do
+                        timer.Dispose() }
 
         let mapInput event =
             match event with
@@ -1021,7 +1042,7 @@ module App =
     ///   --fenix-inspect OUT ...   semantic inspection (see Fenix.Elmish.Inspection)
     /// Environment: FENIX_LOG=level[:Area,...], FENIX_PROFILE=trace.json,
     /// FENIX_QUIT_AFTER=seconds, FENIX_CAPTURE_DIR=dir (F12 captures the window),
-    /// FENIX_CAPTURE_AT=seconds with FENIX_CAPTURE_PATH=file (one unattended capture).
+    /// FENIX_CAPTURE_AT=seconds[,seconds...] with FENIX_CAPTURE_PATH=file (unattended captures).
     let run (app: App<'model, 'msg>) : int =
         configureLogging ()
         let args = Environment.GetCommandLineArgs()
