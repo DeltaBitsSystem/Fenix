@@ -23,6 +23,7 @@ format, and `engine/tests/Fenix.Engine.Content.Tests` an example.
 | Color | BC7, sRGB | 1 | What the eye sees; mips are made in linear light |
 | Data | BC7 | 1 | Up to four channels that are numbers, such as roughness and height |
 | Normal | BC5 | 1 | X and Y of a normal; the shader finds Z |
+| Relief | BC7 | 1 | A normal in red, green and blue and its roughness in alpha; mips of a bumpy surface get rougher |
 | Mask | BC4 | 0.5 | One channel |
 
 An RGBA image takes 4 bytes per pixel, in memory and on the card. The command prints how close each texture is to its

@@ -125,6 +125,24 @@ let tests =
               Expect.floatClose { absolute = 0.02; relative = 0.02 } x 0.408 "the mean of both, at full length"
           }
 
+          test "a bumpy relief is rough from afar, and a flat one is as it was" {
+              let second tilt =
+                  let side = int (255.0 * (0.5 + 0.5 * sin tilt))
+                  let up = int (255.0 * (0.5 + 0.5 * cos tilt))
+
+                  let ridges =
+                      paint 64 64 (fun x _ -> struct ((if x % 2 = 0 then side else 255 - side), 128, up, 102))
+
+                  let relief = TextureBuilder.ofImage Relief 64 ridges
+                  let texels = TextureBuilder.decode Bc7 32 32 (TextureData.mip 1 relief)
+                  int texels[2], float texels[3] / 255.0
+
+              let up, roughness = second 0.9
+              Expect.isGreaterThan up 250 "the slopes cancel out, at full length"
+              Expect.floatClose { absolute = 0.02; relative = 0.0 } roughness 0.68 "the spread of the slopes"
+              Expect.floatClose { absolute = 0.01; relative = 0.0 } (snd (second 0.0)) 0.4 "no slopes"
+          }
+
           test "sides that are not powers of two reach the last mip" {
               let image = paint 100 37 (fun x y -> struct (x * 2, y * 5, 90, 255))
               let texture = TextureBuilder.ofImage Color 50 image

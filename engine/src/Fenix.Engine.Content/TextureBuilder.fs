@@ -14,6 +14,9 @@ type TextureKind =
     | Data
     /// A direction, X in red and Y in green. Keeps its length as it shrinks; the shader works out Z. BC5.
     | Normal
+    /// A direction in red, green and blue, and how rough it is in alpha. A mip whose directions disagree is rougher, so a
+    /// bumpy surface keeps its dull look from afar. BC7.
+    | Relief
     /// One number, in red. BC4.
     | Mask
 
@@ -39,6 +42,22 @@ module TextureBuilder =
     let private ofShare (value: float32) =
         byte (Math.Clamp(value * 255f + 0.5f, 0f, 255f))
 
+    let private towards (direction: Vector3) =
+        if direction.LengthSquared() > 1e-8f then
+            Vector3.Normalize direction
+        else
+            Vector3.UnitZ
+
+    /// The mean of several texels, as one of this kind.
+    let private settle kind (mean: Vector4) =
+        match kind with
+        | Normal when mean.LengthSquared() > 1e-8f -> Vector4.Normalize mean
+        | Relief ->
+            let direction = Vector3(mean.X, mean.Y, mean.Z)
+            let spread = Math.Clamp(1f - direction.Length(), 0f, 1f)
+            Vector4(towards direction, min 1f (mean.W + spread * 0.5f))
+        | _ -> mean
+
     let private unpack kind (pixels: byte[]) =
         Array.init (pixels.Length / 4) (fun index ->
             let value channel = pixels[index * 4 + channel]
@@ -51,7 +70,11 @@ module TextureBuilder =
             | Normal ->
                 let x = share 0 * 2f - 1f
                 let y = share 1 * 2f - 1f
-                Vector4(x, y, MathF.Sqrt(max 0f (1f - x * x - y * y)), 0f))
+                Vector4(x, y, MathF.Sqrt(max 0f (1f - x * x - y * y)), 0f)
+            | Relief ->
+                let direction = Vector3(share 0, share 1, share 2) * 2f - Vector3.One
+                // What adds up is the spread of the highlight, which grows with the fourth power of the roughness.
+                Vector4(towards direction, MathF.Pow(share 3, 4f)))
 
     let private pack kind (texels: Vector4[]) =
         let pixels = Array.zeroCreate<byte> (texels.Length * 4)
@@ -79,6 +102,11 @@ module TextureBuilder =
                     | Normal ->
                         pixels[at] <- ofShare (value.X * 0.5f + 0.5f)
                         pixels[at + 1] <- ofShare (value.Y * 0.5f + 0.5f)
+                    | Relief ->
+                        pixels[at] <- ofShare (value.X * 0.5f + 0.5f)
+                        pixels[at + 1] <- ofShare (value.Y * 0.5f + 0.5f)
+                        pixels[at + 2] <- ofShare (value.Z * 0.5f + 0.5f)
+                        pixels[at + 3] <- ofShare (MathF.Pow(value.W, 0.25f))
         )
         |> ignore
 
@@ -99,10 +127,7 @@ module TextureBuilder =
 
                     let mean = (at 0 0 + at 1 0 + at 0 1 + at 1 1) * 0.25f
 
-                    result[y * wide + x] <-
-                        match kind with
-                        | Normal when mean.LengthSquared() > 1e-8f -> Vector4.Normalize mean
-                        | _ -> mean
+                    result[y * wide + x] <- settle kind mean
         )
         |> ignore
 
@@ -158,13 +183,7 @@ module TextureBuilder =
             { Width = width
               Height = height
               Pixels =
-                Array.init (width * height) (fun index ->
-                    let value = turned[index % width * height + index / width]
-
-                    if kind = Normal && value.LengthSquared() > 1e-8f then
-                        Vector4.Normalize value
-                    else
-                        value)
+                Array.init (width * height) (fun index -> settle kind turned[index % width * height + index / width])
                 |> pack kind }
 
     /// Blocks of an image of red, green, blue and alpha. Sides that are not multiples of four repeat their edge.
@@ -244,7 +263,8 @@ module TextureBuilder =
     let formatOf kind =
         match kind with
         | Color
-        | Data -> Bc7
+        | Data
+        | Relief -> Bc7
         | Normal -> Bc5
         | Mask -> Bc4
 
@@ -300,7 +320,8 @@ module TextureBuilder =
         let channels =
             match kind with
             | Color -> 3
-            | Data -> 4
+            | Data
+            | Relief -> 4
             | Normal -> 2
             | Mask -> 1
 

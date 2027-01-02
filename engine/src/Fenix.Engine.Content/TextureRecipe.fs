@@ -50,8 +50,9 @@ module TextureRecipe =
         | "color" -> TextureKind.Color
         | "data" -> TextureKind.Data
         | "normal" -> TextureKind.Normal
+        | "relief" -> TextureKind.Relief
         | "mask" -> TextureKind.Mask
-        | other -> failwith $"'{other}' is not a kind of texture: color, data, normal or mask."
+        | other -> failwith $"'{other}' is not a kind of texture: color, data, normal, relief or mask."
 
     let private channelOf (text: string) =
         match text.LastIndexOf ':' with

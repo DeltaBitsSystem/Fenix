@@ -26,6 +26,7 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   a texture file holds, and `publish` leaves a game ready for its players. See [docs/content.md](docs/content.md)
   (ADR-0035).
 - `Fenix.Engine.Content`: BC7, BC5 and BC4 encoders, mips in linear light and recipes of textures.
+- `relief`, a kind of texture with a normal and its roughness: from afar a bumpy surface stays dull instead of shining.
 - `TextureFile` and `TextureData` in `Fenix.Engine.Core`, and `GpuTextures` in `Fenix.Engine.Render.WebGPU`: textures
   that go from the file to the card without decoding them.
 - `ChunkFile.writePacked` compresses each chunk without loss, in blocks that are read in parallel. `ChunkFile.read`
