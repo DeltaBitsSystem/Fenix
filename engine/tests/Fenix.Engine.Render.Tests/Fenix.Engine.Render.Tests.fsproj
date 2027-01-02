@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fenix.Engine.Core\Fenix.Engine.Core.fsproj" />
+    <ProjectReference Include="..\..\src\Fenix.Engine.Content\Fenix.Engine.Content.fsproj" />
     <ProjectReference Include="..\..\src\Fenix.Engine.Render.WebGPU\Fenix.Engine.Render.WebGPU.fsproj" />
   </ItemGroup>
 </Project>

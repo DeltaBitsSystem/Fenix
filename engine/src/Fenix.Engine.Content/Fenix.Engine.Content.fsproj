@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Fenix.Engine.Content: turns images into what a game ships: BC7, BC5 and BC4 textures with their mips, in packed files. Managed, without a GPU.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="BlockBits.fs" />
+    <Compile Include="ChannelBlocks.fs" />
+    <Compile Include="ColorBlocks.fs" />
+    <Compile Include="TextureBuilder.fs" />
+    <Compile Include="TextureRecipe.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Rendering\Fenix.Render\Fenix.Render.fsproj" />
+    <ProjectReference Include="..\Fenix.Engine.Core\Fenix.Engine.Core.fsproj" />
+  </ItemGroup>
+</Project>

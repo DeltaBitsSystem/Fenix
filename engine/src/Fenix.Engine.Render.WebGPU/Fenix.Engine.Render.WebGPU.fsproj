@@ -4,6 +4,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="Textures.fs" />
     <Compile Include="ReversedDepth.fs" />
     <Compile Include="SpecularAa.fs" />
     <Compile Include="MsaaResolvePass.fs" />

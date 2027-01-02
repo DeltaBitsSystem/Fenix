@@ -3,6 +3,7 @@ module Fenix.Engine.Render.Tests.RenderBlockTests
 open System
 open System.Numerics
 open Expecto
+open Fenix.Engine.Content
 open Fenix.Engine.Core
 open Fenix.Engine.Render.WebGPU
 open Fenix.Gpu
@@ -1427,6 +1428,79 @@ struct Out { @location(0) colour: vec4<f32>, @builtin(sample_mask) mask: u32 }
                   let cut = runFrame (0.6, 0.0, 0.0)
                   Expect.isGreaterThan cut[center] 180uy "after Reset, new red scene appears immediately"
                   Expect.isLessThan cut[center + 1] 8uy "after Reset, zero green ghosting remains")
+          }
+
+          test "the card reads compressed blocks as the encoder expects" {
+              withGpu (fun gpu ->
+                  let random = Random 11
+                  let side = 192
+
+                  // Random bits make blocks of every partition and ending; the first ones choose the mode.
+                  let blocks format =
+                      let bytes = Array.zeroCreate<byte> (TextureData.mipBytes format side side 0)
+                      random.NextBytes bytes
+
+                      if format = Bc7 then
+                          for index in 0 .. bytes.Length / 16 - 1 do
+                              let mode = [| 1; 3; 5; 6; 7 |][index % 5]
+                              let first = int bytes[index * 16]
+                              let kept = first &&& ~~~((1 <<< (mode + 1)) - 1)
+                              bytes[index * 16] <- byte (kept ||| (1 <<< mode))
+
+                      bytes
+
+                  // BC7 is exact. Of the steps of the others cards only promise to be near: one from AMD takes
+                  // 37 parts of 64 for four of seven, which is 1.7 off at the widest, and rounding adds half.
+                  for format, allowed in [ Bc7, 0f; Bc5, 2.3f; Bc4, 2.3f ] do
+                      let first = blocks format
+
+                      let rest =
+                          Array.zeroCreate<byte> (TextureData.totalBytes format side side - first.Length)
+
+                      let texture =
+                          { Format = format
+                            IsSrgb = false
+                            Width = side
+                            Height = side
+                            Data = ReadOnlyMemory(Array.append first rest) }
+
+                      let expected = TextureBuilder.decode format side side (ReadOnlyMemory first)
+                      use onCard = GpuTextures.create gpu "blocks" texture
+
+                      let outputs =
+                          compute
+                              gpu
+                              """
+@group(0) @binding(2) var blocks: texture_2d<f32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= arrayLength(&inputs)) { return; }
+    outputs[id.x] = textureLoad(blocks, vec2<i32>(inputs[id.x].xy), 0) * 255.0;
+}
+"""
+                              (Array.init (side * side) (fun index ->
+                                  Vector4(float32 (index % side), float32 (index / side), 0f, 0f)))
+                              [| BindGroupLayouts.texture
+                                     2u
+                                     ShaderStage.Compute
+                                     TextureSampleType.Float
+                                     TextureViewDimension.D2
+                                     false |]
+                              [| BindGroups.texture 2u onCard |]
+
+                      let channels =
+                          match format with
+                          | Bc7 -> 4
+                          | Bc5 -> 2
+                          | Bc4 -> 1
+
+                      let mutable worst = 0f
+
+                      for index in 0 .. outputs.Length - 1 do
+                          for channel in 0 .. channels - 1 do
+                              worst <-
+                                  max worst (abs (outputs[index][channel] - float32 expected[index * 4 + channel]))
+
+                      Expect.isLessThanOrEqual worst (allowed + 0.01f) $"{format}")
           } ]
 
 [<EntryPoint>]
