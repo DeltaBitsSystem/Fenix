@@ -304,6 +304,156 @@ let tests =
               Expect.equal (List.head picks) 1 "Down then Enter selects the second item"
           }
 
+          test "a list at the bottom of the window opens upwards and survives a page built again" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable picks = []
+              let mutable pressedBehind = 0
+
+              let press point =
+                  window.PublishInput(pointerEvent point (Some Primary) (Set.singleton Primary))
+                  window.PublishInput(pointerEvent point (Some Primary) Set.empty)
+
+              let mutable frame = 0
+              let mutable rebuild = ignore
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          fun () ->
+                              frame <- frame + 1
+
+                              match frame with
+                              | 1 ->
+                                  press { X = 20f; Y = 580f }
+                                  rebuild ()
+                              | 2 ->
+                                  // The list has three rows of 28 and ends where the box starts, at 568.
+                                  press { X = 20f; Y = 568f - 28f * 1.5f }
+                              | _ -> ()
+                  )
+
+              let view (built: int, index: int) (dispatch: int option -> unit) =
+                  rebuild <- fun () -> dispatch None
+
+                  vstack
+                      []
+                      [ vstack
+                            [ widthFill
+                              height 568f
+                              onClick (fun () -> pressedBehind <- pressedBehind + 1) ]
+                            [ text $"page {built}" [] ]
+                        ComboBox.create
+                            (ComboBox.indexed [ "One"; "Two"; "Three" ])
+                            (Some index)
+                            ""
+                            [ width 200f; height 32f ]
+                            (fun next ->
+                                picks <- next :: picks
+                                dispatch (Some next)) ]
+
+              let program =
+                  Program.mkProgram
+                      (fun () -> (0, 0), Cmd.none)
+                      (fun message (built, index) -> (built + 1, defaultArg message index), Cmd.none)
+                      view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+
+              Expect.equal picks [ 1 ] "The item over the box is chosen"
+              Expect.equal pressedBehind 0 "The page under the list does not get the press"
+          }
+
+          test "a press outside an open list closes it, and Escape does too" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable picks = 0
+              let mutable leaked = 0
+
+              let press point =
+                  window.PublishInput(pointerEvent point (Some Primary) (Set.singleton Primary))
+                  window.PublishInput(pointerEvent point (Some Primary) Set.empty)
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              press { X = 20f; Y = 10f }
+                              press { X = 500f; Y = 300f }
+                              press { X = 20f; Y = 74f }
+                              press { X = 20f; Y = 10f }
+                              window.PublishInput(keyEvent Escape noModifiers)
+                              press { X = 20f; Y = 74f })
+                  )
+
+              let view () _ =
+                  vstack
+                      []
+                      [ ComboBox.create
+                            (ComboBox.indexed [ "One"; "Two"; "Three" ])
+                            (Some 0)
+                            ""
+                            [ width 200f; height 32f ]
+                            (fun _ -> picks <- picks + 1) ]
+
+              let program =
+                  Program.mkProgram (fun () -> (), Cmd.none) (fun () () -> (), Cmd.none) view
+
+              let map event =
+                  match event with
+                  | Key _ -> leaked <- leaked + 1
+                  | _ -> ()
+
+                  None
+
+              Render.run window presenter Color.Black theme map view program
+              Expect.equal picks 0 "Nothing is chosen from a closed list"
+              Expect.equal leaked 0 "The Escape that closes a list does nothing else"
+          }
+
+          test "a list inside a scrolled page opens where its box is seen" {
+              use app = new HeadlessApplicationHost()
+              let window = createWindow app
+              let mutable picks = []
+
+              let press point =
+                  window.PublishInput(pointerEvent point (Some Primary) (Set.singleton Primary))
+                  window.PublishInput(pointerEvent point (Some Primary) Set.empty)
+
+              use presenter =
+                  new FakePresenter(
+                      onEndFrame =
+                          once (fun () ->
+                              // Five notches in one event, as a wheel that turns fast reports them.
+                              window.PublishInput(wheelEvent { X = 20f; Y = 20f } 0f -5f)
+                              press { X = 20f; Y = 130f }
+
+                              press
+                                  { X = 20f
+                                    Y = 400f - 280f + 32f + 28f * 2.5f })
+                  )
+
+              let view () _ =
+                  ScrollContainer.create
+                      [ width 400f; height 500f ]
+                      [ vstack
+                            []
+                            [ vstack [ height 400f ] []
+                              ComboBox.create
+                                  (ComboBox.indexed [ "One"; "Two"; "Three" ])
+                                  (Some 0)
+                                  ""
+                                  [ width 200f; height 32f ]
+                                  (fun next -> picks <- next :: picks)
+                              vstack [ height 900f ] [] ] ]
+
+              let program =
+                  Program.mkProgram (fun () -> (), Cmd.none) (fun () () -> (), Cmd.none) view
+
+              Render.run window presenter Color.Black theme (fun _ -> None) view program
+              Expect.equal picks [ 2 ] "The third item"
+          }
+
           test "tab header click changes the active tab through the runtime" {
               use app = new HeadlessApplicationHost()
               let window = createWindow app

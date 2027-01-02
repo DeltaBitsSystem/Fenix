@@ -662,6 +662,10 @@ module ElementKeys =
     [<Literal>]
     let CaretPlace = "element.caretPlace"
 
+    /// A `Popup` the control opens over the page.
+    [<Literal>]
+    let Popup = "element.popup"
+
     [<Literal>]
     let FocusRequest = "element.focusRequest"
 

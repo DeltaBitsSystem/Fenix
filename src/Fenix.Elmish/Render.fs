@@ -737,12 +737,18 @@ module Render =
                 |> Option.defaultValue false
             | None -> false
 
-        let scrollAt (pointer: PointerEvent) =
-            let delta =
+        /// A wheel reports notches on every platform, several at once when it turns fast, and
+        /// `OnScroll` takes pixels, as it gets them from a finger.
+        let wheelPixels (pointer: PointerEvent) =
+            let notches =
                 if abs pointer.WheelDelta.Y >= abs pointer.WheelDelta.X then
                     pointer.WheelDelta.Y
                 else
                     pointer.WheelDelta.X
+
+            notches * Fenix.Controls.ScrollContainer.wheelStep
+
+        let scrollAt (pointer: PointerEvent) =
 
             let target =
                 pointerChain pointer.Position
@@ -753,9 +759,60 @@ module Render =
                 handler pointer
                 true
             | Some { OnScroll = Some handler } ->
-                handler delta
+                handler (wheelPixels pointer)
                 true
             | _ -> false
+
+        /// The open popup, where it is and where its control is. Only the focused control has one.
+        let openPopup () =
+            match focusState.FocusedKey, currentResult with
+            | Some key, Some result ->
+                findElementByKey currentElement key
+                |> Option.bind Popup.openOf
+                |> Option.bind (fun popup ->
+                    findRectInLayout currentElement result key
+                    |> Option.map (fun control -> popup, popup.Area window.Metrics.LogicalSize control, control))
+            | _ -> None
+
+        /// Gives the pointer to the open popup. True when the page must not get the event.
+        let routePopup (pointer: PointerEvent) =
+            match openPopup () with
+            | None -> false
+            | Some(popup, area, control) ->
+                let inside = area.Contains pointer.Position
+
+                match pointer.ChangedButton with
+                | _ when pointer.WheelDelta.X <> 0f || pointer.WheelDelta.Y <> 0f ->
+                    if inside then
+                        popup.Scroll area (wheelPixels pointer)
+
+                    inside
+                | Some button when pointer.Buttons.Contains button ->
+                    if inside then
+                        if button = Primary then
+                            popup.Choose area pointer.Position
+                    elif not (control.Contains pointer.Position) then
+                        popup.Close()
+
+                    inside
+                | Some button ->
+                    // The page still gets the release, to let go of the control that was pressed.
+                    if inside && button = Primary then
+                        popup.Choose area pointer.Position
+
+                    false
+                | None when inside ->
+                    popup.Hover area pointer.Position
+
+                    if not hoveredPaths.IsEmpty then
+                        updateHover { X = -1f; Y = -1f } |> ignore
+
+                    if hoveredCursor <> Some Cursor.Hand then
+                        hoveredCursor <- Some Cursor.Hand
+                        window.Cursor.SetCursor Cursor.Hand
+
+                    true
+                | None -> false
 
         let routeTouch (pointer: PointerEvent) =
             let mutable handled = false
@@ -942,6 +999,13 @@ module Render =
                 | _ -> false
 
             match evt with
+            | Key { Key = Escape } when (openPopup ()).IsSome ->
+                openPopup () |> Option.iter (fun (popup, _, _) -> popup.Close())
+                consumed <- true
+                repaint <- true
+            | Pointer pointer when routePopup pointer ->
+                consumed <- true
+                repaint <- true
             | Key keyEvent ->
                 let key, modifiers = keyEvent.Key, keyEvent.Modifiers
                 let raw = rawKeyRouting ()
@@ -1385,6 +1449,9 @@ module Render =
 
                                 profiler.Measure("paint", "frame", (fun () -> Paint.paint mt canvas painted result))
                                 placeTextInput ()
+
+                                openPopup ()
+                                |> Option.iter (fun (popup, area, _) -> popup.Paint activeTheme canvas area)
 
                                 match activeDrag |> Option.bind (fun info -> info.Preview) with
                                 | Some preview ->

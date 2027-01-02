@@ -1037,11 +1037,9 @@ module CodeEditor =
 
         let handleScroll (delta: float32) =
             let steps =
-                if abs delta >= lineH then int (MathF.Round(delta / lineH))
-                elif abs delta >= 1f then int (MathF.Round delta)
-                elif delta > 0f then 1
-                elif delta < 0f then -1
-                else 0
+                match int (MathF.Round(delta / lineH)) with
+                | 0 -> sign delta
+                | lines -> lines
 
             let maxTop = max 0 (lines.Length - max 1 visibleCapacity)
             let top = max 0 (min (state.ScrollTopLine - steps) maxTop)

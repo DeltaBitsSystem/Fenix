@@ -317,14 +317,6 @@ let tests =
               Expect.isEmpty (rounded canvas) "No scrollbar without overflow"
           }
 
-          test "a wheel notch becomes a readable page step and precise deltas pass through" {
-              Expect.equal (ScrollContainer.wheelPixels 1f) ScrollContainer.wheelStep "One notch is a page step"
-              Expect.equal (ScrollContainer.wheelPixels -1f) -ScrollContainer.wheelStep "The direction is preserved"
-
-              Expect.equal (ScrollContainer.wheelPixels 0.5f) (ScrollContainer.wheelStep * 0.5f) "Fractions scale"
-              Expect.equal (ScrollContainer.wheelPixels 24f) 24f "Pixel deltas are left alone"
-          }
-
           test "dragging the scrollbar thumb moves the content proportionally" {
               let keyName = "scrollbar-drag"
               let store = ControlStateStore()

@@ -651,7 +651,10 @@ let tests =
 
               Render.run window presenter Color.Black Theme.Default (fun _ -> None) view program
 
-              Expect.equal scrollDeltas [ 4f; 2.5f ] "Vertical then horizontal deltas reach the scroll handler"
+              Expect.equal
+                  scrollDeltas
+                  [ 4f * ScrollContainer.wheelStep; 2.5f * ScrollContainer.wheelStep ]
+                  "Vertical then horizontal notches reach the scroll handler as pixels"
           }
 
           test "clipboard shortcuts route through the focused element" {

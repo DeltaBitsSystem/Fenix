@@ -453,7 +453,7 @@ module TextArea =
 
         let handleScroll (delta: float32) =
             let rt = runtime ()
-            rt.ScrollY <- Math.Clamp(rt.ScrollY - delta * rt.LastLineHeight, 0f, rt.LastMaxScroll)
+            rt.ScrollY <- Math.Clamp(rt.ScrollY - delta, 0f, rt.LastMaxScroll)
 
         let enabled = isEnabled elem
 

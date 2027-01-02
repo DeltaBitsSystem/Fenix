@@ -584,7 +584,7 @@ module Props =
 
     let onScroll (v: float32 -> unit) : Prop = fun e -> { e with OnScroll = Some v }
 
-    /// The wheel with both axes and the modifiers, for content that scrolls both ways or zooms.
+    /// The wheel in notches, with both axes and the modifiers, for content that scrolls both ways or zooms.
     let onWheel (v: Fenix.Platform.PointerEvent -> unit) : Prop = fun e -> { e with OnWheel = Some v }
 
     let onPointerDown (v: Point -> unit) : Prop =

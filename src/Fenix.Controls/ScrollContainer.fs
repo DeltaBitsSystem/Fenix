@@ -27,13 +27,8 @@ module ScrollContainer =
     let private minimumThumb = 24f
     let private thumbRadius = 3f
 
-    /// One wheel notch arrives as a single unit from the platform. Treat it as
-    /// a comfortable page step instead of a single pixel; precise trackpad
-    /// deltas already come in pixels and pass through unchanged.
+    /// Pixels that one notch of the wheel scrolls.
     let wheelStep = 56f
-
-    let wheelPixels (delta: float32) =
-        if abs delta <= 1.5f then delta * wheelStep else delta
 
     let maxOffset (contentExtent: float32) (viewportExtent: float32) = max 0f (contentExtent - viewportExtent)
 
@@ -242,7 +237,6 @@ module ScrollContainer =
 
         let handleScroll (delta: float32) =
             let stored = (slot ()).Entry
-            let delta = wheelPixels delta
 
             let next =
                 if stored.ViewportHeight <= 0f then

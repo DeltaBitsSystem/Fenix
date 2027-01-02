@@ -161,7 +161,12 @@ starts the subtree's view state fresh, keeping it restarts nothing.
   `Expander.controlled isOpen onToggle …` when the model owns it.
 - `ComboBox.create items selected placeholder props onChanged`: `(label, value)`
   pairs, a placeholder when nothing is selected, and ellipsis truncation of
-  the closed box. `ComboBox.indexed labels` pairs labels with their index.
+  the closed box. `ComboBox.indexed labels` pairs labels with their index. The
+  list opens over the page, upwards when there is no room below, and scrolls
+  when it is longer than the window.
+- `Popup.attach popup element`: what a control of your own opens over the page.
+  The runtime draws it last and gives it the pointer first, while the control
+  has the focus.
 - `Chip.create label props` / `Badge.create tone label props`: pills sized to
   their content, casing left to the caller. `Badge.color`, `Badge.solid` and
   `Badge.count` cover arbitrary colours, filled badges and unread counts.

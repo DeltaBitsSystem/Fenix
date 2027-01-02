@@ -275,9 +275,9 @@ type Automation<'model, 'msg> internal (window: IWindow, presenter: WebGpuSdlPre
         )
 
     /// Turns the mouse wheel over a point, as the platform reports it: a positive deltaY turns up
-    /// and shows content above. A magnitude up to 1.5 counts notches, larger values pixels.
-    member this.Scroll(x: float32, y: float32, deltaY: float32) =
-        this.Mouse({ X = x; Y = y }, None, Set.empty, { X = 0f; Y = deltaY })
+    /// and shows content above. It counts notches.
+    member this.Scroll(x: float32, y: float32, notches: float32) =
+        this.Mouse({ X = x; Y = y }, None, Set.empty, { X = 0f; Y = notches })
 
     /// Presses, releases and so clicks the primary button at a point.
     member this.Click(x: float32, y: float32) =
@@ -315,9 +315,9 @@ type Automation<'model, 'msg> internal (window: IWindow, presenter: WebGpuSdlPre
         | None -> invalidOp (sprintf "Element with key '%s' was not found in the current layout." key)
 
     /// Scrolls at the center of the laid-out element with `key`.
-    member this.ScrollKey(key: string, deltaY: float32) =
+    member this.ScrollKey(key: string, notches: float32) =
         match this.TryElementRect key with
-        | Some rect -> this.Scroll(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f, deltaY)
+        | Some rect -> this.Scroll(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f, notches)
         | None -> invalidOp (sprintf "Element with key '%s' was not found in the current layout." key)
 
     /// Drags from the center of `fromKey` to the center of `toKey`.

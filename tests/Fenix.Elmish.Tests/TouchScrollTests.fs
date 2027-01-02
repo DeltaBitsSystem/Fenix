@@ -237,7 +237,7 @@ let tests =
 
               // The window is 600 high, so 30 rows are in sight.
               for _ in 1..40 do
-                  window.PublishInput(wheelEvent { X = 100f; Y = 100f } 0f -100f)
+                  window.PublishInput(wheelEvent { X = 100f; Y = 100f } 0f (-100f / ScrollContainer.wheelStep))
                   frames 2
 
               Expect.isTrue (Seq.forall made.Contains [ 200..229 ]) "the ones where it was scrolled to"
@@ -401,7 +401,7 @@ let tests =
 
               (window :> IWindow).Scheduler.Run()
 
-              window.PublishInput(wheelEvent { X = 100f; Y = 100f } 0f -300f)
+              window.PublishInput(wheelEvent { X = 100f; Y = 100f } 0f (-300f / ScrollContainer.wheelStep))
               (window :> IWindow).Scheduler.Run()
 
               window.PublishInput(touchEvent 1L { X = 100f; Y = 50f } (Some Primary) (Set.singleton Primary) 0L)

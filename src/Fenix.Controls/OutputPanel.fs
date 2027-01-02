@@ -270,8 +270,6 @@ module OutputPanel =
         let handleScroll (delta: float32) =
             let stored = (slot ()).State
 
-            let delta = ScrollContainer.wheelPixels delta
-
             let next =
                 if stored.ViewportHeight <= 0f then
                     max 0f (stored.Offset - delta)

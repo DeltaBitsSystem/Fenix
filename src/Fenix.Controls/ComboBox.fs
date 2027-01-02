@@ -16,25 +16,40 @@ module ComboBox =
 
     let itemHeight = 28f
 
-    let itemRect (bounds: Rect) (index: int) =
-        { X = bounds.X
-          Y = bounds.Y + bounds.Height + float32 index * itemHeight
-          Width = bounds.Width
-          Height = itemHeight }
+    let private windowMargin = 4f
 
-    let itemAt (bounds: Rect) (itemCount: int) (point: Point) =
-        if itemCount <= 0 then
+    /// The rows an area has room for, at least one.
+    let visibleRows (area: Rect) =
+        max 1 (int ((area.Height + 0.5f) / itemHeight))
+
+    /// Where the open list goes: under the control when it fits there, otherwise on the side with
+    /// more room, and always inside the window. A list longer than its side scrolls.
+    let listArea (window: Size) (control: Rect) (labelWidth: float32) (itemCount: int) : Rect =
+        let below = window.Height - windowMargin - (control.Y + control.Height)
+        let above = control.Y - windowMargin
+        let wanted = float32 itemCount * itemHeight
+        let down = wanted <= below || below >= above
+        let room = if down then below else above
+        let rows = max 1 (min itemCount (int (room / itemHeight)))
+        let height = float32 rows * itemHeight
+        let width = min (window.Width - windowMargin * 2f) (max control.Width labelWidth)
+
+        { X = max windowMargin (min control.X (window.Width - windowMargin - width))
+          Y =
+            if down then
+                control.Y + control.Height
+            else
+                control.Y - height
+          Width = width
+          Height = height }
+
+    /// The item under `point` in a list that takes `area` and shows `firstRow` at its top.
+    let itemAt (area: Rect) (firstRow: int) (itemCount: int) (point: Point) =
+        if not (area.Contains point) then
             None
         else
-            let insideWidth = point.X >= bounds.X && point.X <= bounds.X + bounds.Width
-            let localY = point.Y - (bounds.Y + bounds.Height)
-
-            if not insideWidth || localY < 0f then
-                None
-            else
-                let index = int (localY / itemHeight)
-
-                if index >= 0 && index < itemCount then Some index else None
+            let index = firstRow + int ((point.Y - area.Y) / itemHeight)
+            if index >= 0 && index < itemCount then Some index else None
 
     let moveHighlight (itemCount: int) (current: int) (delta: int) =
         if itemCount <= 0 then
@@ -120,6 +135,17 @@ module ComboBox =
     let indexed (labels: string list) =
         labels |> List.mapi (fun index label -> label, index)
 
+    /// What the runtime keeps of a combo box, so a page that is built again while the list is open
+    /// does not close it.
+    [<Sealed>]
+    type private ListState() =
+        member val IsOpen = false with get, set
+        member val Highlighted = -1 with get, set
+        member val FirstRow = 0 with get, set
+        member val LabelWidth = 0f with get, set
+        /// Rows shown the last time the list was drawn.
+        member val Rows = 1 with get, set
+
     /// A drop-down choice over `(label, value)` pairs. While closed it shows the selected label,
     /// or `placeholder` when nothing is selected, truncated with an ellipsis to the available
     /// width; open it shows every label, clickable and reachable with the arrow keys.
@@ -139,10 +165,9 @@ module ComboBox =
                 |> List.tryFindIndex (fun (_, candidate) -> Unchecked.equals candidate value))
             |> Option.defaultValue -1
 
-        let mutable isOpen = false
-        let mutable highlighted = -1
+        let cell = StateCell "controls.combobox"
+        let state () = cell.GetOrCreate ListState
         let mutable displayIndex = selectedIndex
-        let mutable renderedRect: Rect option = None
 
         let elem = { Element.Default with Kind = ComboBox }
 
@@ -159,21 +184,33 @@ module ComboBox =
             else
                 stateful.Add(ElementKeys.Cursor, box (if isEnabled elem then Cursor.Hand else Cursor.Default))
 
-        let bounds () =
-            renderedRect
-            |> Option.defaultValue
-                { X = 0f
-                  Y = 0f
-                  Width = dimensionOr 160f elem.Style.Width
-                  Height = dimensionOr 32f elem.Style.Height }
+        let isOpen () =
+            isEnabled elem && not labels.IsEmpty && (state ()).IsOpen
+
+        /// Scrolls the list just enough to show a row.
+        let reveal (index: int) =
+            let list = state ()
+
+            if index < list.FirstRow then
+                list.FirstRow <- max 0 index
+            elif index >= list.FirstRow + list.Rows then
+                list.FirstRow <- index - list.Rows + 1
+
+        let highlight (index: int) =
+            (state ()).Highlighted <- index
+            reveal index
 
         let closeDropdown () =
-            isOpen <- false
-            highlighted <- -1
+            let list = state ()
+            list.IsOpen <- false
+            list.Highlighted <- -1
 
         let openDropdown () =
-            isOpen <- true
-            highlighted <- initialHighlight labels.Length displayIndex
+            let list = state ()
+            list.IsOpen <- true
+            list.FirstRow <- 0
+            list.Rows <- labels.Length
+            list.Highlighted <- initialHighlight labels.Length displayIndex
 
         let select (index: int) =
             if index >= 0 && index < items.Length then
@@ -191,7 +228,6 @@ module ComboBox =
             (result: LayoutResult)
             (mt: string -> TextStyle -> TextMetrics)
             =
-            renderedRect <- Some result.Rect
             let theme = element.Theme |> Option.defaultValue Theme.Default
             let enabled = isEnabled element
             let hovered = enabled && flag ElementKeys.IsHovered element
@@ -260,61 +296,109 @@ module ComboBox =
             canvas.DrawLine({ X = arrowX - 4f; Y = arrowY - 2f }, { X = arrowX; Y = arrowY + 2f }, chevron)
             canvas.DrawLine({ X = arrowX; Y = arrowY + 2f }, { X = arrowX + 4f; Y = arrowY - 2f }, chevron)
 
-            if isOpen then
-                for i = 0 to labels.Length - 1 do
-                    let rect = itemRect result.Rect i
+            if isOpen () then
+                (state ()).LabelWidth <-
+                    labels
+                    |> List.fold (fun widest label -> max widest (mt label ts).Width) 0f
+                    |> fun widest -> widest + 24f
 
-                    let bg =
-                        if i = displayIndex then { Color = theme.Accent.Primary }
-                        elif i = highlighted then { Color = theme.Accent.Subtle }
-                        else { Color = theme.SurfaceRaised }
+        let paintList (theme: Theme) (canvas: ICanvas) (area: Rect) =
+            let list = state ()
+            let rows = visibleRows area
 
-                    canvas.DrawRect(rect, Some bg, None)
+            if rows <> list.Rows then
+                list.Rows <- rows
+                reveal list.Highlighted
 
-                    let itemStyle =
-                        if i = displayIndex then
-                            { ts with
-                                Color = theme.Text.OnAccent.Color }
-                        else
-                            ts
+            list.FirstRow <- max 0 (min list.FirstRow (labels.Length - rows))
 
-                    let itemText = fitText mt itemStyle (max 0f (rect.Width - 16f)) labels.[i]
-                    let itemSize = mt itemText itemStyle
+            let style = elem.TextStyle |> Option.defaultValue (toTextStyle theme.Text.Primary)
 
-                    canvas.DrawText(
-                        itemText,
-                        { X = rect.X + 8f
-                          Y = TextLayout.lineBaseline rect.Y itemHeight itemSize },
-                        itemStyle
-                    )
+            let measure text style = canvas.MeasureText(text, style)
+            canvas.DrawRect(area, Some { Color = theme.SurfaceRaised }, None)
 
-        let handlePointerDown (point: Point) =
+            for row in 0 .. min rows (labels.Length - list.FirstRow) - 1 do
+                let index = list.FirstRow + row
+
+                let rect =
+                    { X = area.X
+                      Y = area.Y + float32 row * itemHeight
+                      Width = area.Width
+                      Height = itemHeight }
+
+                if index = displayIndex then
+                    canvas.DrawRect(rect, Some { Color = theme.Accent.Primary }, None)
+                elif index = list.Highlighted then
+                    canvas.DrawRect(rect, Some { Color = theme.Accent.Subtle }, None)
+
+                let itemStyle =
+                    if index = displayIndex then
+                        { style with
+                            Color = theme.Text.OnAccent.Color }
+                    else
+                        style
+
+                let itemText = fitText measure itemStyle (max 0f (rect.Width - 16f)) labels.[index]
+                let itemSize = measure itemText itemStyle
+
+                canvas.DrawText(
+                    itemText,
+                    { X = rect.X + 8f
+                      Y = TextLayout.lineBaseline rect.Y itemHeight itemSize },
+                    itemStyle
+                )
+
+            if rows < labels.Length then
+                let share = area.Height / float32 labels.Length
+
+                canvas.DrawRect(
+                    { X = area.X + area.Width - 4f
+                      Y = area.Y + share * float32 list.FirstRow
+                      Width = 3f
+                      Height = share * float32 rows },
+                    Some { Color = theme.Text.Secondary.Color },
+                    None
+                )
+
+            canvas.DrawRect(
+                area,
+                None,
+                Some
+                    { Color = theme.Border.Default
+                      Width = theme.BorderWidth }
+            )
+
+        let rowUnder (area: Rect) (point: Point) =
+            itemAt area (state ()).FirstRow labels.Length point
+
+        let popup: Popup =
+            { IsOpen = isOpen
+              Area = fun window control -> listArea window control (state ()).LabelWidth labels.Length
+              Paint = paintList
+              Hover =
+                fun area point ->
+                    rowUnder area point
+                    |> Option.iter (fun index -> (state ()).Highlighted <- index)
+              Choose = fun area point -> rowUnder area point |> Option.iter select
+              Scroll =
+                fun area pixels ->
+                    let list = state ()
+                    let rows = visibleRows area
+                    let moved = int (round (pixels / itemHeight))
+                    let step = if moved = 0 then sign pixels else moved
+                    list.FirstRow <- max 0 (min (list.FirstRow - step) (labels.Length - rows))
+              Close = closeDropdown }
+
+        let handlePointerDown (_: Point) =
             if isEnabled elem then
-                if isOpen then
-                    match itemAt (bounds ()) labels.Length point with
-                    | Some index -> select index
-                    | None -> closeDropdown ()
-                else
-                    openDropdown ()
-
-        let handlePointerMove (point: Point) =
-            if isEnabled elem && isOpen then
-                match itemAt (bounds ()) labels.Length point with
-                | Some index -> highlighted <- index
-                | None -> ()
-
-        let handlePointerUp (point: Point) =
-            if isEnabled elem && isOpen then
-                match itemAt (bounds ()) labels.Length point with
-                | Some index -> select index
-                | None -> ()
+                if isOpen () then closeDropdown () else openDropdown ()
 
         let handleKey (key: Key) (_modifiers: KeyModifiers) =
             if isEnabled elem then
-                match keyboardAction isOpen labels.Length highlighted displayIndex key with
+                match keyboardAction (isOpen ()) labels.Length (state ()).Highlighted displayIndex key with
                 | NoAction -> ()
                 | OpenDropdown -> openDropdown ()
-                | MoveHighlight index -> highlighted <- index
+                | MoveHighlight index -> highlight index
                 | CommitSelection index -> select index
                 | CloseDropdown -> closeDropdown ()
 
@@ -345,9 +429,9 @@ module ComboBox =
                         closeDropdown ()
                         elem.OnBlur |> Option.iter (fun handler -> handler ()))
             OnPointerDown = Some handlePointerDown
-            OnPointerMove = Some handlePointerMove
-            OnPointerUp = Some handlePointerUp
             OnKeyDown = Some handleKey }
+        |> ControlState.attach cell
+        |> Popup.attach popup
         |> Semantics.withDefaults
             { Semantics.Default with
                 Role = Some Role.ComboBox

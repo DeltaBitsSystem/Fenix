@@ -176,6 +176,14 @@ Entries summarize the git history by area. Short commit IDs are in parentheses.
   (ADR-0024).
 - No control takes a `theme` argument or forces a `Key` from its label; all
   read the injected theme.
+- `ComboBox` opens its list over the page, upwards when there is no room below,
+  and keeps it open while the page is built again. Before, a page that changed
+  several times a second closed it, a list under the edge of the window could
+  not be reached, and one inside a scrolled page chose the wrong item.
+- `Popup` lets any control open something over the page.
+- A wheel that turns fast scrolls as far as it says: several notches in one
+  event counted as that many pixels. `OnScroll` always takes pixels, and
+  `ScrollContainer.wheelPixels` is gone.
 - `Button` replaces `IconButton`; `Choice` is merged into `ComboBox`;
   `ExtendedTheme` is gone.
 - New blocks in `Surfaces.fs`: `Card`, `Panel`, `Stat`, `KeyValue`,

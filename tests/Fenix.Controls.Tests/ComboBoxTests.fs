@@ -20,12 +20,6 @@ let noModifiers =
 let pointerDown (element: Element) x y =
     element.OnPointerDown.Value { X = x; Y = y }
 
-let pointerMove (element: Element) x y =
-    element.OnPointerMove.Value { X = x; Y = y }
-
-let pointerUp (element: Element) x y =
-    element.OnPointerUp.Value { X = x; Y = y }
-
 let disabled: Prop =
     fun element ->
         { element with
@@ -86,6 +80,34 @@ let renderCanvas (element: Element) (rect: Rect) =
     canvas
 
 let render (element: Element) (rect: Rect) = (renderCanvas element rect).Texts
+
+let window: Size = { Width = 800f; Height = 600f }
+
+let private control =
+    { X = 0f
+      Y = 0f
+      Width = 200f
+      Height = 32f }
+
+let private popupOf (element: Element) =
+    element.Extra[ElementKeys.Popup] :?> Popup
+
+/// Where the list of an element drawn at the top of the window goes.
+let private areaOf element = (popupOf element).Area window control
+
+let private choose (element: Element) x y =
+    let popup = popupOf element
+
+    if popup.IsOpen() then
+        popup.Choose (areaOf element) { X = x; Y = y }
+
+let private hoverList (element: Element) x y =
+    (popupOf element).Hover (areaOf element) { X = x; Y = y }
+
+let private listTexts (element: Element) =
+    let canvas = RecordingCanvas()
+    (popupOf element).Paint theme canvas (areaOf element)
+    canvas.Texts
 
 let private hovered: Prop =
     fun element ->
@@ -157,42 +179,72 @@ let tests =
           test "ComboBox.create wires pointer, keyboard and focus handlers" {
               let elem = ComboBox.create (ComboBox.indexed [ "A" ]) (Some 0) "" [] ignore
               Expect.isSome elem.OnPointerDown "OnPointerDown should be set"
-              Expect.isSome elem.OnPointerMove "OnPointerMove should be set"
-              Expect.isSome elem.OnPointerUp "OnPointerUp should be set"
+              Expect.isFalse ((popupOf elem).IsOpen()) "The list starts closed"
               Expect.isSome elem.OnKeyDown "OnKeyDown should be set"
               Expect.isSome elem.OnClick "OnClick should be set"
               Expect.isSome elem.OnFocus "OnFocus should be set"
               Expect.isSome elem.OnBlur "OnBlur should be set"
           }
 
-          test "ComboBox.itemRect stacks items below the closed control" {
-              let bounds =
+          test "ComboBox.listArea opens under the control when the list fits there" {
+              let control =
                   { X = 10f
                     Y = 20f
                     Width = 100f
                     Height = 30f }
 
-              let first = ComboBox.itemRect bounds 0
-              let third = ComboBox.itemRect bounds 2
+              let area = ComboBox.listArea window control 0f 3
 
-              Expect.equal first.Y 50f "First item should start below the control"
-              Expect.equal third.Y 106f "Items should be itemHeight apart"
-              Expect.equal first.Height ComboBox.itemHeight "Item height should match"
-              Expect.equal first.Width 100f "Item width should match the control"
+              Expect.equal
+                  area
+                  { X = 10f
+                    Y = 50f
+                    Width = 100f
+                    Height = 84f }
+                  "Three rows under the control"
           }
 
-          test "ComboBox.itemAt hit-tests dropdown items" {
-              let bounds =
+          test "ComboBox.listArea opens over a control at the bottom of the window" {
+              let control =
                   { X = 10f
-                    Y = 20f
+                    Y = 560f
                     Width = 100f
                     Height = 30f }
 
-              Expect.equal (ComboBox.itemAt bounds 3 { X = 20f; Y = 50f }) (Some 0) "First item"
-              Expect.equal (ComboBox.itemAt bounds 3 { X = 20f; Y = 78f }) (Some 1) "Second item"
-              Expect.equal (ComboBox.itemAt bounds 3 { X = 20f; Y = 49f }) None "Control area is not an item"
-              Expect.equal (ComboBox.itemAt bounds 3 { X = 5f; Y = 60f }) None "Outside width"
-              Expect.equal (ComboBox.itemAt bounds 3 { X = 20f; Y = 140f }) None "Beyond item count"
+              let area = ComboBox.listArea window control 0f 3
+              Expect.equal (area.Y + area.Height) control.Y "The list ends where the control starts"
+              Expect.equal area.Height 84f "Every row is shown"
+          }
+
+          test "ComboBox.listArea stays inside the window and grows to its labels" {
+              let control =
+                  { X = 740f
+                    Y = 300f
+                    Width = 50f
+                    Height = 30f }
+
+              let area = ComboBox.listArea window control 180f 100
+              Expect.equal area.Width 180f "As wide as the longest label"
+              Expect.isLessThanOrEqual (area.X + area.Width) window.Width "Inside on the right"
+              Expect.isLessThanOrEqual (area.Y + area.Height) window.Height "Inside at the bottom"
+              Expect.isLessThan (ComboBox.visibleRows area) 100 "A long list scrolls"
+          }
+
+          test "ComboBox.itemAt finds the row under the pointer" {
+              let area =
+                  { X = 10f
+                    Y = 50f
+                    Width = 100f
+                    Height = 84f }
+
+              let at firstRow x y =
+                  ComboBox.itemAt area firstRow 5 { X = x; Y = y }
+
+              Expect.equal (at 0 20f 50f) (Some 0) "First item"
+              Expect.equal (at 0 20f 78f) (Some 1) "Second item"
+              Expect.equal (at 2 20f 78f) (Some 3) "A scrolled list"
+              Expect.equal (at 0 20f 49f) None "Over the list"
+              Expect.equal (at 0 5f 60f) None "Beside the list"
           }
 
           test "ComboBox.moveHighlight moves and clamps the highlight" {
@@ -294,7 +346,7 @@ let tests =
                       (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
-              pointerUp elem 10f 74f
+              choose elem 10f 74f
 
               Expect.equal (List.ofSeq changes) [ 1 ] "Selecting the second item should notify once"
           }
@@ -311,7 +363,7 @@ let tests =
                       (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
-              pointerDown elem 10f 104f
+              choose elem 10f 104f
 
               Expect.equal (List.ofSeq changes) [ 2 ] "Pressing the third item should select it"
           }
@@ -328,7 +380,7 @@ let tests =
                       (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
-              pointerMove elem 10f 104f
+              hoverList elem 10f 104f
               elem.OnKeyDown.Value Enter noModifiers
 
               Expect.equal (List.ofSeq changes) [ 2 ] "Hovered item should be committed"
@@ -346,7 +398,7 @@ let tests =
                       (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
-              pointerUp elem 10f 74f
+              choose elem 10f 74f
 
               Expect.isEmpty changes "Selecting the already selected item should not notify"
           }
@@ -364,7 +416,7 @@ let tests =
 
               pointerDown elem 10f 10f
               pointerDown elem 10f 10f
-              pointerUp elem 10f 74f
+              choose elem 10f 74f
 
               Expect.isEmpty changes "The second press should close without selecting"
           }
@@ -382,7 +434,7 @@ let tests =
 
               pointerDown elem 10f 10f
               elem.OnKeyDown.Value Escape noModifiers
-              pointerUp elem 10f 74f
+              choose elem 10f 74f
 
               Expect.isEmpty changes "Escape should prevent the pending selection"
           }
@@ -400,7 +452,7 @@ let tests =
 
               pointerDown elem 10f 10f
               elem.OnBlur.Value()
-              pointerUp elem 10f 74f
+              choose elem 10f 74f
 
               Expect.isEmpty changes "Losing focus should close the dropdown"
           }
@@ -453,7 +505,7 @@ let tests =
                       (fun i -> changes.Add i)
 
               elem.OnKeyDown.Value Enter noModifiers
-              pointerUp elem 10f 104f
+              choose elem 10f 104f
 
               Expect.equal (List.ofSeq changes) [ 2 ] "Enter should open so a pointer release can select"
           }
@@ -470,8 +522,8 @@ let tests =
                       (fun i -> changes.Add i)
 
               pointerDown elem 10f 10f
-              pointerMove elem 10f 104f
-              pointerUp elem 10f 104f
+              hoverList elem 10f 104f
+              choose elem 10f 104f
               elem.OnKeyDown.Value ArrowDown noModifiers
               elem.OnKeyDown.Value Enter noModifiers
 
@@ -500,9 +552,10 @@ let tests =
 
               pointerDown elem 10f 10f
 
-              Expect.equal (render elem rect) [ "Alpha"; "Alpha"; "Beta"; "Gamma" ] "Open combo should render all items"
+              Expect.equal (render elem rect) [ "Alpha" ] "The page only has the closed box"
+              Expect.equal (listTexts elem) [ "Alpha"; "Beta"; "Gamma" ] "The open list has every item"
 
-              pointerUp elem 10f 74f
+              choose elem 10f 74f
               Expect.equal (render elem rect) [ "Beta" ] "Selected label should update after selection"
           }
 

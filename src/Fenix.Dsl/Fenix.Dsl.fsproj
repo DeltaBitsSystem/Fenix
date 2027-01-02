@@ -7,6 +7,7 @@
     <Compile Include="ThemeRecipe.fs" />
     <Compile Include="ThemeCatalog.fs" />
     <Compile Include="ControlState.fs" />
+    <Compile Include="Popup.fs" />
     <Compile Include="Semantics.fs" />
     <Compile Include="Builders.fs" />
     <Compile Include="Leaves.fs" />
