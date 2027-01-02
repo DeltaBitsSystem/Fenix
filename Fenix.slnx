@@ -17,10 +17,12 @@
     <Project Path="engine/samples/Sample.Scene3D/Sample.Scene3D.fsproj" />
   </Folder>
   <Folder Name="/engine/src/">
+    <Project Path="engine/src/Fenix.Engine.Content/Fenix.Engine.Content.fsproj" />
     <Project Path="engine/src/Fenix.Engine.Core/Fenix.Engine.Core.fsproj" />
     <Project Path="engine/src/Fenix.Engine.Render.WebGPU/Fenix.Engine.Render.WebGPU.fsproj" />
   </Folder>
   <Folder Name="/engine/tests/">
+    <Project Path="engine/tests/Fenix.Engine.Content.Tests/Fenix.Engine.Content.Tests.fsproj" />
     <Project Path="engine/tests/Fenix.Engine.Core.Tests/Fenix.Engine.Core.Tests.fsproj" />
     <Project Path="engine/tests/Fenix.Engine.Render.Tests/Fenix.Engine.Render.Tests.fsproj" />
   </Folder>
@@ -57,5 +59,6 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/Fenix.Replay/Fenix.Replay.fsproj" />
+    <Project Path="tools/Fenix.Tool/Fenix.Tool.fsproj" />
   </Folder>
 </Solution>

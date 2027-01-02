@@ -868,3 +868,22 @@
      (`FramePace.remaining`).
 - Consequences: the 99th percentile went to 2.51 ms. A change of the UI over a scene with a limit may show up to one
   frame later. The golden images pass on both backends.
+
+## ADR-0035 — Games prepare their content with Fenix
+
+- Status: accepted (2027-01-01).
+- Context: each game had its own way to compress textures and to pack what it ships. StrikeSharp had a BC3 and BC5
+  encoder of its own, FootballEngine ships images without compressing, and both called `dotnet publish` by hand.
+- Decision:
+  1. `Fenix.Engine.Content` compresses for the GPU while a game is built, never while it runs: BC7 for colour and
+     data, BC5 for normals, BC4 for one channel. A game reads the blocks as they go to the card.
+  2. A recipe in the repository names every image, where it comes from and its SHA-256, so anyone can make the same
+     files again.
+  3. `ChunkFile` packs chunks without loss with Brotli, in blocks of 1 MB that are read in parallel. Each block tries
+     its bytes as they are, by columns, and by columns as differences, and keeps the smallest. Brotli comes with
+     .NET; there is no Zstandard in the version in use.
+  4. `fenix publish` is the only way to package: .NET inside, compiled ahead of time, no symbols, one archive. It
+     replaces only folders that it made.
+- Consequences: BC formats lose a little by nature. `fenix textures` prints how much for each file, in decibels, and
+  what comes after them loses nothing. Cards may read BC4 and BC5 up to 2.3 levels of 255 away from the
+  encoder, because they interpolate with fewer bits; BC7 is exact.

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>fenix</AssemblyName>
+    <RootNamespace>Fenix.Tool</RootNamespace>
+    <PackageId>Fenix.Tool</PackageId>
+    <Description>fenix: the command that prepares what a game ships. Compresses textures and builds packages for players.</Description>
+    <PackAsTool>true</PackAsTool>
+    <IsPackable>true</IsPackable>
+    <ToolCommandName>fenix</ToolCommandName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <Compile Include="Textures.fs" />
+    <Compile Include="Publish.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../engine/src/Fenix.Engine.Content/Fenix.Engine.Content.fsproj" />
+  </ItemGroup>
+</Project>

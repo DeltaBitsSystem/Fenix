@@ -79,3 +79,5 @@ Native assets: wgpu comes inside `Fenix.Gpu`, FreeType from
 so an application needs nothing installed.
 
 Packages declare `FSharp.Core >= 11.0.101`, matching the implicit `.NET 11.0.100` SDK version, so consumer apps need no manual `FSharp.Core` pin or override.
+
+To package a game for its players instead, see [content.md](content.md).

@@ -263,6 +263,7 @@ Fenix is in active alpha development. The toolkit core, desktop runtime, and And
 | [ROADMAP.md](ROADMAP.md) | Master implementation plan, milestones, and commit gates |
 | [roadmap/architecture.md](roadmap/architecture.md) | Normative layered architecture |
 | [roadmap/decisions/architecture-decisions.md](roadmap/decisions/architecture-decisions.md) | Architecture Decision Records (ADR-0001 through ADR-0026) |
+| [docs/content.md](docs/content.md) | Compressed textures, packed files and packages of a game |
 | [docs/platforms.md](docs/platforms.md) | Platform validation matrix and Android wireless debugging guide |
 | [AGENTS.md](AGENTS.md) | Coding conventions, testing rules, and AI workflow guide |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Setup, formatting, and pull request guidelines |
