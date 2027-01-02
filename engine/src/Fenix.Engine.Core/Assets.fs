@@ -24,23 +24,6 @@ module AssetError =
         | AssetUnsupported(path, found, expected) -> $"The asset '{path}' is {found}; this build reads {expected}."
         | AssetInvalid(path, message) -> $"The asset '{path}' is invalid: {message}"
 
-module AssetFile =
-    let sha256Hex (bytes: ReadOnlySpan<byte>) =
-        Convert.ToHexString(SHA256.HashData bytes)
-
-    /// Reads `path` and checks it against the SHA-256 a manifest recorded for it, case-insensitively.
-    let readVerified (path: string) (expectedSha256: string) : Result<byte[], AssetError> =
-        if not (File.Exists path) then
-            Error(AssetMissing path)
-        else
-            let bytes = File.ReadAllBytes path
-            let actual = sha256Hex (ReadOnlySpan bytes)
-
-            if String.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase) then
-                Ok bytes
-            else
-                Error(AssetHashMismatch(path, expectedSha256, actual))
-
 /// Bytes made smaller without losing any. What repeats in tables of numbers does so every so many bytes, so each
 /// block may first put together the bytes of every row that stand in the same place, and keep only how they change.
 /// Blocks are independent, and are read on every core.
@@ -149,6 +132,40 @@ module PackedBytes =
             at <- at + blocks[index].Length
 
         result
+
+    /// The size of the rows of `bytes`, or 1 when they do not look like a table: the one that packs a sample best.
+    let guessStride (bytes: ReadOnlyMemory<byte>) =
+        let sampleBytes = 1 <<< 16
+        let samples = min 8 (bytes.Length / sampleBytes)
+
+        let size stride =
+            let mutable total = 0
+
+            for sample in 0 .. samples - 1 do
+                // Rows are counted from the start of the file, and so is the sample.
+                let start =
+                    int (int64 (bytes.Length - sampleBytes) * int64 sample / int64 samples) / stride
+                    * stride
+
+                let source = bytes.Slice(start, sampleBytes)
+                let arranged = Array.zeroCreate<byte> sampleBytes
+
+                total <-
+                    total
+                    + ([ for arrangement in (if stride = 1 then [ 0uy ] else [ 1uy; 2uy ]) ->
+                             arrange arrangement stride source.Span (Span arranged)
+                             (compress 5 arranged).Length ]
+                       |> List.min)
+
+            total
+
+        if samples = 0 then
+            1
+        else
+            [| 1; 2; 4; 6; 8; 12; 16; 20; 24; 28; 32; 36; 40; 44; 48; 52; 56; 60; 64 |]
+            |> Array.Parallel.map (fun stride -> size stride, stride)
+            |> Array.min
+            |> snd
 
     let read (packed: ReadOnlyMemory<byte>) : Result<byte[], string> =
         let span = packed.Span
@@ -373,12 +390,6 @@ module ChunkFile =
                           ContentVersion = version
                           Chunks = chunks }
 
-    let load (path: string) (magic: string) (contentVersion: uint32) : Result<ChunkFile, AssetError> =
-        if File.Exists path then
-            read path magic contentVersion (File.ReadAllBytes path)
-        else
-            Error(AssetMissing path)
-
     let tryChunk (id: string) (file: ChunkFile) =
         file.Chunks |> Array.tryFind (fun chunk -> chunk.Id = id)
 
@@ -404,3 +415,51 @@ module ChunkFile =
 
     let bytesOf<'T when 'T: unmanaged and 'T: struct and 'T :> ValueType and 'T: (new: unit -> 'T)> (values: 'T[]) =
         ReadOnlyMemory(MemoryMarshal.AsBytes(ReadOnlySpan values).ToArray())
+
+/// The files of a game. A package may hold any of them packed, under its own name and one more extension; whoever reads
+/// one asks for the name it always had and gets the bytes it always had.
+module AssetFile =
+    let packedExtension = ".packed"
+    let private magic = "FXPACKED"
+    let private version = 1u
+
+    let sha256Hex (bytes: ReadOnlySpan<byte>) =
+        Convert.ToHexString(SHA256.HashData bytes)
+
+    /// The contents of a `.packed` file, or nothing when packing would not make these bytes at least a tenth smaller.
+    let tryPack (bytes: byte[]) =
+        let data = ReadOnlyMemory bytes
+        let stride = PackedBytes.guessStride data
+
+        let packed =
+            ChunkFile.writePacked magic version (fun _ -> stride) [ { Id = "DATA"; Data = data } ]
+
+        if int64 packed.Length * 10L <= int64 bytes.Length * 9L then
+            Some packed
+        else
+            None
+
+    let read (path: string) : Result<byte[], AssetError> =
+        let packed = path + packedExtension
+
+        if File.Exists path then
+            Ok(File.ReadAllBytes path)
+        elif File.Exists packed then
+            ChunkFile.read packed magic version (File.ReadAllBytes packed)
+            |> Result.bind (ChunkFile.array<byte> packed "DATA")
+        else
+            Error(AssetMissing path)
+
+    /// Reads `path` and checks it against the SHA-256 a manifest recorded for it, case-insensitively.
+    let readVerified (path: string) (expectedSha256: string) : Result<byte[], AssetError> =
+        read path
+        |> Result.bind (fun bytes ->
+            let actual = sha256Hex (ReadOnlySpan bytes)
+
+            if String.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase) then
+                Ok bytes
+            else
+                Error(AssetHashMismatch(path, expectedSha256, actual)))
+
+    let readChunks (path: string) (magic: string) (contentVersion: uint32) : Result<ChunkFile, AssetError> =
+        read path |> Result.bind (ChunkFile.read path magic contentVersion)

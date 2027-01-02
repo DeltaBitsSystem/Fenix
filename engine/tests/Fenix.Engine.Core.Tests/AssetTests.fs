@@ -121,6 +121,43 @@ let tests =
                   File.Delete path
           }
 
+          test "a file that a package holds packed reads the same under its own name" {
+              let path = Path.Combine(Path.GetTempPath(), $"fenix-asset-{Guid.NewGuid():N}.bin")
+
+              // Rows of twenty bytes: a count, and four numbers that change little.
+              let bytes =
+                  Array.init 12000 (fun row ->
+                      [| BitConverter.GetBytes row
+                         for column in 1..4 do
+                             BitConverter.GetBytes(MathF.Sin(float32 (row * column) * 0.001f)) |]
+                      |> Array.concat)
+                  |> Array.concat
+
+              Expect.equal (PackedBytes.guessStride (ReadOnlyMemory bytes) % 4) 0 "the numbers are four bytes long"
+
+              try
+                  match AssetFile.tryPack bytes with
+                  | None -> failtest "a table packs well"
+                  | Some packed ->
+                      Expect.isLessThan packed.Length (bytes.Length * 9 / 10) "and takes less"
+                      File.WriteAllBytes(path + AssetFile.packedExtension, packed)
+                      Expect.isTrue (AssetFile.read path = Ok bytes) "the same bytes"
+
+                      Expect.isOk
+                          (AssetFile.readVerified path (AssetFile.sha256Hex (ReadOnlySpan bytes)))
+                          "with the hash they always had"
+
+                      packed[packed.Length / 2] <- packed[packed.Length / 2] ^^^ 1uy
+                      File.WriteAllBytes(path + AssetFile.packedExtension, packed)
+                      Expect.isError (AssetFile.read path) "damage is an error"
+              finally
+                  File.Delete(path + AssetFile.packedExtension)
+
+              let noise = Array.zeroCreate<byte> 100000
+              Random(3).NextBytes noise
+              Expect.isNone (AssetFile.tryPack noise) "what does not shrink stays as it is"
+          }
+
           test "packed chunks give back every byte, at any length and row size" {
               let random = Random 7
 

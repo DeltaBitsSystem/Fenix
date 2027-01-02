@@ -45,6 +45,10 @@ largest mips for cards with little memory.
 `ChunkFile.writePacked` writes any chunks compressed without loss. It asks how many bytes each element of a chunk has:
 vertices and poses compress far better when it knows. `ChunkFile.read` gives back the same bytes.
 
+Files in a format of your own stay as they are in the repository, where any tool can read them. Read them in the game
+with `AssetFile.read`, `readVerified` or `readChunks`, and `fenix publish --pack '*.bin'` leaves them packed in the
+package: the game asks for the same name and gets the same bytes.
+
 ## Packages
 
 ```bash
@@ -53,4 +57,4 @@ fenix publish src/MyGame --runtime win-x64 --name MyGame --out artifacts
 
 Leaves `artifacts/MyGame` and `artifacts/MyGame.zip`, with .NET inside, compiled ahead of time so it opens fast and
 without symbols. Players install nothing. `--single-file` puts the libraries in one executable, and
-`--property NAME=VALUE` passes a property to MSBuild. It replaces only folders that it made before.
+`--property NAME=VALUE` passes a property to MSBuild, and `--pack` packs files of data without loss. It replaces only folders that it made before.

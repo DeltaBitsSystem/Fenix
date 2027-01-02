@@ -14,6 +14,7 @@ let private usage =
       --name <name>                 the name of the folder and of the archive
       --out <folder>                where they go
       --single-file                 one executable instead of a folder of libraries
+      --pack <*.bin>                files of data to pack without losing anything; may be repeated
       --property <NAME=VALUE>       one more property for MSBuild; may be repeated"""
 
 /// Splits what starts with two dashes, with its value, from the rest.
@@ -35,6 +36,10 @@ let private only known options =
     match options |> List.tryFind (fun (name, _) -> not (List.contains name known)) with
     | Some(name, _) -> failwith $"{name} is not an option of this command."
     | None -> ()
+
+let private all name options =
+    options
+    |> List.choose (fun (known, value) -> if known = name then Some value else None)
 
 let private option name fallback options =
     options
@@ -60,7 +65,7 @@ let private run args =
     | "publish" :: rest ->
         match split [ "--single-file" ] rest with
         | options, [ project ] ->
-            only [ "--runtime"; "--name"; "--out"; "--single-file"; "--property" ] options
+            only [ "--runtime"; "--name"; "--out"; "--single-file"; "--pack"; "--property" ] options
             let standard = Publish.standard project
 
             Publish.package
@@ -69,9 +74,8 @@ let private run args =
                     Name = option "--name" standard.Name options
                     Target = option "--out" standard.Target options
                     IsSingleFile = List.exists (fun (name, _) -> name = "--single-file") options
-                    Properties =
-                        options
-                        |> List.choose (fun (name, value) -> if name = "--property" then Some value else None) }
+                    Packed = all "--pack" options
+                    Properties = all "--property" options }
         | _ -> Error usage
     | _ -> Error usage
 
