@@ -1,7 +1,7 @@
 namespace Fenix.Controls
 
 open System
-open System.Collections.Generic
+open System.Collections.Concurrent
 open System.IO
 open System.Reflection
 open Fenix.Core
@@ -12,7 +12,8 @@ open Fenix.Render
 /// image instead of a colour-emoji font. Flags keep their proportions through `AspectRatio`;
 /// an unknown code draws a labelled placeholder so a typo is visible.
 module Flag =
-    let private cache = Dictionary<string, ImageHandle option>()
+    /// Any thread may ask for a flag; all of them get the one image that was kept first.
+    let private cache = ConcurrentDictionary<string, ImageHandle option>()
 
     let private normalize (code: string) =
         if String.IsNullOrWhiteSpace code then
@@ -40,12 +41,7 @@ module Flag =
     let tryImage (code: string) : ImageHandle option =
         let code = normalize code
 
-        match cache.TryGetValue code with
-        | true, image -> image
-        | _ ->
-            let image = if code = "" then None else load code
-            cache[code] <- image
-            image
+        if code = "" then None else cache.GetOrAdd(code, load)
 
     /// A flag in a 3:2 box by default. `props` run after the defaults, so `width` and `height`
     /// override the size and `accessibleName` replaces the code-derived name.

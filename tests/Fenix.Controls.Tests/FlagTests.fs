@@ -47,6 +47,19 @@ let tests =
               Expect.isNone (Flag.tryImage "") "an empty code has no image"
           }
 
+          test "threads that ask for flags at the same time share one image of each" {
+              let codes = [| "ar"; "br"; "cl"; "uy"; "py"; "bo"; "pe"; "co" |]
+
+              let seen =
+                  Array.Parallel.init 400 (fun at -> at % codes.Length, Flag.tryImage codes[at % codes.Length])
+
+              for at, image in seen do
+                  match image, Flag.tryImage codes[at] with
+                  | Some(ImageHandle asked), Some(ImageHandle kept) ->
+                      Expect.isTrue (obj.ReferenceEquals(asked, kept)) $"{codes[at]} has one image"
+                  | _ -> failtest $"{codes[at]} is bundled"
+          }
+
           test "a flag keeps the 3:2 proportion at its default size" {
               let layout = (layoutOf (vstack [] [ Flag.create "es" [] ])).Children[0]
               Expect.equal layout.Rect.Width 24f "default width"
