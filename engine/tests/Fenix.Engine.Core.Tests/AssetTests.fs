@@ -119,4 +119,83 @@ let tests =
                       "missing"
               finally
                   File.Delete path
+          }
+
+          test "packed chunks give back every byte, at any length and row size" {
+              let random = Random 7
+
+              for length, stride in [ 0, 1; 1, 16; 15, 16; 100_003, 20; 3_000_001, 16; 2_100_000, 1 ] do
+                  let bytes =
+                      Array.init length (fun index ->
+                          if index / 1000 % 3 = 0 then
+                              byte (random.Next 256)
+                          else
+                              byte (index % 20 * (index / 20)))
+
+                  let packed = PackedBytes.write stride (ReadOnlyMemory bytes)
+
+                  Expect.isTrue
+                      (PackedBytes.read (ReadOnlyMemory packed) = Ok bytes)
+                      $"{length} bytes in rows of {stride}"
+          }
+
+          test "a file with packed chunks is smaller and reads the same" {
+              let values = Array.init 100_000 (fun index -> Vector3(float32 index, 1f, 0f))
+
+              let chunks =
+                  [ { Id = "VERT"
+                      Data = ChunkFile.bytesOf values }
+                    { Id = "TINY"
+                      Data = ReadOnlyMemory [| 1uy; 2uy |] } ]
+
+              let bytes =
+                  ChunkFile.writePacked "FETEST01" 3u (fun id -> if id = "VERT" then 12 else 1) chunks
+
+              Expect.isLessThan bytes.Length 400_000 "smaller"
+              let file = readOk bytes
+              Expect.equal (ChunkFile.array<Vector3> "sample" "VERT" file) (Ok values) "packed"
+              Expect.equal (ChunkFile.array<byte> "sample" "TINY" file) (Ok [| 1uy; 2uy |]) "stored as it is"
+          }
+
+          test "damaged packed bytes are reported, not thrown" {
+              let bytes = Array.init 50_000 (fun index -> byte (index / 7))
+              let packed = PackedBytes.write 4 (ReadOnlyMemory bytes)
+              let random = Random 3
+
+              for _ in 1..300 do
+                  let broken = Array.copy packed
+                  let at = random.Next broken.Length
+                  broken[at] <- broken[at] ^^^ byte (1 + random.Next 255)
+                  PackedBytes.read (ReadOnlyMemory broken) |> ignore
+                  let cut = random.Next packed.Length
+                  Expect.isError (PackedBytes.read (ReadOnlyMemory(packed, 0, cut))) "cut short"
+          }
+
+          test "texture files keep their textures, and lighter ones skip the largest mips" {
+              let texture format width height =
+                  { Format = format
+                    IsSrgb = (format = Bc7)
+                    Width = width
+                    Height = height
+                    Data =
+                      ReadOnlyMemory(
+                          Array.init (TextureData.totalBytes format width height) (fun index -> byte (index * 7))
+                      ) }
+
+              let textures = [ "color", texture Bc7 64 32; "gloss", texture Bc4 5 5 ]
+
+              match TextureFile.read "sample" (TextureFile.write textures) with
+              | Error error -> failtest (AssetError.describe error)
+              | Ok read ->
+                  for name, expected in textures do
+                      Expect.equal { read[name] with Data = expected.Data } expected name
+                      Expect.isTrue (read[name].Data.Span.SequenceEqual expected.Data.Span) $"the bytes of {name}"
+
+                  let light = TextureData.withoutLargest 1 read["color"]
+                  Expect.equal (light.Width, light.Height) (32, 16) "half the size"
+                  Expect.equal light.Data.Length (TextureData.totalBytes Bc7 32 16) "only its mips"
+
+                  Expect.isTrue
+                      ((TextureData.mip 0 light).Span.SequenceEqual (TextureData.mip 1 read["color"]).Span)
+                      "the same second mip"
           } ]
